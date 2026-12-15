@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { describeAnswer, probeRequest, probeRoutes } from '../lib/probe.js'
+import { describeAnswer, mergeUsage, probeRequest, probeRoutes, usageOfPayload } from '../lib/probe.js'
 
 /** A fetch stand-in that answers from a table keyed by URL. */
 function stubFetch(answers) {
@@ -40,6 +40,26 @@ describe('probeRequest', () => {
   })
 })
 
+describe('probe usage extraction', () => {
+  it('maps each protocol\'s usage fields and merges stream fragments without double counting', () => {
+    assert.deepEqual(usageOfPayload('openai', { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } }), {
+      inputTokens: 10, outputTokens: 2, totalTokens: 12,
+    })
+    assert.deepEqual(usageOfPayload('responses', { response: { usage: { input_tokens: 7, output_tokens: 3 } } }), {
+      inputTokens: 7, outputTokens: 3, totalTokens: 10,
+    })
+    assert.deepEqual(usageOfPayload('anthropic', {
+      type: 'message_start', message: { usage: { input_tokens: 9, cache_read_input_tokens: 4 } },
+    }), { inputTokens: 9, cacheReadTokens: 4 })
+    const merged = mergeUsage(
+      usageOfPayload('anthropic', { message: { usage: { input_tokens: 9, output_tokens: 0 } } }),
+      usageOfPayload('anthropic', { usage: { output_tokens: 5 } }),
+    )
+    assert.deepEqual(merged, { inputTokens: 9, outputTokens: 5, totalTokens: 14 })
+    assert.equal(usageOfPayload('openai', {}), undefined)
+  })
+})
+
 describe('probeRoutes', () => {
   it('asks each route on the URL its own protocol builds', async () => {
     // The Claude route is the whole point: its base is the API root, and the
@@ -53,6 +73,7 @@ describe('probeRoutes', () => {
     ])
     assert.deepEqual(verdicts.map((verdict) => verdict.ok), [true, true])
     assert.deepEqual(verdicts.map((verdict) => verdict.status), [200, 200])
+    assert.deepEqual(verdicts.map((verdict) => verdict.requests), [1, 1])
   })
 
   it('reports a 404 as a missing path, with the gateway\u2019s own words', async () => {
@@ -88,6 +109,7 @@ describe('probeRoutes', () => {
     const verdicts = await probeRoutes({ targets: TARGETS, apiKey: undefined, fetch })
     assert.equal(seen.length, 0)
     assert.deepEqual(verdicts.map((verdict) => verdict.skipped), ['no-credential', 'no-credential'])
+    assert.deepEqual(verdicts.map((verdict) => verdict.requests), [0, 0])
   })
 
   it('uses the credential each target names, and never lends one target\u2019s to another', async () => {
@@ -150,6 +172,16 @@ describe('probeRoutes', () => {
     })
     assert.equal(seen.length, 0)
     assert.equal(verdicts[0].skipped, 'malformed')
+    assert.equal(verdicts[0].requests, 0)
+  })
+
+  it('returns the usage a successful probe response actually contained', async () => {
+    const { fetch } = stubFetch({
+      default: { status: 200, text: '{"ok":true,"usage":{"prompt_tokens":6,"completion_tokens":1,"total_tokens":7}}' },
+    })
+    const [verdict] = await probeRoutes({ targets: [TARGETS[0]], apiKey: 'K', fetch })
+    assert.equal(verdict.requests, 1)
+    assert.deepEqual(verdict.usage, { inputTokens: 6, outputTokens: 1, totalTokens: 7 })
   })
 })
 

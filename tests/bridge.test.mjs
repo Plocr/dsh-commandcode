@@ -2,13 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
-  ADMITTED,
   BRIDGE_PREFIX,
-  FORBIDDEN,
   MAX_BODY_BYTES,
-  UNAUTHENTICATED,
-  admissionFor,
-  isLoopbackRequest,
   makeBridgeRoutes,
   readJsonBody,
 } from '../lib/bridge.js'
@@ -48,12 +43,15 @@ function response() {
   }
 }
 
-/** Drive one route by suffix. */
-async function call(routes, suffix, req) {
+/** The PeerScope shape WebServer hands an admitted route. */
+const OWNER = Object.freeze({ principal: { kind: 'owner' } })
+
+/** Drive one route by suffix as an authenticated host request. */
+async function call(routes, suffix, req, peer = OWNER) {
   const route = routes.find((entry) => entry.path === `${BRIDGE_PREFIX}${suffix}`)
   assert.ok(route, `no route for ${suffix}`)
   const res = response()
-  await route.handler(req, res)
+  await route.handler(req, res, peer)
   return res
 }
 
@@ -109,55 +107,6 @@ function deps(overrides = {}) {
   }
 }
 
-describe('isLoopbackRequest', () => {
-  it('accepts a plain loopback request', () => {
-    assert.equal(isLoopbackRequest(request()), true)
-    assert.equal(isLoopbackRequest(request({ socket: { remoteAddress: '::1' } })), true)
-    assert.equal(isLoopbackRequest(request({ socket: { remoteAddress: '::ffff:127.0.0.1' } })), true)
-    assert.equal(isLoopbackRequest(request({ headers: { host: 'localhost:3080' } })), true)
-  })
-
-  it('refuses a request from anywhere else', () => {
-    assert.equal(isLoopbackRequest(request({ socket: { remoteAddress: '10.0.0.4' } })), false)
-    assert.equal(isLoopbackRequest(request({ socket: {} })), false)
-    assert.equal(isLoopbackRequest(request({ headers: { host: 'evil.test' } })), false)
-    assert.equal(isLoopbackRequest(request({ headers: { host: '127.0.0.1.evil.test' } })), false)
-    assert.equal(isLoopbackRequest(request({ headers: {} })), false)
-    assert.equal(isLoopbackRequest(request({ headers: { host: 'not a host' } })), false)
-  })
-
-  it('refuses a cross-site fetch even from loopback', () => {
-    assert.equal(isLoopbackRequest(request({ headers: { host: '127.0.0.1:3080', 'sec-fetch-site': 'cross-site' } })), false)
-  })
-
-  it('requires a stated origin to match the host', () => {
-    assert.equal(isLoopbackRequest(request({ headers: { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080' } })), true)
-    assert.equal(isLoopbackRequest(request({ headers: { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:9999' } })), false)
-    assert.equal(isLoopbackRequest(request({ headers: { host: '127.0.0.1:3080', origin: 'http://evil.test' } })), false)
-    assert.equal(isLoopbackRequest(request({ headers: { host: '127.0.0.1:3080', origin: 'garbage' } })), false)
-  })
-})
-
-describe('admissionFor', () => {
-  /** A request as a browser behind a reverse proxy sends it. */
-  const proxied = () => request({
-    headers: { host: 'dsh.example.org', origin: 'https://dsh.example.org', 'sec-fetch-site': 'same-origin' },
-  })
-
-  it('takes the host answer when there is one', () => {
-    assert.deepEqual(admissionFor(proxied(), () => ADMITTED), { status: ADMITTED, delegated: true })
-    assert.deepEqual(admissionFor(proxied(), () => UNAUTHENTICATED), { status: UNAUTHENTICATED, delegated: true })
-    assert.deepEqual(admissionFor(proxied(), () => FORBIDDEN), { status: FORBIDDEN, delegated: true })
-  })
-
-  it('falls back to the loopback rule when the host cannot answer', () => {
-    assert.deepEqual(admissionFor(request(), undefined), { status: ADMITTED, delegated: false })
-    assert.deepEqual(admissionFor(proxied(), undefined), { status: FORBIDDEN, delegated: false })
-    // An answer this build does not recognise is no answer at all.
-    assert.deepEqual(admissionFor(proxied(), () => 'maybe'), { status: FORBIDDEN, delegated: false })
-  })
-})
-
 describe('readJsonBody', () => {
   it('reads an object, and treats an empty body as an empty object', async () => {
     assert.deepEqual(await readJsonBody(request({ body: '{"a":1}' })), { a: 1 })
@@ -186,64 +135,35 @@ describe('makeBridgeRoutes', () => {
       `${BRIDGE_PREFIX}/usage`,
     ])
     assert.ok(routes.every((route) => route.kind === 'exact'))
+    assert.ok(routes.every((route) => route.auth === 'required'))
   })
 
-  it('refuses a request from another machine', async () => {
+  it('fails closed when invoked without an authenticated Peer', async () => {
     const routes = makeBridgeRoutes(deps())
-    const res = await call(routes, '/describe', request({ socket: { remoteAddress: '10.0.0.9' } }))
-    assert.equal(res.statusCode, 403)
-    assert.equal(res.json.code, 'loopback-only')
+    for (const peer of [null, {}]) {
+      const res = await call(routes, '/describe', request(), peer)
+      assert.equal(res.statusCode, 401)
+      assert.equal(res.json.code, 'authentication-required')
+    }
+    const direct = response()
+    await routes[0].handler(request(), direct)
+    assert.equal(direct.statusCode, 401)
+    assert.equal(direct.json.code, 'authentication-required')
   })
 
-  it('drives the route on a deployment reached by name once the host admits it', async () => {
-    const seen = []
-    const routes = makeBridgeRoutes({ ...deps(), hostAdmission: (req) => { seen.push(req.headers.host); return ADMITTED } })
+  it('drives the route for a trusted non-loopback authority once WebServer supplies the authenticated Peer', async () => {
+    const routes = makeBridgeRoutes(deps())
     const res = await call(routes, '/describe', request({
       headers: { host: 'dsh.example.org', origin: 'https://dsh.example.org', 'sec-fetch-site': 'same-origin' },
     }))
     assert.equal(res.statusCode, 200)
     assert.equal(res.json.ok, true)
-    assert.deepEqual(seen, ['dsh.example.org'])
   })
 
-  it('asks the host once per request rather than caching its first answer', async () => {
-    let asked = 0
-    const headers = { host: 'dsh.example.org', origin: 'https://dsh.example.org' }
-    const routes = makeBridgeRoutes({ ...deps(), hostAdmission: () => { asked += 1; return ADMITTED } })
-    await call(routes, '/describe', request({ headers }))
-    await call(routes, '/usage', request({ headers }))
-    assert.equal(asked, 2)
-  })
-
-  it('names the authority rather than loopback when the host refuses', async () => {
-    const routes = makeBridgeRoutes({ ...deps(), hostAdmission: () => FORBIDDEN })
-    const res = await call(routes, '/describe', request({ headers: { host: 'dsh.example.org' } }))
-    assert.equal(res.statusCode, 403)
-    assert.equal(res.json.code, 'untrusted-request')
-    assert.match(res.json.message, /--trusted-host/)
-  })
-
-  it('answers 401 when the deployment is right but the browser has no session', async () => {
-    const routes = makeBridgeRoutes({ ...deps(), hostAdmission: () => UNAUTHENTICATED })
-    const res = await call(routes, '/describe', request({ headers: { host: 'dsh.example.org' } }))
+  it('checks authentication before the method check', async () => {
+    const routes = makeBridgeRoutes(deps())
+    const res = await call(routes, '/describe', request({ method: 'GET' }), null)
     assert.equal(res.statusCode, 401)
-    assert.equal(res.json.code, 'authentication-required')
-  })
-
-  it('keeps the loopback wording when the host answered nothing', async () => {
-    const routes = makeBridgeRoutes({ ...deps(), hostAdmission: () => undefined })
-    assert.equal((await call(routes, '/describe', request())).statusCode, 200)
-    const res = await call(routes, '/describe', request({ headers: { host: 'dsh.example.org' } }))
-    assert.equal(res.statusCode, 403)
-    assert.equal(res.json.code, 'loopback-only')
-  })
-
-  it('runs the fence before the method check', async () => {
-    const order = []
-    const routes = makeBridgeRoutes({ ...deps(), hostAdmission: () => { order.push('fence'); return FORBIDDEN } })
-    const res = await call(routes, '/describe', request({ method: 'GET', headers: { host: 'dsh.example.org' } }))
-    assert.deepEqual(order, ['fence'])
-    assert.equal(res.statusCode, 403)
   })
 
   it('refuses anything but POST', async () => {

@@ -138,8 +138,10 @@ describe('usageHeaders', () => {
   it('carries the bearer key and the CLI identity the endpoints expect', () => {
     const headers = usageHeaders('k')
     assert.equal(headers.authorization, 'Bearer k')
-    assert.equal(headers['x-command-code-version'], '1.44.0')
+    assert.equal(headers['x-command-code-version'], '1.96.2')
     assert.equal(headers['x-cli-environment'], 'production')
+    assert.equal(usageHeaders('k', '1.99.0')['x-command-code-version'], '1.99.0')
+    assert.equal(usageHeaders('k', '   ')['x-command-code-version'], '1.96.2')
   })
 })
 
@@ -150,6 +152,10 @@ describe('fetchUsageReport', () => {
       const report = await fetchUsageReport('key', BASE)
       assert.equal(report.usage.totalTokens, 30)
       assert.equal(report.usage.monthlyCreditsUsedKnown, false)
+      assert.equal(report.usage.totalCount, undefined)
+      assert.equal(report.usage.completedCount, undefined)
+      assert.equal(report.usage.successRate, undefined)
+      assert.equal(report.usage.totalCost, undefined)
       assert.ok(!report.failures.some((failure) => failure.includes('/alpha/usage/summary')))
     } finally { stub.restore() }
   })
@@ -163,7 +169,8 @@ describe('fetchUsageReport', () => {
         const report = await fetchUsageReport('key', BASE)
         assert.equal(report.credits.balanceKnown, false)
         assert.equal(report.credits.monthlyCreditsKnown, false)
-        assert.ok(creditLines(report.credits).includes('balance: unavailable'))
+        assert.match(creditLines(report.credits)[0], /^balance: .*\(unavailable: monthly\)$/)
+        assert.match(creditLines(report.credits)[0], /0 credits purchased, 0 credits free/)
         assert.deepEqual(evaluateAlerts(report, { enabled: true }).events, [])
       } finally { stub.restore() }
     }
@@ -191,7 +198,7 @@ describe('fetchUsageReport', () => {
       assert.equal(report.plan.currentPeriodEnd, '2030-03-17T17:46:40.000Z')
       assert.equal(report.usage.completedCount, 38)
       assert.equal(report.usage.totalTokensIn, 1_200_000)
-      assert.deepEqual(report.credits.fiveHour, { used: 12, cap: 60, exceeded: false, resetAt: 1_800_000_000_000, remaining: 48 })
+      assert.deepEqual(report.credits.fiveHour, { used: 12, cap: 60, usedKnown: true, capKnown: true, exceeded: false, resetAt: 1_800_000_000_000, remaining: 48 })
       assert.equal(report.credits.weekly.exceeded, true)
       assert.equal(report.credits.monthlyCredits, 1000)
       // The organization's subscription is the one in force when the account
@@ -205,6 +212,8 @@ describe('fetchUsageReport', () => {
         source: 'organization',
         personalPlanId: 'individual-goat',
         organizationPlanId: 'individual-pro-v1',
+        activePlanKnown: true,
+        tierKnown: true,
       })
     } finally {
       stub.restore()
@@ -272,6 +281,7 @@ describe('fetchUsageReport', () => {
       assert.equal(report.blocked, undefined)
       assert.equal(report.plan.name, 'Pro')
       assert.equal(report.subscription.personalPlanId, '')
+      assert.ok(report.warnings.includes('personal-subscription-unavailable'))
     } finally {
       globalThis.fetch = original
       stub.restore()
@@ -351,12 +361,15 @@ describe('fetchUsageReport', () => {
     })
     try {
       const report = await fetchUsageReport('key', BASE)
-      // `used > 0` with a zero cap still states something, so the window is
-      // reported; the strings that are not numbers all collapse to zero.
-      assert.equal(report.usage.totalCount, 0)
-      assert.equal(report.usage.successRate, 0)
-      assert.equal(report.credits.monthlyCredits, 0)
-      assert.equal(report.credits.fiveHour.used, 1)
+      // Anything that is not a decimal number is unavailable, not zero.
+      assert.equal(report.usage.totalCount, undefined)
+      assert.equal(report.usage.successRate, undefined)
+      assert.equal(report.credits.monthlyCredits, undefined)
+      assert.equal(report.credits.monthlyCreditsKnown, false)
+      assert.deepEqual(report.credits.fiveHour, {
+        used: 1, cap: 0, usedKnown: true, capKnown: true, exceeded: false,
+      })
+      assert.equal(report.credits.fiveHour.remaining, undefined)
       assert.equal(report.account, undefined)
     } finally {
       stub.restore()
@@ -466,9 +479,253 @@ describe('fetchUsageReport', () => {
       assert.equal(report.credits.monthlyCredits, 70)
       // The window survives rather than collapsing to `used: 0, cap: 0`, which
       // readWindow would then drop entirely.
-      assert.deepEqual(report.credits.fiveHour, { used: 12.5, cap: 14, exceeded: false, remaining: 1.5 })
+      assert.deepEqual(report.credits.fiveHour, {
+        used: 12.5, cap: 14, usedKnown: true, capKnown: true, exceeded: false, remaining: 1.5,
+      })
     } finally {
       quoted.restore()
+    }
+  })
+
+  it('derives the monthly ledger from live remaining credits, never from the batched summary', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      // The summary is showing an older batch (5 used), while the live balance
+      // is already 60 of 70. The live ledger must say 10 used, 14.29%.
+      '/alpha/usage/summary': { totalCount: 20, completedCount: 20, totalMonthlyCredits: 5, periodBasis: 'billing-period' },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 60, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: { fiveHour: { used: 10, cap: 14 }, weekly: { used: 10, cap: 35 } },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat', status: 'active' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.usage.totalMonthlyCredits, 5)
+      assert.equal(report.usage.monthlyCreditsUsedKnown, false)
+      assert.equal(report.usage.monthlyCreditsUsedAggregate, 5)
+      assert.equal(report.credits.monthlyCredits, 60)
+      assert.equal(report.monthly.known, true)
+      assert.equal(report.monthly.cap, 70)
+      assert.equal(report.monthly.remaining, 60)
+      assert.equal(report.monthly.used, 10)
+      assert.equal(report.monthly.usedSource, 'live')
+      assert.equal(report.monthly.capSource, 'plan')
+      assert.equal(report.monthly.usedPercent, 10 / 70 * 100)
+    } finally { stub.restore() }
+  })
+
+  it('does not turn a period rollover into half a month already spent', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/usage/summary': { totalCount: 100, completedCount: 100, totalMonthlyCredits: 69.9 },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 70, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: { fiveHour: { used: 0, cap: 14 }, weekly: { used: 0, cap: 35 } },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat', status: 'active' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.monthly.known, true)
+      assert.equal(report.monthly.used, 0)
+      assert.equal(report.monthly.usedPercent, 0)
+    } finally { stub.restore() }
+  })
+
+  it('infers the Max size from the live rolling caps and keeps an ambiguous Max percent unknown', async () => {
+    const max20 = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/usage/summary': { totalCount: 1, completedCount: 1 },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 299, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: { fiveHour: { used: 1, cap: 90 }, weekly: { used: 1, cap: 180 } },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-max', status: 'active' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.monthly.known, true)
+      assert.equal(report.monthly.cap, 300)
+      assert.equal(report.monthly.maxMultiplier, 20)
+      assert.equal(report.monthly.used, 1)
+    } finally { max20.restore() }
+
+    const ambiguous = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/usage/summary': { totalCount: 1, completedCount: 1 },
+      '/alpha/billing/credits': { credits: { monthlyCredits: 100, purchasedCredits: 0, freeCredits: 0 } },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-max', status: 'active' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.monthly.known, false)
+      assert.equal(report.monthly.reason, 'ambiguous-max-variant')
+      assert.equal(report.monthly.usedPercent, undefined)
+    } finally { ambiguous.restore() }
+  })
+
+  it('keeps a partial window unknown instead of inventing zero used or a full unused cap', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 40, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: { fiveHour: { cap: 14 }, weekly: { used: 5 } },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.deepEqual(report.credits.fiveHour, {
+        cap: 14, usedKnown: false, capKnown: true, exceeded: false,
+      })
+      assert.deepEqual(report.credits.weekly, {
+        used: 5, usedKnown: true, capKnown: false, exceeded: false,
+      })
+      const lines = creditLines(report.credits)
+      assert.ok(lines.some((line) => line === '5h window: cap 14 credits, usage unavailable'))
+      assert.ok(lines.some((line) => line === 'weekly window: 5 credits used, no cap stated'))
+    } finally { stub.restore() }
+  })
+
+  it('rejects negative balances and usage as malformed rather than alerting on them', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/usage/summary': { totalCount: 1, completedCount: 1 },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: -5, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: { fiveHour: { used: -2, cap: 14 } },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.credits.monthlyCredits, undefined)
+      assert.equal(report.credits.monthlyCreditsKnown, false)
+      assert.equal(report.credits.fiveHour.used, undefined)
+      assert.equal(report.monthly.remaining, undefined)
+      assert.deepEqual(evaluateAlerts(report, { enabled: true }).events, [])
+    } finally { stub.restore() }
+  })
+
+  it('states a known zero balance and a fully spent monthly pool as real zero, not unavailable', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/usage/summary': { totalCount: 0, completedCount: 0, failedCount: 0, totalCost: 0 },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: {
+          fiveHour: { used: 14, cap: 14, resetAt: 1_800_000_000_000 },
+          weekly: { used: 35, cap: 35, resetAt: 1_800_100_000_000 },
+        },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat', status: 'active' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.match(creditLines(report.credits)[0], /^balance: 0 credits monthly, 0 credits purchased, 0 credits free$/)
+      assert.equal(report.monthly.known, true)
+      assert.equal(report.monthly.used, 70)
+      assert.equal(report.monthly.usedPercent, 100)
+      assert.ok(evaluateAlerts(report, { enabled: true }, {}, 1).events
+        .some((event) => event.key === 'balance' && event.value === 0))
+    } finally { stub.restore() }
+  })
+
+  it('does not claim a personal plan when the organization subscription failed', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' }, org: { id: 'org1' } },
+      '/alpha/usage/summary': { totalCount: 1, completedCount: 1 },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 40, purchasedCredits: 0, freeCredits: 0, planId: 'individual-pro' },
+      },
+      // Organization-scoped read fails; the personal GOAT read below succeeds.
+      '/alpha/billing/subscriptions?orgId=org1': { status: 500 },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat', status: 'active' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.plan, undefined)
+      assert.equal(report.credits.planId, 'individual-pro')
+      assert.deepEqual(report.subscription, {
+        plan: '', title: '', planId: '', source: 'organization',
+        personalPlanId: 'individual-goat', organizationPlanId: '',
+        activePlanKnown: false, tierKnown: false, organizationSubscriptionUnavailable: true,
+      })
+      assert.ok(report.warnings.includes('organization-subscription-unavailable'))
+      assert.equal(report.monthly.known, false)
+    } finally { stub.restore() }
+  })
+
+  it('keeps only allowlisted diagnostic fields in raw and never forwards account metadata', async () => {
+    const stub = stubFetch({
+      '/alpha/whoami': { user: { id: 'u1' } },
+      '/alpha/usage/summary': {
+        totalCount: 1, completedCount: 1, email: 'person@example.test', invoiceId: 'inv_secret',
+        organization: { name: 'private org' }, periodBasis: { email: 'nested@example.test' },
+      },
+      '/alpha/billing/credits': {
+        credits: { monthlyCredits: 10, purchasedCredits: 0, freeCredits: 0, stripeCustomerId: 'cus_secret' },
+        windowLimits: { fiveHour: { used: 1, cap: 14, accountEmail: 'person@example.test' } },
+        organization: { name: 'private org' },
+      },
+      '/alpha/billing/subscriptions': { data: { planId: 'individual-goat' } },
+    })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      const raw = JSON.stringify(report.raw)
+      for (const secret of ['person@example.test', 'inv_secret', 'private org', 'cus_secret', 'nested@example.test']) {
+        assert.equal(raw.includes(secret), false)
+      }
+      assert.equal(report.raw.usage.totalCount, 1)
+      assert.equal(report.raw.credits.credits.monthlyCredits, 10)
+      assert.equal(report.raw.credits.windowLimits.fiveHour.used, 1)
+      assert.match(report.fetchedAt, /^\d{4}-\d{2}-\d{2}T/)
+    } finally { stub.restore() }
+  })
+
+  it('forwards a caller-selected CLI version header', async () => {
+    const stub = stubFetch(HEALTHY)
+    try {
+      await fetchUsageReport('key', BASE, undefined, { cliVersion: '9.9.9' })
+      assert.equal(stub.calls[0].options.headers['x-command-code-version'], '9.9.9')
+    } finally { stub.restore() }
+  })
+
+  it('starts the post-whoami reads in parallel rather than serially', async () => {
+    const original = globalThis.fetch
+    const started = []
+    let release
+    let allStarted
+    const gate = new Promise((resolve) => { release = resolve })
+    const startedPromise = new Promise((resolve) => { allStarted = resolve })
+    globalThis.fetch = async (url) => {
+      const path = String(url).slice(BASE.length)
+      if (path === '/alpha/whoami') return Response.json({ user: { id: 'u1' } })
+      started.push(path)
+      if (started.length === 3) allStarted()
+      await gate
+      if (path.startsWith('/alpha/usage/summary')) return Response.json({ totalCount: 1, completedCount: 1 })
+      if (path.startsWith('/alpha/billing/credits')) {
+        return Response.json({ credits: { monthlyCredits: 70, purchasedCredits: 0, freeCredits: 0 } })
+      }
+      return Response.json({ data: { planId: 'individual-goat' } })
+    }
+    try {
+      const pending = fetchUsageReport('key', BASE)
+      await startedPromise
+      // All three are in flight while every response is blocked. A serial
+      // implementation could only have one path here.
+      assert.deepEqual(started.sort(), [
+        '/alpha/billing/credits',
+        '/alpha/billing/subscriptions',
+        '/alpha/usage/summary',
+      ])
+      release()
+      const report = await pending
+      assert.deepEqual(report.failures, [])
+    } finally {
+      globalThis.fetch = original
     }
   })
 
@@ -498,8 +755,10 @@ describe('presentation helpers', () => {
   it('clamps a window percentage', () => {
     assert.equal(windowPercent({ used: 1, cap: 4 }), 25)
     assert.equal(windowPercent({ used: 99, cap: 4 }), 100)
-    assert.equal(windowPercent({ used: 1, cap: 0 }), 0)
-    assert.equal(windowPercent(undefined), 0)
+    assert.equal(windowPercent({ used: 0, cap: 4 }), 0)
+    assert.equal(windowPercent({ used: 1, cap: 0 }), undefined)
+    assert.equal(windowPercent({ cap: 4 }), undefined)
+    assert.equal(windowPercent(undefined), undefined)
   })
 
   it('formats a duration at each scale', () => {
@@ -512,7 +771,9 @@ describe('presentation helpers', () => {
 
   it('describes only the credit windows the account reports', () => {
     assert.deepEqual(creditLines(undefined), [])
-    assert.deepEqual(creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0 }), [])
+    assert.deepEqual(creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0 }), [
+      'balance: 0 credits monthly, 0 credits purchased, 0 credits free',
+    ])
     const lines = creditLines({ monthlyCredits: 10, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 1, cap: 2, exceeded: false } })
     assert.equal(lines.length, 2)
     // Credits, not dollars: the account API counts these in credits, and the
@@ -561,7 +822,8 @@ describe('presentation helpers', () => {
 
   it('leads a window line with its countdown and states the instant absolutely', () => {
     const resetAt = Date.now() + 5 * 3600 * 1000 + 30 * 1000
-    const [line] = creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 1, cap: 2, exceeded: false, resetAt } })
+    const line = creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 1, cap: 2, exceeded: false, resetAt } })
+      .find((entry) => entry.startsWith('5h window'))
     assert.match(line, /5h window: 1 credit used of 2 credits, resets in 5h 0m \(/)
     // The countdown alone cannot be checked; the local stamp is the same
     // instant stated so a reader can hold it against a clock.
@@ -578,7 +840,8 @@ describe('presentation helpers', () => {
   })
 
   it('keeps a fraction of a credit visible instead of rounding it to 0.00', () => {
-    const [line] = creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 0.004167961, cap: 14, exceeded: false } })
+    const line = creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 0.004167961, cap: 14, exceeded: false } })
+      .find((entry) => entry.startsWith('5h window'))
     assert.match(line, /5h window: 0\.004 credits used of 14 credits/)
     // The credit figure shares the dollar figure's precision, without the mark.
     assert.equal(formatCredits(14), '14')
@@ -587,12 +850,18 @@ describe('presentation helpers', () => {
     // Dollars are still dollars: the period cost keeps its `$`.
     assert.equal(formatDollars(14), '$14')
     assert.equal(formatDollars(2.652740314), '$2.65')
+    // Below a cent, keep four places; below that keep significant digits.
+    assert.equal(formatDollars(0.0004), '$0.0004')
+    assert.equal(formatCredits(0.0004), '0.0004')
+    assert.equal(formatDollars(0.00004), '$4.0e-5')
+    assert.equal(formatDollars(-0.5), '-$0.50')
   })
 
   it('states a window with no cap as exactly that, instead of inventing a cap of zero', () => {
     // The card refuses to draw such a window; the tool used to print
     // "$12 used of $0", which asserts a limit the vendor never stated.
-    const [line] = creditLines({ fiveHour: { used: 12, cap: 0, exceeded: true } })
+    const line = creditLines({ fiveHour: { used: 12, cap: 0, exceeded: true } })
+      .find((entry) => entry.startsWith('5h window'))
     assert.match(line, /5h window: 12 credits used, no cap stated/)
     assert.match(line, /exceeded/)
     assert.doesNotMatch(line, /of 0 credit/)
@@ -609,8 +878,10 @@ describe('presentation helpers', () => {
       failures: [],
     })
     assert.doesNotMatch(text, /NaN/)
-    assert.match(text, /cost: \$0\.0000 over the billing-period/)
-    assert.match(text, /requests: 5 in this period, 5 completed, success rate 0%/)
+    assert.match(text, /cost: unavailable over the billing-period/)
+    assert.match(text, /requests: 5 in this period, 5 completed/)
+    assert.doesNotMatch(text, /success rate 0%/)
+    assert.match(text, /tokens: unavailable/)
     assert.equal(describeUsage({}), 'the account reported nothing')
   })
 
@@ -618,7 +889,8 @@ describe('presentation helpers', () => {
     // 2026-09-18T21:17:48.634Z. Read as seconds the same field lands in 1970;
     // printed as ISO it reads as a different time of day east of Greenwich.
     const resetAt = 1789766268634
-    const [line] = creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 1, cap: 2, exceeded: false, resetAt } })
+    const line = creditLines({ monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0, fiveHour: { used: 1, cap: 2, exceeded: false, resetAt } })
+      .find((entry) => entry.startsWith('5h window'))
     assert.ok(line.includes(localStamp(resetAt)), line)
     assert.doesNotMatch(line, /Z\b/)
     assert.doesNotMatch(line, /\d{6,}d/)

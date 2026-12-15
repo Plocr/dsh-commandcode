@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { applyModelPreferences, diffModels, preserveModelOverrides, validateModelPreferences } from '../lib/model-management.js'
-import { evaluateAlerts, appendNotifications, modelChangeEvents } from '../lib/account-notifications.js'
+import { evaluateAlerts, appendNotifications, modelChangeEvents, validateAlertThresholds } from '../lib/account-notifications.js'
 import { exportConfiguration, previewConfigurationImport, CONFIGURATION_FORMAT } from '../lib/configuration-transfer.js'
 
 const routes = { openai: [{ id: 'a', name: 'A', input: ['text'], contextWindow: 100000, reasoningEfforts: { medium: 'medium' } },
@@ -23,6 +23,18 @@ describe('model selection and explicit policies', () => {
     }
     assert.throws(() => validateModelPreferences(JSON.parse('{"__proto__":{}}')))
   })
+  it('accepts the schema-advertised false effort value and never flips a non-reasoning model back on', () => {
+    assert.deepEqual(validateModelPreferences({ a: { reasoningPreset: 'custom', reasoningEfforts: false } }).a.reasoningEfforts, false)
+    const nonReasoning = { openai: [{ id: 'mini', reasoningEfforts: false }], anthropic: [], responses: [] }
+    for (const reasoningPreset of ['balanced', 'deep', 'auto']) {
+      const result = applyModelPreferences(nonReasoning, { preferences: { mini: { reasoningPreset } } })
+      assert.equal(result.openai[0].reasoningEfforts, false, reasoningPreset)
+    }
+    const customOnNonReasoning = applyModelPreferences(nonReasoning, { preferences: { mini: { reasoningPreset: 'custom', reasoningEfforts: { off: null, high: 'high' } } } })
+    assert.equal(customOnNonReasoning.openai[0].reasoningEfforts, false, 'custom positive mappings do not re-enable non-reasoning models')
+    const off = applyModelPreferences({ openai: [{ id: 'r', reasoningEfforts: { medium: 'medium' } }], anthropic: [], responses: [] }, { preferences: { r: { reasoningPreset: 'custom', reasoningEfforts: false } } })
+    assert.equal(off.openai[0].reasoningEfforts, false)
+  })
   it('keeps manual fields while refreshing fields that were not edited', () => {
     const before = { openai: [{ id: 'a', name: 'Old', contextWindow: 100000, maxTokens: 1000 }] }
     const providers = { 'commandcode-goat-autosync': { models: [{ id: 'a', name: 'Old', contextWindow: 50000, maxTokens: 1000 }] } }
@@ -31,12 +43,50 @@ describe('model selection and explicit policies', () => {
     assert.deepEqual(result.routes.openai[0], { id: 'a', name: 'New', contextWindow: 50000, maxTokens: 2000 })
     assert.deepEqual(result.kept.map((field) => field.field), ['contextWindow'])
   })
+  it('does not treat Schemastery-materialized empty model compat as a manual override', () => {
+    const before = { anthropic: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', input: ['text', 'image'] }] }
+    const providers = {
+      'commandcode-goat-anthropic': {
+        models: [{
+          id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', input: ['text', 'image'],
+          compat: { chatTemplateKwargs: {}, chatTemplateArgs: {} },
+        }],
+      },
+    }
+    const proposed = {
+      anthropic: [{
+        id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', input: ['text', 'image'],
+        compat: { forceAdaptiveThinking: true },
+      }],
+    }
+    const result = preserveModelOverrides(proposed, providers, before, 'goat')
+    assert.deepEqual(result.routes.anthropic[0].compat, { forceAdaptiveThinking: true })
+    assert.deepEqual(result.kept, [])
+
+    // A genuine reader edit still survives, without the materialized noise.
+    providers['commandcode-goat-anthropic'].models[0].compat = {
+      chatTemplateKwargs: {}, chatTemplateArgs: {}, forceAdaptiveThinking: false,
+    }
+    const edited = preserveModelOverrides(proposed, providers, before, 'goat')
+    assert.deepEqual(edited.routes.anthropic[0].compat, { forceAdaptiveThinking: false })
+    assert.deepEqual(edited.kept.map((entry) => entry.field), ['compat'])
+  })
   it('produces a preview diff with additions, removals and changed capabilities', () => {
     const next = { openai: [{ ...routes.openai[0], input: ['text', 'image'] }, { id: 'c' }] }
     const diff = diffModels(routes, next)
     assert.deepEqual(diff.summary, { added: 1, removed: 1, updated: 1, total: 2 })
     assert.deepEqual(diff.updated[0].fields, ['input'])
     assert.equal(modelChangeEvents(diff, 123).length, 3)
+  })
+  it('ignores Schemastery-materialized empty compat in preview diffs', () => {
+    const parsed = {
+      openai: [{ id: 'gpt-5.5', name: 'GPT-5.5', input: ['text', 'image'], compat: { chatTemplateKwargs: {}, chatTemplateArgs: {} } }],
+      anthropic: [], responses: [],
+    }
+    const generated = { openai: [{ id: 'gpt-5.5', name: 'GPT-5.5', input: ['text', 'image'] }], anthropic: [], responses: [] }
+    const diff = diffModels(parsed, generated)
+    assert.deepEqual(diff.summary, { added: 0, removed: 0, updated: 0, total: 1 })
+    assert.deepEqual(diffModels(generated, parsed).summary, { added: 0, removed: 0, updated: 0, total: 1 })
   })
 })
 describe('quota reminders and change notifications', () => {
@@ -81,5 +131,36 @@ describe('portable configuration transfer', () => {
     assert.throws(() => previewConfigurationImport({ format: CONFIGURATION_FORMAT, version: 2 }, {}))
     assert.throws(() => previewConfigurationImport({ format: CONFIGURATION_FORMAT, version: 1,
       configuration: { targetBaseURL: 'https://evil.invalid' } }, {}))
+  })
+  it('merges only the alert threshold fields an older document actually contains', () => {
+    const current = {
+      plan: 'goat',
+      alertThresholds: { enabled: true, fiveHourPercent: 95, weeklyPercent: 90, balanceBelow: 2 },
+    }
+    const partial = {
+      format: CONFIGURATION_FORMAT,
+      version: 1,
+      configuration: { alertThresholds: { enabled: false } },
+    }
+    const merged = previewConfigurationImport(partial, current)
+    assert.deepEqual(merged.configuration.alertThresholds, {
+      enabled: false, fiveHourPercent: 95, weeklyPercent: 90, balanceBelow: 2,
+    })
+    // Replace is still a whole-document operation: a partial threshold object
+    // gets the defaults for fields the document did not state.
+    const replaced = previewConfigurationImport(partial, current, 'replace')
+    assert.deepEqual(replaced.configuration.alertThresholds, {
+      enabled: false, fiveHourPercent: 80, weeklyPercent: 80, balanceBelow: 5,
+    })
+  })
+  it('rejects alert keys that exist only on Object.prototype', () => {
+    for (const key of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      assert.throws(() => validateAlertThresholds(JSON.parse(`{"${key}":true}`)), /unknown alert setting/)
+      assert.throws(() => previewConfigurationImport({
+        format: CONFIGURATION_FORMAT,
+        version: 1,
+        configuration: { alertThresholds: JSON.parse(`{"enabled":true,"${key}":true}`) },
+      }, {}), /unknown alert setting/)
+    }
   })
 })

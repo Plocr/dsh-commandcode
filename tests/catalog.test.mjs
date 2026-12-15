@@ -11,6 +11,7 @@ import {
   parseModelListPayload,
   planCatalogSummary,
   providerKey,
+  requiresAdaptiveThinking,
   routeBaseURL,
   routeForModel,
   routeProtocol,
@@ -66,6 +67,23 @@ describe('parseModelListPayload', () => {
     const [model] = parseModelListPayload({ data: [{ id: 'a', context_length: 0 }] })
     assert.equal('contextWindow' in model, false)
   })
+
+  it('reads additive output-limit, modality and reasoning metadata when the API starts sending it', () => {
+    const [model] = parseModelListPayload({
+      data: [{
+        id: 'gpt-future', name: 'GPT Future', context_length: 400000,
+        supported_endpoints: ['/chat/completions', '/responses'],
+        max_output_tokens: 64000, reasoning: false, modalities: { input: ['text', 'image', 'audio'] },
+      }],
+    })
+    assert.equal(model.contextWindow, 400000)
+    assert.equal(model.maxTokens, 64000)
+    assert.deepEqual(model.input, ['text', 'image'])
+    assert.equal(model.reasoning, false)
+    const [bad] = parseModelListPayload({ data: [{ id: 'x', max_output_tokens: -1, modalities: { input: [] } }] })
+    assert.equal('maxTokens' in bad, false)
+    assert.equal('input' in bad, false)
+  })
 })
 
 describe('parseCatalogPayload', () => {
@@ -118,6 +136,18 @@ describe('routeForModel', () => {
     assert.equal(routeForModel({ id: 'claude-sonnet-5' }), 'anthropic')
     assert.equal(routeForModel({ id: 'x' }, { vendor: 'Anthropic' }), 'anthropic')
     assert.equal(routeForModel({ id: 'x' }, { vendor: 'DeepSeek' }), 'openai')
+  })
+
+  it('matches the official Command Code provider route selection for current families', () => {
+    assert.equal(routeForModel({ id: 'gpt-5.5', supportedEndpoints: ['/chat/completions', '/responses'] }), 'responses')
+    assert.equal(routeForModel({ id: 'gpt-5.4-mini', supportedEndpoints: ['/responses', '/chat/completions'] }), 'responses')
+    assert.equal(routeForModel({ id: 'claude-sonnet-5-5', supportedEndpoints: ['/messages'] }), 'anthropic')
+    assert.equal(routeForModel({ id: 'deepseek/deepseek-v4-flash', supportedEndpoints: ['/chat/completions', '/responses', '/messages'] }), 'openai')
+    assert.equal(routeForModel({ id: 'z-ai/glm-5.3-flash', supportedEndpoints: ['/chat/completions', '/messages'] }), 'openai')
+    assert.equal(routeForModel({ id: 'google/gemini-4-argon', supportedEndpoints: ['/chat/completions', '/responses'] }), 'openai')
+    assert.equal(routeForModel({ id: 'new/only-messages', supportedEndpoints: ['/messages'] }), 'anthropic')
+    assert.equal(routeForModel({ id: 'new/only-responses', supportedEndpoints: ['/responses'] }), 'responses')
+    assert.equal(routeForModel({ id: 'gpt-no-endpoints' }), 'responses')
   })
 
   it('maps every route to a protocol the provider plugin declares', () => {
@@ -319,19 +349,17 @@ describe('buildEntries', () => {
     assert.equal(isFreeModel(undefined), false)
   })
 
-  it('says nothing about a model the catalog does not describe', () => {
-    // `llm-pi-ai` reads `reasoningEfforts: false` as "this model cannot think,
-    // never send it a thinking parameter". An entry that states neither the flat
-    // field nor `caps.reasoning` states nothing, and collapsing that silence
-    // into `false` made the vendor's silence into a capability claim in the
-    // negative direction — the one the module's own docs promise never to make.
+  it('uses the official family fallback when the catalog is silent and still honours a stated false', () => {
+    // Official Command Code pi provider assumes reasoning until the catalog or
+    // API states otherwise, and gives Claude/GPT/Google image input. A model
+    // outside those families stays text-only.
     const undeclared = [CATALOG_ENTRY({ reasoning: undefined, vision: undefined, caps: { text: true } })]
     const { routes } = buildEntries({
       apiList: [{ id: 'vendor/model-one', name: 'Model One', supportedEndpoints: ['/chat/completions'] }],
       catalog: undeclared,
       plan: 'goat',
     })
-    assert.equal('reasoningEfforts' in routes.openai[0], false)
+    assert.deepEqual(routes.openai[0].reasoningEfforts, { off: null, medium: 'medium' })
     assert.deepEqual(routes.openai[0].input, ['text'])
 
     // A `caps`-only answer is still an answer, in both directions.
@@ -342,6 +370,60 @@ describe('buildEntries', () => {
       plan: 'goat',
     })
     assert.equal(off.routes.openai[0].reasoningEfforts, false)
+
+    const unknownVision = buildEntries({
+      apiList: [{ id: 'google/gemini-future', supportedEndpoints: ['/chat/completions'] }],
+      catalog: [],
+      plan: 'goat',
+    })
+    assert.deepEqual(unknownVision.routes.openai[0].input, ['text', 'image'])
+    assert.deepEqual(unknownVision.routes.openai[0].reasoningEfforts, { off: null, medium: 'medium' })
+  })
+
+  it('maps GPT and Claude families to the official latest pi protocols with the required compat flags', () => {
+    const apiList = [
+      { id: 'gpt-5.5', name: 'GPT-5.5', context_length: 400000, supportedEndpoints: ['/chat/completions', '/responses'] },
+      { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context_length: 1000000, supportedEndpoints: ['/messages'] },
+      { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', context_length: 200000, supportedEndpoints: ['/messages'] },
+      { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash', context_length: 1000000, supportedEndpoints: ['/chat/completions', '/responses', '/messages'] },
+    ]
+    const catalog = [
+      CATALOG_ENTRY({ id: 'gpt-5.5', slug: 'gpt-5-5', name: 'GPT-5.5', vendor: 'OpenAI', reasoning: true, vision: true }),
+      CATALOG_ENTRY({ id: 'claude-sonnet-5-5', slug: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', vendor: 'Anthropic', reasoning: true, vision: true }),
+      CATALOG_ENTRY({ id: 'claude-haiku-4-5', slug: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', vendor: 'Anthropic', reasoning: true, vision: true }),
+      CATALOG_ENTRY({ id: 'deepseek/deepseek-v4-flash', slug: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', vendor: 'DeepSeek', reasoning: true, vision: false }),
+    ]
+    const { routes } = buildEntries({ apiList, catalog, plan: 'max' })
+    assert.deepEqual(routes.responses.map((entry) => entry.id), ['gpt-5.5'])
+    assert.deepEqual(routes.anthropic.map((entry) => entry.id).sort(), ['claude-haiku-4-5', 'claude-sonnet-5-5'])
+    assert.deepEqual(routes.openai.map((entry) => entry.id), ['deepseek/deepseek-v4-flash'])
+    const sonnet = routes.anthropic.find((entry) => entry.id === 'claude-sonnet-5-5')
+    const haiku = routes.anthropic.find((entry) => entry.id === 'claude-haiku-4-5')
+    assert.deepEqual(sonnet.compat, { forceAdaptiveThinking: true }, 'Sonnet 5.5 needs adaptive thinking')
+    assert.equal('compat' in haiku, false, 'Haiku 4.5 still uses the budget form')
+    assert.equal('compat' in routes.responses[0], false)
+    assert.equal('compat' in routes.openai[0], false)
+  })
+
+  it('prefers additive API capability metadata over vendor guesses and carries known output limits', () => {
+    const apiList = [{
+      id: 'vendor/new-model', name: 'New Model', context_length: 128000, maxTokens: 16384,
+      input: ['text'], reasoning: false, supportedEndpoints: ['/chat/completions'],
+    }]
+    const catalog = [CATALOG_ENTRY({ id: 'vendor/new-model', slug: 'new-model', reasoning: true, vision: true })]
+    const { routes } = buildEntries({ apiList, catalog, plan: 'max' })
+    assert.equal(routes.openai[0].maxTokens, 16384)
+    assert.equal(routes.openai[0].reasoningEfforts, false)
+    assert.deepEqual(routes.openai[0].input, ['text'])
+  })
+
+  it('recognises the Claude generations that require adaptive thinking', () => {
+    for (const id of ['claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-sonnet-5-5', 'claude-fable-5', 'claude-fable-5-1', 'claude-fable-5-2', 'claude-mythos-5']) {
+      assert.equal(requiresAdaptiveThinking(id), true, id)
+    }
+    for (const id of ['claude-haiku-4-5', 'claude-haiku-5-5', 'claude-sonnet-4-5', 'claude-3-7-sonnet', 'gpt-5.5']) {
+      assert.equal(requiresAdaptiveThinking(id), false, id)
+    }
   })
 
   it('takes the catalog capability over a renamed id, by slug or by name', () => {
@@ -538,5 +620,33 @@ describe('fetchers', () => {
       await assert.rejects(() => fetchModelList('https://example.test/models'), /HTTP 503 Unavailable/)
       await assert.rejects(() => fetchCatalog('https://example.test/goat'), /HTTP 503 Unavailable/)
     })
+  })
+
+  it('revalidates unchanged sources with ETag and serves cached models on 304', async () => {
+    const page = rscPage([JSON.stringify([CATALOG_ENTRY()])])
+    const cache = {}
+    const requests = []
+    let step = 0
+    const headers = (entries) => new Map(entries)
+    const responses = [
+      { ok: true, status: 200, headers: headers([['etag', '"models-1"']]), json: async () => ({ data: [{ id: 'a/b', name: 'B' }] }) },
+      { ok: false, status: 304, statusText: 'Not Modified', headers: headers([['etag', '"models-1"']]) },
+      { ok: true, status: 200, headers: headers([['etag', '"page-1"']]), text: async () => page },
+      { ok: false, status: 304, statusText: 'Not Modified', headers: headers([['etag', '"page-1"']]) },
+    ]
+    const firstModels = await withFetch(async (url, options) => { requests.push(options.headers); return responses[step++] }, () => fetchModelList('https://example.test/models', undefined, cache))
+    const secondModels = await withFetch(async (url, options) => { requests.push(options.headers); return responses[step++] }, () => fetchModelList('https://example.test/models', undefined, cache))
+    assert.deepEqual(secondModels, firstModels)
+    assert.equal(cache.notModified, true)
+    assert.equal(requests[0]['if-none-match'], undefined)
+    assert.equal(requests[1]['if-none-match'], '"models-1"')
+    const firstCatalog = await withFetch(async (url, options) => { requests.push(options.headers); return responses[step++] }, () => fetchCatalog('https://example.test/goat', undefined, cache))
+    const secondCatalog = await withFetch(async (url, options) => { requests.push(options.headers); return responses[step++] }, () => fetchCatalog('https://example.test/goat', undefined, cache))
+    assert.deepEqual(secondCatalog, firstCatalog)
+    assert.equal(requests[3]['if-none-match'], '"page-1"')
+    // A cache entry never revalidates a different URL with the old validator.
+    const switched = await withFetch(async (url, options) => { requests.push(options.headers); return { ok: true, status: 200, json: async () => ({ data: [{ id: 'other' }] }) } }, () => fetchModelList('https://example.test/other', undefined, cache))
+    assert.equal(switched[0].id, 'other')
+    assert.equal(requests[4]['if-none-match'], undefined)
   })
 })

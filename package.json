@@ -1,14 +1,19 @@
 {
   "name": "dsh-commandcode-goat",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Command Code for DSH｜订阅接入：同步 Go / GOAT / Pro / Max 模型，管理推理预设、用量提醒与联网搜索。",
   "icon": "./assets/logo-native.png",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
-    ".": { "default": "./lib/index.js" },
-    "./client": { "default": "./lib/client.js" },
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
     "./locale/*.json": "./locale/*.json",
+    "./icon": "./assets/logo-native.png",
     "./package.json": "./package.json"
   },
   "files": [
@@ -20,7 +25,12 @@
     "screenshots.json"
   ],
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "prepack": "node scripts/build-client.mjs --check",
     "test": "node tests/run.mjs",
+    "verify:client": "node scripts/build-client.mjs --check",
+    "verify:dollar": "node scripts/build-dollar-tables.mjs --check",
+    "verify:host": "node scripts/verify-host-0.3.0.mjs",
     "verify:live": "node tests/live.mjs"
   },
   "keywords": [
@@ -40,18 +50,26 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": "^0.3.0-rc.2"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.18.4"
+    "@deepseek-ai/schemastery": "^3.20.0"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web",
-      "immediately": true
+      "platform": "web"
     }
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "jsdom": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

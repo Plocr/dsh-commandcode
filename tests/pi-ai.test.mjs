@@ -8,6 +8,7 @@ import {
   SyncError,
   buildRouteProfile,
   piAiSection,
+  providerRowCollisions,
   pruneGeneratedRoutes,
   readPiAiValue,
   sectionsReferencing,
@@ -83,6 +84,15 @@ describe('buildRouteProfile', () => {
     assert.equal(profile.models, ENTRIES)
     assert.deepEqual(profile.compat, DEFAULT_OPENAI_COMPAT)
     assert.equal(profile.displayName, 'Command | goat')
+    assert.equal(profile.defaultContextWindow, 131072)
+    assert.equal(profile.defaultMaxTokens, 32768)
+    assert.deepEqual(profile.defaultInput, ['text'])
+    assert.deepEqual(profile.compat, {
+      thinkingFormat: 'openai',
+      supportsReasoningEffort: true,
+      supportsDeveloperRole: false,
+      maxTokensField: 'max_tokens',
+    })
   })
 
   it('gives the two channels of one tier names a reader can tell apart', () => {
@@ -104,6 +114,25 @@ describe('buildRouteProfile', () => {
     assert.equal(buildRouteProfile({ key: 'k', route: 'responses', entries: ENTRIES, plan: 'pro' }).api, 'openai-responses')
   })
 
+  it('supports protocol-specific YAML compat overrides without emitting empty route compat', () => {
+    const openai = buildRouteProfile({
+      key: 'k', route: 'openai', entries: ENTRIES, plan: 'goat',
+      cfg: { targetCompat: { requiresToolsWithToolHistory: true } },
+    })
+    assert.deepEqual(openai.compat, { ...DEFAULT_OPENAI_COMPAT, requiresToolsWithToolHistory: true })
+    const responses = buildRouteProfile({
+      key: 'k', route: 'responses', entries: ENTRIES, plan: 'goat',
+      cfg: { targetResponsesCompat: { supportsDeveloperRole: true, promptCacheKeyMode: 'disabled' } },
+    })
+    assert.deepEqual(responses.compat, { supportsDeveloperRole: true, promptCacheKeyMode: 'disabled' })
+    const anthropic = buildRouteProfile({
+      key: 'k', route: 'anthropic', entries: ENTRIES, plan: 'goat',
+      cfg: { targetAnthropicCompat: { supportsMessageThreads: true, supportsEagerToolInputStreaming: false } },
+    })
+    assert.deepEqual(anthropic.compat, { supportsMessageThreads: true, supportsEagerToolInputStreaming: false })
+    assert.equal('compat' in buildRouteProfile({ key: 'k', route: 'responses', entries: ENTRIES, plan: 'goat', cfg: { targetResponsesCompat: {} } }), false)
+  })
+
   it('honours a deployment override, and treats an empty one as absent', () => {
     const overridden = buildRouteProfile({
       key: 'k',
@@ -114,7 +143,7 @@ describe('buildRouteProfile', () => {
     })
     assert.equal(overridden.apiKeyEnv, 'MY_KEY')
     assert.equal(overridden.baseURL, 'https://gateway.test/v1')
-    assert.deepEqual(overridden.compat, { thinkingFormat: 'deepseek' })
+    assert.deepEqual(overridden.compat, { ...DEFAULT_OPENAI_COMPAT, thinkingFormat: 'deepseek' })
 
     // Schemastery materializes an absent `targetCompat` as `{}`, which states
     // nothing — it must not replace the reasoning-enabling default.
@@ -157,6 +186,23 @@ describe('piAiSection', () => {
   it('reads an empty section when the provider serves nothing yet', () => {
     assert.deepEqual(readPiAiValue(fakeSettings({ value: {} })), {})
   })
+
+  it('reports provider-row entries that shadow a generated dict route', () => {
+    const settings = {
+      describe: () => [
+        { ns: 'pi-ai', schema: { dict: { providers: {} } }, value: { providers: {} } },
+        {
+          ns: 'llm-pi-ai-commandcode-team',
+          schema: { dict: { provider: {}, apiKeyEnv: {}, baseURL: {}, models: {} } },
+          value: { provider: 'commandcode-goat-autosync', apiKeyEnv: 'TEAM_KEY', baseURL: 'https://team.example/v1' },
+        },
+        { ns: 'agent-default-model', schema: { dict: { provider: {} } }, value: { provider: 'commandcode-goat-autosync' } },
+      ],
+    }
+    assert.deepEqual(providerRowCollisions(settings, ['commandcode-goat-autosync', 'commandcode-goat-anthropic']), ['llm-pi-ai-commandcode-team -> commandcode-goat-autosync'])
+    assert.deepEqual(providerRowCollisions(settings, ['other']), [])
+    assert.deepEqual(providerRowCollisions(undefined, ['x']), [])
+  })
 })
 
 describe('upsertProvider', () => {
@@ -177,12 +223,15 @@ describe('upsertProvider', () => {
     assert.equal(settings.writes[0].revision, 7)
   })
 
-  it('refreshes an existing route without touching the user\u2019s key, base URL or compat', async () => {
+  it('refreshes an existing route without overwriting explicit key, base URL or compat overrides', async () => {
     const existing = {
       apiKeyEnv: 'MY_KEY',
       baseURL: 'https://my.proxy/v1',
       api: 'openai-completions',
       compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: false },
+      defaultContextWindow: 131072,
+      defaultMaxTokens: 32768,
+      defaultInput: ['text'],
       models: [{ id: 'stale' }],
     }
     const settings = fakeSettings({ value: { providers: { 'commandcode-goat-autosync': existing } } })
@@ -190,14 +239,18 @@ describe('upsertProvider', () => {
     const result = await upsertProvider({ settings, key: 'commandcode-goat-autosync', profile })
 
     assert.equal(result.created, false)
-    assert.deepEqual(settings.writes[0].ops, [
-      { op: 'set', path: ['providers', 'commandcode-goat-autosync', 'displayName'], value: 'Command | goat' },
-      { op: 'set', path: ['providers', 'commandcode-goat-autosync', 'models'], value: ENTRIES },
-    ])
+    const paths = settings.writes[0].ops.map((op) => op.path.at(-1))
+    assert.deepEqual(paths, ['displayName', 'compat', 'models'])
     const written = settings.value.providers['commandcode-goat-autosync']
     assert.equal(written.apiKeyEnv, 'MY_KEY')
     assert.equal(written.baseURL, 'https://my.proxy/v1')
-    assert.deepEqual(written.compat, { thinkingFormat: 'deepseek', supportsReasoningEffort: false })
+    // Explicit choices survive; newly required safe defaults are filled in.
+    assert.deepEqual(written.compat, {
+      thinkingFormat: 'deepseek',
+      supportsReasoningEffort: false,
+      supportsDeveloperRole: false,
+      maxTokensField: 'max_tokens',
+    })
     assert.deepEqual(written.models, ENTRIES)
   })
 
@@ -266,7 +319,15 @@ describe('upsertProvider', () => {
             api: 'openai-completions',
             baseURL: 'x',
             apiKeyEnv: 'A',
-            compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+            compat: {
+              thinkingFormat: 'openai',
+              supportsReasoningEffort: true,
+              supportsDeveloperRole: false,
+              maxTokensField: 'max_tokens',
+            },
+            defaultContextWindow: 131072,
+            defaultMaxTokens: 32768,
+            defaultInput: ['text'],
             models: [],
           },
         },
@@ -274,6 +335,37 @@ describe('upsertProvider', () => {
     })
     await upsertProvider({ settings, key: 'k', profile: buildRouteProfile({ key: 'k', route: 'openai', entries: ENTRIES, plan: 'goat' }) })
     assert.deepEqual(settings.writes[0].ops, [{ op: 'set', path: ['providers', 'k', 'models'], value: ENTRIES }])
+  })
+
+  it('migrates generated legacy compat and DSH 0.3 framework defaults to the conservative official profile', async () => {
+    const settings = fakeSettings({
+      value: {
+        providers: {
+          k: {
+            displayName: 'Command | goat',
+            api: 'openai-completions',
+            baseURL: 'x',
+            apiKeyEnv: 'A',
+            // Shape materialized by DSH 0.2 / 0.8.2 after a write on 0.3.
+            compat: { thinkingFormat: 'openai', supportsReasoningEffort: true, chatTemplateKwargs: {}, chatTemplateArgs: {} },
+            defaultContextWindow: 1_000_000,
+            defaultMaxTokens: 128_000,
+            defaultInput: ['text'],
+            streamIdleTimeoutMs: 300_000,
+            maxRequestImages: 50,
+            models: [],
+          },
+        },
+      },
+    })
+    const profile = buildRouteProfile({ key: 'k', route: 'openai', entries: ENTRIES, plan: 'goat' })
+    await upsertProvider({ settings, key: 'k', profile })
+    const written = settings.value.providers.k
+    assert.deepEqual(written.compat, { ...DEFAULT_OPENAI_COMPAT })
+    assert.equal(written.defaultContextWindow, 131_072)
+    assert.equal(written.defaultMaxTokens, 32_768)
+    assert.equal(written.streamIdleTimeoutMs, 300_000, 'unrelated framework defaults stay untouched')
+    assert.deepEqual(written.models, ENTRIES)
   })
 
   it('fills in a compat dict schemastery left empty', async () => {
@@ -611,6 +703,90 @@ describe('pruneGeneratedRoutes', () => {
     } })
     assert.deepEqual(result.removed, [])
     assert.deepEqual(result.protected.sort(), ['commandcode-max-autosync', 'commandcode-pro-autosync'])
+  })
+
+  it('prunes a parsed generated route whose only model delta is materialized empty compat', async () => {
+    // DSH parses every model through Schemastery and materializes empty Chat
+    // template switches. Comparing that parsed shape against the raw generated
+    // baseline used to make every real route look hand-edited, so switching
+    // plans left ghost providers behind.
+    const settings = fakeSettings({ value: { providers: {
+      'commandcode-pro-anthropic': {
+        apiKeyEnv: 'COMMANDCODE_API_KEY',
+        displayName: 'Command | pro · Claude',
+        api: 'anthropic-messages',
+        baseURL: 'https://api.commandcode.ai/provider',
+        defaultContextWindow: 131072,
+        defaultMaxTokens: 32768,
+        defaultInput: ['text'],
+        streamIdleTimeoutMs: 300000,
+        maxRequestImages: 50,
+        requestImagePixelBudget: 4194304,
+        compat: { chatTemplateKwargs: {}, chatTemplateArgs: {} },
+        models: [{
+          id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', contextWindow: 1000000,
+          input: ['text', 'image'], reasoningEfforts: { off: null, medium: 'medium' },
+          compat: { chatTemplateKwargs: {}, chatTemplateArgs: {} },
+        }],
+      },
+      'commandcode-pro-responses': {
+        apiKeyEnv: 'COMMANDCODE_API_KEY',
+        displayName: 'Command | pro · Responses',
+        api: 'openai-responses',
+        baseURL: 'https://api.commandcode.ai/provider/v1',
+        defaultContextWindow: 131072,
+        defaultMaxTokens: 32768,
+        defaultInput: ['text'],
+        compat: { chatTemplateKwargs: {}, chatTemplateArgs: {} },
+        models: [{ id: 'gpt-5.5', name: 'GPT-5.5', contextWindow: 400000, input: ['text', 'image'], reasoningEfforts: { off: null, medium: 'medium' } }],
+      },
+    } } })
+    const previousInventories = {
+      pro: {
+        anthropic: [{
+          id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', contextWindow: 1000000,
+          input: ['text', 'image'], reasoningEfforts: { off: null, medium: 'medium' },
+        }],
+        responses: [{ id: 'gpt-5.5', name: 'GPT-5.5', contextWindow: 400000, input: ['text', 'image'], reasoningEfforts: { off: null, medium: 'medium' } }],
+      },
+    }
+    const result = await pruneGeneratedRoutes({ settings, plan: 'goat', previousInventories })
+    assert.deepEqual(result.removed.sort(), ['commandcode-pro-anthropic', 'commandcode-pro-responses'])
+    assert.deepEqual(result.protected, [])
+    assert.equal(settings.value.providers['commandcode-pro-anthropic'], undefined)
+    assert.equal(settings.value.providers['commandcode-pro-responses'], undefined)
+  })
+
+  it('recognises a parsed legacy two-field generated compat as plugin-owned while pruning', async () => {
+    const settings = fakeSettings({ value: { providers: {
+      'commandcode-pro-autosync': {
+        apiKeyEnv: 'COMMANDCODE_API_KEY',
+        displayName: 'Command | pro',
+        api: 'openai-completions',
+        baseURL: 'https://api.commandcode.ai/provider/v1',
+        defaultContextWindow: 1000000,
+        defaultMaxTokens: 128000,
+        defaultInput: ['text'],
+        // Shape produced by 0.8.2 / DSH 0.2 schema materialization.
+        compat: { thinkingFormat: 'openai', supportsReasoningEffort: true, chatTemplateKwargs: {}, chatTemplateArgs: {} },
+        models: [{ id: 'vendor/a', input: ['text'], reasoningEfforts: { off: null, medium: 'medium' } }],
+      },
+    } } })
+    const previousInventories = { pro: { openai: [{ id: 'vendor/a', input: ['text'], reasoningEfforts: { off: null, medium: 'medium' } }] } }
+    const result = await pruneGeneratedRoutes({ settings, plan: 'goat', previousInventories })
+    assert.deepEqual(result.removed, ['commandcode-pro-autosync'])
+    assert.deepEqual(result.protected, [])
+
+    const custom = fakeSettings({ value: { providers: {
+      'commandcode-pro-autosync': {
+        apiKeyEnv: 'COMMANDCODE_API_KEY', displayName: 'Command | pro', api: 'openai-completions',
+        baseURL: 'https://api.commandcode.ai/provider/v1',
+        compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true },
+        models: [{ id: 'vendor/a', input: ['text'] }],
+      },
+    } } })
+    const protectedResult = await pruneGeneratedRoutes({ settings: custom, plan: 'goat', previousInventories })
+    assert.deepEqual(protectedResult.protected, ['commandcode-pro-autosync'])
   })
 
   it('writes nothing when there is nothing stale, and limits itself to the keys it is given', async () => {

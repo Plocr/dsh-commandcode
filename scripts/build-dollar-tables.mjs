@@ -6,20 +6,23 @@
  * model, so the shipped copy carries the date it was captured and this script
  * exists to recapture it: `node scripts/build-dollar-tables.mjs` rewrites the
  * data block and stamps a fresh capture date.
+ *
+ * The parser is exported and side-effect-free so tests can exercise the table
+ * shapes without fetching the network or writing the generated module.
  */
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
-const BASE = 'https://commandcode.ai/docs/plans/'
-const PAGES = ['go', 'goat', 'pro', 'max']
+export const BASE = 'https://commandcode.ai/docs/plans/'
+export const PAGES = ['go', 'goat', 'pro', 'max']
+export const PAGE_POOLS = { go: 10, goat: 70, pro: 80 }
+const GENERATED = new URL('../lib/dollar-equivalents.js', import.meta.url)
 
 /** Parse every table on one plan page as arrays of cell strings. */
-async function tablesOf(plan) {
-  const html = await fetch(`${BASE}${plan}`).then((response) => {
-    if (!response.ok) throw new Error(`${plan}: HTTP ${response.status}`)
-    return response.text()
-  })
+export function tablesOfHtml(html) {
   const tables = []
-  for (const block of html.matchAll(/<table[\s\S]*?<\/table>/g)) {
+  for (const block of String(html ?? '').matchAll(/<table[\s\S]*?<\/table>/g)) {
     const rows = []
     for (const tr of block[0].matchAll(/<tr[\s\S]*?<\/tr>/g)) {
       const cells = [...tr[0].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)]
@@ -31,51 +34,74 @@ async function tablesOf(plan) {
   return tables
 }
 
-/** `$100` / `Free` → a number; anything else is not a dollar figure. */
-const dollars = (cell) => {
-  const text = String(cell ?? '')
-  if (/free/i.test(text)) return 0
-  const value = Number(text.replace(/[^0-9.]/g, ''))
-  return Number.isFinite(value) ? value : undefined
+/**
+ * `$100` / `Free` → a number. A dash, `N/A`, or any other cell without a
+ * number is *unknown*, not zero: returning zero here would make a missing
+ * allowance look like a free model and drag the quoted floor down.
+ */
+export function dollars(cell) {
+  const text = String(cell ?? '').trim()
+  if (/\bfree\b/i.test(text)) return 0
+  if (!/\d/.test(text)) return undefined
+  if (/-\s*\$|\$\s*-/.test(text)) return undefined
+  const match = text.replace(/,/g, '').match(/-?\d+(?:\.\d+)?/)
+  if (!match) return undefined
+  const value = Number(match[0])
+  return Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
-/** `{ key: { page, pool, values } }` for every table the pages publish. */
-const tables = {}
-for (const plan of PAGES) {
-  for (const rows of await tablesOf(plan)) {
-    const header = rows[0]
-    const joined = header.join(' | ')
-    if (/Max 10× credits/.test(joined)) {
-      // The Max page states both sizes in one table, one dollar column each.
-      for (const [key, column, pool] of [['max-10x', 5, 150], ['max-20x', 6, 300]]) {
-        const values = {}
-        for (const row of rows.slice(1)) {
-          const value = dollars(row[column])
-          if (value !== undefined && row[0]) values[row[0]] = value
+/** Column index by header text, without assuming the vendor never adds one. */
+function columnOf(header, pattern) {
+  return header.findIndex((cell) => pattern.test(cell))
+}
+
+/**
+ * `{ key: { page, pool, values } }` for every table the pages publish.
+ * A later duplicate model row wins; the vendor publishes a "Free" promo row
+ * before the paid row for some Max models.
+ */
+export function collectTables(pages) {
+  const tables = {}
+  for (const plan of PAGES) {
+    const html = pages?.[plan]
+    if (typeof html !== 'string') throw new Error(`no page captured for ${plan}`)
+    for (const rows of tablesOfHtml(html)) {
+      const header = rows[0]
+      if (!Array.isArray(header) || header.length === 0) continue
+      const max10 = columnOf(header, /Max\s*10(?:\s*[×x])\s*credits/i)
+      const max20 = columnOf(header, /Max\s*20(?:\s*[×x])\s*credits/i)
+      if (max10 >= 0 && max20 >= 0) {
+        for (const [key, column, pool] of [['max-10x', max10, 150], ['max-20x', max20, 300]]) {
+          const values = {}
+          for (const row of rows.slice(1)) {
+            const value = dollars(row[column])
+            if (value !== undefined && row[0]) values[row[0]] = value
+          }
+          tables[key] = { page: plan, pool, values }
         }
-        tables[key] = { page: plan, pool, values }
+        continue
       }
-    } else if (/Monthly credits/.test(joined)) {
-      const pool = { go: 10, goat: 70, pro: 80 }[plan]
+      const monthly = columnOf(header, /^Monthly credits$/i)
+      if (monthly < 0) continue
+      const pool = PAGE_POOLS[plan]
       if (pool === undefined) continue
-      // One page publishes several of these tables — one per model group —
-      // and the range is only right once every group has been merged in.
       const target = tables[plan] ?? { page: plan, pool, values: {} }
       for (const row of rows.slice(1)) {
-        const value = dollars(row[5])
-        if (value !== undefined && row[0] && target.values[row[0]] === undefined) target.values[row[0]] = value
+        const value = dollars(row[monthly])
+        if (value !== undefined && row[0]) target.values[row[0]] = value
       }
       tables[plan] = target
     }
   }
+  for (const key of ['go', 'goat', 'pro', 'max-10x', 'max-20x']) {
+    if (!tables[key] || Object.keys(tables[key].values).length === 0) {
+      throw new Error(`no dollar table captured for ${key}`)
+    }
+  }
+  return tables
 }
 
-for (const plan of ['go', 'goat', 'pro', 'max-10x', 'max-20x']) {
-  if (!tables[plan]) throw new Error(`no dollar table captured for ${plan}`)
-}
-
-const capturedAt = new Date().toISOString().slice(0, 10)
-const emit = (value, indent) => {
+function emit(value, indent) {
   if (Array.isArray(value)) return `[${value.map((item) => emit(item, indent)).join(', ')}]`
   if (value !== null && typeof value === 'object') {
     const pad = ' '.repeat(indent)
@@ -86,7 +112,9 @@ const emit = (value, indent) => {
   return JSON.stringify(value)
 }
 
-const header = `/**
+/** Render the complete generated module. Pure, so a test can snapshot it. */
+export function renderModule(tables, capturedAt) {
+  return `/**
  * The vendor's per-model dollar value of a plan's monthly credits.
  *
  * Every figure here is quoted from the official plan pages, not derived: the
@@ -109,22 +137,40 @@ export const SOURCE_BASE = ${JSON.stringify(BASE)}
 
 const TABLES = ${emit(tables, 0)}
 
+function maxSizeOf(variant) {
+  if (variant === null || variant === undefined) return undefined
+  if (typeof variant === 'number' || typeof variant === 'string') {
+    const number = Number(variant)
+    if (number === 10 || number === 20) return number
+    const label = String(variant)
+    if (/20(?:\\s*[×x])/i.test(label)) return 20
+    if (/10(?:\\s*[×x])/i.test(label)) return 10
+    return undefined
+  }
+  if (variant.maxMultiplier === 10 || variant.maxMultiplier === 20) return variant.maxMultiplier
+  const label = typeof variant.label === 'string' ? variant.label : ''
+  if (/20(?:\\s*[×x])/i.test(label)) return 20
+  if (/10(?:\\s*[×x])/i.test(label)) return 10
+  const monthly = Number(variant.monthly ?? variant.monthlyCredits ?? variant.cap)
+  if (monthly === 300) return 20
+  if (monthly === 150) return 10
+  return undefined
+}
+
 /**
  * The dollar figures for one plan size, or null when this build has no table
- * for it — an unknown plan is not a number to guess at.
+ * for it — an unknown plan is not a number to guess at, and Max without a
+ * stated size cannot select between the two columns.
  *
  * @param plan - the plan id (\`go\`, \`goat\`, \`pro\`, \`max\`).
- * @param variant - the size as the card states it; Max is sold as two, each
- *   with its own column on the vendor's page, so \`monthly\` picks the column.
- * @returns \`{ capturedAt, source, pool, min, max }\`: what the plan's whole
- *   monthly pool is worth across the vendor's table — the cheapest model it
- *   can be spent on and the dearest — plus the pool those dollars describe.
+ * @param variant - Max size as \`{ monthly: 150|300 }\`, \`{ maxMultiplier: 10|20 }\`
+ *   or a label such as "Max 20×".
+ * @returns \`{ capturedAt, source, pool, min, max }\` for a known table.
  */
 export function planDollar(plan, variant) {
-  const key = plan === 'max'
-    ? (Number(variant?.monthly) >= 300 ? 'max-20x' : 'max-10x')
-    : plan
-  const table = TABLES[key]
+  const size = plan === 'max' ? maxSizeOf(variant) : undefined
+  const key = plan === 'max' ? (size === 20 ? 'max-20x' : size === 10 ? 'max-10x' : undefined) : plan
+  const table = key === undefined ? undefined : TABLES[key]
   if (!table) return null
   // Free models publish $0 because credits are not needed to use them; they
   // would drag the floor to zero and turn "worth $100–$150" into a range that
@@ -137,48 +183,139 @@ export function planDollar(plan, variant) {
     pool: table.pool,
     min: Math.min(...positive),
     max: Math.max(...positive),
+    ...plan === 'max' ? { maxMultiplier: size } : {},
   }
+}
+
+function sizeFromReport(report, subscription) {
+  const direct = [
+    report?.monthly?.maxMultiplier,
+    report?.monthly?.variant,
+    subscription?.maxMultiplier,
+  ]
+  for (const value of direct) {
+    const size = maxSizeOf(value)
+    if (size !== undefined) return size
+  }
+  const monthlyCap = Number(report?.monthly?.cap)
+  if (monthlyCap === 150) return 10
+  if (monthlyCap === 300) return 20
+  // The rolling caps are exact in the API and are the best discriminator when
+  // the subscription object only says "max".
+  const five = Number(report?.credits?.fiveHour?.cap)
+  const weekly = Number(report?.credits?.weekly?.cap)
+  const byFive = five === 45 ? 10 : five === 90 ? 20 : undefined
+  const byWeekly = weekly === 90 ? 10 : weekly === 180 ? 20 : undefined
+  if (byFive !== undefined && byWeekly !== undefined && byFive !== byWeekly) return undefined
+  return byFive ?? byWeekly
 }
 
 /**
  * What some credits are worth on the same table, as a range.
  *
- * The table prices a whole monthly pool, so any other amount scales against
- * it: half the pool is worth half the range. The vendor's own per-model
- * figures are the endpoints, because which model the credits land on is the
- * reader's choice and the plugin does not know it.
- *
  * @param dollar - a {@link planDollar} result, or null/undefined.
- * @param credits - the credit amount to convert.
+ * @param credits - the credit amount to convert; negative is not a real
+ *   balance and gets no dollar value.
  * @returns \`{ min, max }\` in dollars, or null when there is no table.
  */
 export function dollarRange(dollar, credits) {
   const amount = Number(credits)
-  if (!dollar || !Number.isFinite(amount) || dollar.pool <= 0) return null
+  const pool = Number(dollar?.pool)
+  const min = Number(dollar?.min)
+  const max = Number(dollar?.max)
+  if (!dollar || !Number.isFinite(amount) || amount < 0
+    || !Number.isFinite(pool) || pool <= 0
+    || !Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < min) return null
   return {
-    min: amount * dollar.min / dollar.pool,
-    max: amount * dollar.max / dollar.pool,
+    min: amount * min / pool,
+    max: amount * max / pool,
   }
 }
 
 /**
  * The table for one usage report: the account's own plan when the report
- * states one, otherwise the tier this plugin writes. A report does not say
- * which Max size the account is on, so the first (10×) stands — the range it
- * produces is the conservative one.
+ * states a usable one, otherwise the tier this plugin writes.
  *
- * @param report - a usage report, or anything without a subscription.
- * @param configuredPlan - the tier the plugin is configured to write.
- * @returns a {@link planDollar} result, or null when neither plan is known.
+ * A subscription object is authoritative evidence. If it exists but carries no
+ * mapped plan — Ultra, Teams Pro, Provider, or a failed organization lookup —
+ * this returns null instead of silently pricing the configured tier. Max needs
+ * one of: \`report.monthly.maxMultiplier\`, \`report.monthly.variant\`,
+ * \`report.monthly.cap\`, the rolling caps, or a subscription multiplier. With
+ * no discriminator it returns null rather than assuming 10×.
  */
 export function reportDollar(report, configuredPlan) {
-  const plan = typeof report?.subscription?.plan === 'string' && report.subscription.plan !== ''
-    ? report.subscription.plan
-    : configuredPlan
+  const subscription = report?.subscription !== null && typeof report?.subscription === 'object'
+    ? report.subscription
+    : undefined
+  let plan
+  if (subscription !== undefined) {
+    if (typeof subscription.plan !== 'string' || subscription.plan === '') return null
+    plan = subscription.plan
+  } else {
+    plan = configuredPlan
+  }
+  if (plan === 'max') {
+    const size = sizeFromReport(report, subscription)
+    if (size === undefined) return null
+    return planDollar('max', { monthly: size === 20 ? 300 : 150 })
+  }
   return planDollar(plan)
 }
 `
+}
 
-await writeFile('lib/dollar-equivalents.js', header)
-const counts = Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, Object.keys(table.values).length]))
-console.log(`wrote lib/dollar-equivalents.js (captured ${capturedAt})`, counts)
+async function fetchPage(plan) {
+  const response = await fetch(`${BASE}${plan}`, { signal: AbortSignal.timeout(30_000) })
+  if (!response.ok) throw new Error(`${plan}: HTTP ${response.status}`)
+  return response.text()
+}
+
+/** Stable ordering: page rosters occasionally reorder rows without changing a single price. */
+function canonicalTables(tables) {
+  return Object.fromEntries(Object.keys(tables).sort().map((key) => {
+    const table = tables[key]
+    return [key, {
+      ...table,
+      values: Object.fromEntries(Object.entries(table.values).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)),
+    }]
+  }))
+}
+
+async function main() {
+  const pages = {}
+  for (const plan of PAGES) pages[plan] = await fetchPage(plan)
+  const tables = canonicalTables(collectTables(pages))
+  const counts = Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, Object.keys(table.values).length]))
+  if (process.argv.includes('--check')) {
+    const current = await readFile(GENERATED, 'utf8')
+    const capturedAt = current.match(/export const CAPTURED_AT = "([^"]+)"/)?.[1]
+    const ageDays = capturedAt === undefined ? Number.POSITIVE_INFINITY : (Date.now() - Date.parse(`${capturedAt}T00:00:00Z`)) / 86_400_000
+    const maxAgeArg = process.argv.find((argument) => argument.startsWith('--max-age-days='))
+    const maxAgeDays = maxAgeArg === undefined ? 14 : Number(maxAgeArg.split('=')[1])
+    const storedMatch = current.match(/const TABLES = (\{[\s\S]*?\})\n\nfunction maxSizeOf/)
+    let stored
+    try { stored = storedMatch === null ? undefined : canonicalTables(JSON.parse(storedMatch[1])) } catch { stored = undefined }
+    const drift = capturedAt === undefined || stored === undefined || renderModule(tables, capturedAt) !== renderModule(stored, capturedAt)
+    const stale = !Number.isFinite(ageDays) || ageDays > maxAgeDays
+    const changes = []
+    if (stored !== undefined) {
+      for (const key of Object.keys(tables)) {
+        const before = stored[key]?.values ?? {}
+        const after = tables[key].values
+        for (const model of new Set([...Object.keys(before), ...Object.keys(after)])) {
+          if (before[model] !== after[model]) changes.push(`${key}/${model}: ${before[model]} -> ${after[model]}`)
+        }
+      }
+    }
+    console.log(JSON.stringify({ drift, stale, capturedAt, ageDays: Number.isFinite(ageDays) ? Math.round(ageDays * 10) / 10 : null, maxAgeDays, counts, changes: changes.slice(0, 20) }, null, 2))
+    if (drift || stale) process.exitCode = 1
+    return
+  }
+  const capturedAt = new Date().toISOString().slice(0, 10)
+  await writeFile(GENERATED, renderModule(tables, capturedAt))
+  console.log(`wrote lib/dollar-equivalents.js (captured ${capturedAt})`, counts)
+}
+
+const invoked = process.argv[1] !== undefined
+  && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (invoked) await main()

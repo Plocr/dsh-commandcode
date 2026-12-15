@@ -11,6 +11,7 @@ import {
   makeSelectionController,
   mapSearchPayload,
 } from '../lib/search.js'
+import { COMMAND_CODE_CLI_VERSION } from '../lib/usage.js'
 
 /** A provider whose dependencies are all answered from one mutable state object. */
 function buildProvider(overrides = {}) {
@@ -110,7 +111,8 @@ describe('makeSearchProvider', () => {
     assert.equal(calls[0].url, `https://api.commandcode.ai${SEARCH_ROUTE}`)
     assert.equal(calls[0].options.method, 'POST')
     assert.equal(calls[0].options.headers.authorization, 'Bearer cmd_test')
-    assert.equal(calls[0].options.headers['x-command-code-version'], '1.44.0')
+    assert.equal(calls[0].options.headers['x-command-code-version'], COMMAND_CODE_CLI_VERSION)
+    assert.equal(COMMAND_CODE_CLI_VERSION, '1.96.2')
     assert.deepEqual(JSON.parse(calls[0].options.body), { query: 'hello', numResults: MAX_RESULTS })
   })
 
@@ -180,54 +182,164 @@ describe('makeSearchProvider', () => {
 })
 
 describe('makeSelectionController', () => {
-  it('takes an unclaimed selection and gives it back untouched', () => {
-    const web = {}
-    const select = makeSelectionController(web)
-    assert.equal(select(true), 'taken')
-    assert.equal(web.searchProviderId, SEARCH_PROVIDER_ID)
-    assert.equal(select(false), 'released')
-    assert.equal('searchProviderId' in web, false, 'the field is removed, not set to undefined')
+  /**
+   * The DSH 0.3 `web` settings namespace: one volatile `searchProvider` field.
+   * `mutate` is revision-fenced exactly as the Host service is, so a test can
+   * model concurrent UI edits and retry behavior.
+   */
+  function webSettings({ searchProvider, revision = 3 } = {}) {
+    let value = searchProvider === undefined ? {} : { searchProvider }
+    let currentRevision = revision
+    const state = { mutations: [] }
+    const settings = {
+      get value() { return value },
+      get revision() { return currentRevision },
+      describe() {
+        return [
+          { ns: 'llm-pi-ai', revision: 1, value: { providers: {} } },
+          { ns: 'web', revision: currentRevision, value: { ...value } },
+        ]
+      },
+      async mutate(ns, ops, expected) {
+        state.mutations.push({ ns, ops, expected })
+        if (ns !== 'web') throw new Error(`unexpected namespace ${ns}`)
+        if (expected !== currentRevision) throw Object.assign(new Error('conflict'), { code: 'SETTINGS_CONFLICT' })
+        for (const op of ops) {
+          assert.deepEqual(op.path, ['searchProvider'])
+          if (op.op === 'unset') delete value.searchProvider
+          else value = { ...value, searchProvider: op.value }
+        }
+        currentRevision += 1
+      },
+    }
+    return {
+      settings, state,
+      bumpRevision() { currentRevision += 1 },
+      externalSet(next) { value = next === undefined ? {} : { searchProvider: next } },
+    }
+  }
+
+  it('takes an unclaimed selection through the public web settings and gives it back', async () => {
+    const { settings, state } = webSettings()
+    const select = makeSelectionController(settings)
+    await select(true)
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
+    assert.equal(select.selected(), SEARCH_PROVIDER_ID)
+    assert.deepEqual(state.mutations.map((entry) => entry.ns), ['web'])
+    assert.equal(state.mutations[0].ops[0].op, 'set')
+    await select(false)
+    assert.equal('searchProvider' in settings.value, false, 'the previously absent override is unset, not set to undefined')
+    assert.equal(select.selected(), undefined)
+    assert.equal(state.mutations[1].ops[0].op, 'unset')
   })
 
-  it('displaces a provider the deployment named, then restores it', () => {
-    // The toggle is the user asking for this account's search. Leaving an
-    // earlier selection in place would make the switch do nothing, which is
-    // what a "respect the explicit config" reading of the same state gave.
-    const web = { searchProviderId: 'deepseek-official' }
-    const select = makeSelectionController(web)
-    assert.equal(select(true), 'taken')
-    assert.equal(web.searchProviderId, SEARCH_PROVIDER_ID)
-    assert.equal(select(false), 'released')
-    assert.equal(web.searchProviderId, 'deepseek-official')
+  it('displaces a provider the deployment named, then restores it', async () => {
+    const { settings } = webSettings({ searchProvider: 'deepseek-official' })
+    const select = makeSelectionController(settings)
+    await select(true)
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
+    await select(false)
+    assert.equal(settings.value.searchProvider, 'deepseek-official')
   })
 
-  it('is idempotent while it already owns the selection, and never claims a seat it did not take', () => {
-    // The deployment had already selected this provider (`searchProvider` in the
-    // web config, or DSH_WEB_SEARCH_PROVIDER). Enabling is a no-op and releasing
-    // must leave the field exactly as it was found: deleting it would revert the
-    // deployment's own choice to the default on unload.
-    const web = { searchProviderId: SEARCH_PROVIDER_ID }
-    const select = makeSelectionController(web)
-    assert.equal(select(true), 'taken')
-    assert.equal(select(true), 'taken')
-    assert.equal(web.searchProviderId, SEARCH_PROVIDER_ID)
-    assert.equal(select(false), 'released')
-    assert.equal(web.searchProviderId, SEARCH_PROVIDER_ID, 'the deployment keeps the choice it made')
+  it('is idempotent while it already owns the selection, and never deletes a choice it did not make', async () => {
+    const { settings, state } = webSettings({ searchProvider: SEARCH_PROVIDER_ID })
+    const select = makeSelectionController(settings)
+    await select(true)
+    await select(true)
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
+    assert.equal(state.mutations.length, 0, 'the deployment had already selected this provider')
+    await select(false)
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
+    assert.equal(state.mutations.length, 0)
   })
 
-  it('does not clobber a selection changed while it held the seat', () => {
-    const web = {}
-    const select = makeSelectionController(web)
-    select(true)
-    web.searchProviderId = 'changed-underneath'
-    assert.equal(select(false), 'released')
-    assert.equal(web.searchProviderId, 'changed-underneath')
+  it('does not clobber a selection changed while it held the seat', async () => {
+    const { settings, state, externalSet } = webSettings()
+    const select = makeSelectionController(settings)
+    await select(true)
+    externalSet('changed-underneath')
+    await select(false)
+    assert.equal(settings.value.searchProvider, 'changed-underneath')
+    assert.equal(state.mutations.length, 1, 'only our original set was written')
   })
 
-  it('releasing a seat it never took is a no-op', () => {
-    const web = { searchProviderId: 'other' }
-    const select = makeSelectionController(web)
-    assert.equal(select(false), 'released')
-    assert.equal(web.searchProviderId, 'other')
+  it('respects the official environment override without persisting a redundant selection', async () => {
+    const previous = process.env.DSH_WEB_SEARCH_PROVIDER
+    process.env.DSH_WEB_SEARCH_PROVIDER = SEARCH_PROVIDER_ID
+    try {
+      const { settings, state } = webSettings()
+      const select = makeSelectionController(settings)
+      await select(true)
+      assert.equal(select.selected(), SEARCH_PROVIDER_ID)
+      assert.equal(state.mutations.length, 0, 'the environment already selected Command Code')
+      await select(false)
+      assert.equal(state.mutations.length, 0)
+      assert.equal('searchProvider' in settings.value, false)
+    } finally {
+      if (previous === undefined) delete process.env.DSH_WEB_SEARCH_PROVIDER
+      else process.env.DSH_WEB_SEARCH_PROVIDER = previous
+    }
+  })
+
+  it('releasing a seat it never took is a no-op', async () => {
+    const { settings, state } = webSettings({ searchProvider: 'other' })
+    const select = makeSelectionController(settings)
+    await select(false)
+    assert.equal(settings.value.searchProvider, 'other')
+    assert.equal(state.mutations.length, 0)
+  })
+
+  it('retries a revision conflict against fresh state instead of overwriting the winner', async () => {
+    const { settings, state, bumpRevision } = webSettings()
+    const original = settings.mutate
+    let conflicts = 1
+    settings.mutate = async (ns, ops, expected) => {
+      if (conflicts > 0) {
+        conflicts -= 1
+        // Another editor moved the shared document revision without changing searchProvider.
+        state.mutations.push({ ns, ops, expected, conflicted: true })
+        bumpRevision()
+        throw Object.assign(new Error('conflict'), { code: 'SETTINGS_CONFLICT' })
+      }
+      return original(ns, ops, expected)
+    }
+    const select = makeSelectionController(settings)
+    await select(true)
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
+    assert.equal(state.mutations.filter((entry) => entry.conflicted).length, 1)
+  })
+
+  it('keeps a hold shared when a hot replacement mounts before the old instance finishes disposing', async () => {
+    const { settings, state } = webSettings({ searchProvider: 'deepseek-official' })
+    const first = makeSelectionController(settings)
+    await first(true)
+    const second = makeSelectionController(settings)
+    await second(true)
+    await first.dispose()
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID, 'the replacement still owns the selection')
+    await second.dispose()
+    assert.equal(settings.value.searchProvider, 'deepseek-official', 'the original previous selection returns once the last owner unloads')
+    assert.equal(state.mutations.length, 2)
+  })
+
+  it('reports a refused write without rejecting or corrupting later writes', async () => {
+    const { settings } = webSettings()
+    const errors = []
+    settings.mutate = async () => { throw new Error('settings are read-only') }
+    const select = makeSelectionController(settings, { onError: (error) => errors.push(error.message) })
+    await select(true)
+    assert.deepEqual(errors, ['settings are read-only'])
+    assert.equal(select.selected(), undefined)
+    await select.dispose()
+    assert.equal(errors.length, 1, 'releasing after a failed take does not attempt to restore anything')
+  })
+
+  it('does not treat a missing web namespace as writable', async () => {
+    const settings = { describe: () => [{ ns: 'llm-pi-ai', revision: 1, value: {} }], mutate: async () => { assert.fail('must not write without a web namespace') } }
+    const select = makeSelectionController(settings)
+    await select(true)
+    assert.equal(select.selected(), undefined)
+    await select(false)
   })
 })

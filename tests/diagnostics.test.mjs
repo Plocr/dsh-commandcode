@@ -55,6 +55,94 @@ it('validates tool calls for all three protocols without executing any tool', as
   }
 })
 
+it('reports the usage the gateway actually returned, and leaves missing usage absent', async () => {
+  const withUsage = await diagnoseModel({ ...target, mode: 'tools', fetch: async () => Response.json({
+    choices: [{ message: { tool_calls: [{ function: { name: 'diagnostic_ping', arguments: '{}' } }] } }],
+    usage: { prompt_tokens: 123, completion_tokens: 7, total_tokens: 130 },
+  }) })
+  assert.equal(withUsage.requests, 1)
+  assert.deepEqual(withUsage.usage, { inputTokens: 123, outputTokens: 7, totalTokens: 130 })
+
+  const withoutUsage = await diagnoseModel({ ...target, mode: 'tools', fetch: async () => Response.json({
+    choices: [{ message: { tool_calls: [{ function: { name: 'diagnostic_ping', arguments: '{}' } }] } }],
+  }) })
+  assert.equal(Object.hasOwn(withoutUsage, 'usage'), false)
+})
+
+it('keeps a trailing OpenAI usage frame after finish_reason', async () => {
+  const text = [
+    'data: {"choices":[{"delta":{"content":"pong"}}]}',
+    '',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+    '',
+    'data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":2,"total_tokens":22}}',
+    '',
+    'data: [DONE]',
+    '',
+  ].join('\n')
+  let requestBody
+  const result = await diagnoseModel({ ...target, mode: 'stream', fetch: async (_url, request) => {
+    requestBody = JSON.parse(request.body)
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode(text))
+    } }), { status: 200 })
+  } })
+  assert.equal(result.ok, true)
+  assert.equal(result.terminal, true)
+  assert.deepEqual(result.usage, { inputTokens: 20, outputTokens: 2, totalTokens: 22 })
+  assert.deepEqual(requestBody.stream_options, { include_usage: true })
+})
+
+it('merges Anthropic message_start input with message_delta output usage', async () => {
+  const text = [
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":0}}}',
+    '',
+    'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"pong"}}',
+    '',
+    'data: {"type":"message_delta","usage":{"output_tokens":5}}',
+    '',
+    'data: {"type":"message_stop"}',
+    '',
+  ].join('\n')
+  const result = await diagnoseModel({ ...target, route: 'anthropic', mode: 'stream', fetch: async () => (
+    new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode(text))
+    } }), { status: 200 })
+  ) })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.usage, { inputTokens: 10, outputTokens: 5, totalTokens: 15 })
+})
+
+it('counts only requests it actually dispatched', async () => {
+  let calls = 0
+  const malformed = await diagnoseModel({
+    ...target, mode: 'connection', route: 'not-a-route',
+    fetch: async () => { calls++; return Response.json({}) },
+  })
+  assert.equal(malformed.skipped, 'malformed')
+  assert.equal(malformed.requests, 0)
+  assert.equal(calls, 0)
+
+  const controller = new AbortController()
+  controller.abort()
+  const cancelled = await diagnoseModel({
+    ...target, mode: 'stream', signal: controller.signal,
+    fetch: async () => { calls++; return Response.json({}) },
+  })
+  assert.equal(cancelled.code, 'cancelled')
+  assert.equal(cancelled.requests, 0)
+  assert.equal(calls, 0)
+})
+
+it('reports usage read from a connection probe', async () => {
+  const result = await diagnoseModel({ ...target, mode: 'connection', fetch: async () => Response.json({
+    ok: true, usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
+  }) })
+  assert.equal(result.ok, true)
+  assert.equal(result.requests, 1)
+  assert.deepEqual(result.usage, { inputTokens: 4, outputTokens: 1, totalTokens: 5 })
+})
+
 it('redacts credentials in connection and generation errors', async () => {
   for (const mode of ['connection', 'stream', 'tools']) {
     const result = await diagnoseModel({ ...target, mode, headers: { 'x-private-token': 'private-value' },

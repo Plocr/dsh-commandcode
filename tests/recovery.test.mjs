@@ -8,6 +8,7 @@ import {
   GATEWAY_OVERFLOW_SIGNATURES,
   HARNESS_HEADROOM_TOKENS,
   SIZE_RELATED_FAILURE_CODES,
+  compactionPolicyFor,
   guardTokens,
   harnessPressureTokens,
   installContextGuard,
@@ -178,6 +179,22 @@ describe('harnessPressureTokens', () => {
     assert.equal(harnessPressureTokens(200_000, 256_000), undefined)
     assert.equal(harnessPressureTokens(0), undefined)
     assert.equal(HARNESS_HEADROOM_TOKENS, 65536)
+  })
+
+  it('follows an effective compaction-basic policy including exact model overrides', () => {
+    const target = { provider: 'commandcode-goat-autosync', model: 'vendor/long' }
+    const ctx = { get: (name) => name === 'compaction' ? { config: {
+      thresholdRatio: 0.75,
+      headroomTokens: 32_000,
+      modelPolicies: [{ provider: target.provider, model: target.model, thresholdRatio: 0.65, headroomTokens: 12_000 }],
+    } } : undefined }
+    assert.deepEqual(compactionPolicyFor(ctx, { provider: 'other', model: 'x' }), { thresholdRatio: 0.75, headroomTokens: 32_000 })
+    assert.deepEqual(compactionPolicyFor(ctx, target), { thresholdRatio: 0.65, headroomTokens: 12_000 })
+    assert.equal(harnessPressureTokens(400_000, 32_000, { thresholdRatio: 0.65, headroomTokens: 12_000 }), 260_000)
+    assert.equal(harnessPressureTokens(400_000, 32_000, { thresholdRatio: 0.75, headroomTokens: 32_000 }), 300_000)
+    assert.equal(guardTokens(1_000_000, 0.7, 0, { thresholdRatio: 0.65 }), undefined, 'guard steps aside when a custom line is earlier')
+    assert.equal(guardTokens(1_000_000, 0.6, 0, { thresholdRatio: 0.65 }), 600_000)
+    assert.deepEqual(compactionPolicyFor(undefined, target), { thresholdRatio: 0.8, headroomTokens: 65536 })
   })
 })
 

@@ -83,15 +83,34 @@ function mockContext(services = {}) {
  */
 function mockSettings({ writable = true, entries } = {}) {
   const state = { mutations: [] }
+  const rows = entries ?? [
+    { ns: LLM_PI_AI, revision: 1, value: { providers: {} }, schema: { type: 'object', dict: { providers: {} } } },
+    { ns: 'commandcode-goat', revision: 1, value: {} },
+    // DSH 0.3 exposes web search selection as the volatile `web` settings namespace.
+    { ns: 'web', revision: 1, value: {} },
+  ]
   const settings = {
     writable,
     state,
-    describe: () => entries ?? [
-      { ns: LLM_PI_AI, revision: 1, value: { providers: {} }, schema: { type: 'object', dict: { providers: {} } } },
-      { ns: 'commandcode-goat', revision: 1, value: {} },
-    ],
+    describe: () => rows,
     async mutate(ns, ops, revision) {
       state.mutations.push({ ns, ops, revision })
+      const row = rows.find((entry) => String(entry.ns) === String(ns))
+      if (row !== undefined && row.value !== null && typeof row.value === 'object' && Array.isArray(ops)) {
+        for (const op of ops) {
+          if (!Array.isArray(op.path) || op.path.length === 0) continue
+          let parent = row.value
+          let ok = true
+          for (const segment of op.path.slice(0, -1)) {
+            if (parent === null || typeof parent !== 'object' || !(segment in parent)) { ok = false; break }
+            parent = parent[segment]
+          }
+          if (!ok || parent === null || typeof parent !== 'object') continue
+          const leaf = op.path.at(-1)
+          if (op.op === 'unset') delete parent[leaf]
+          else parent[leaf] = structuredClone(op.value)
+        }
+      }
       return {}
     },
   }
@@ -111,7 +130,7 @@ function mockWebServer() {
 }
 
 /** The web seam, recording the provider it was handed. */
-function mockWeb({ selected } = {}) {
+function mockWeb() {
   const state = { providers: [], disposed: 0 }
   const web = {
     state,
@@ -120,7 +139,6 @@ function mockWeb({ selected } = {}) {
       return () => { state.disposed += 1 }
     },
   }
-  if (selected !== undefined) web.searchProviderId = selected
   return web
 }
 
@@ -218,7 +236,7 @@ describe('generated providers on plugin disposal', () => {
     apply(ctx, Config({ plan: 'goat', autoSync: false }))
     await withFetch(upstreamFetch(), async () => {
       const sync = webServer.state.routes.find((route) => route.path.endsWith('/sync'))
-        .handler(bridgeRequest(), bridgeResponse())
+        .handler(bridgeRequest(), bridgeResponse(), OWNER_PEER)
       await written
       for (const effect of [...effects].reverse()) effect.dispose?.()
       release()
@@ -398,7 +416,7 @@ describe('apply', () => {
     const res = bridgeResponse()
     // Offline: a status read reaches for the catalog when it has none, and this
     // suite is required to pass with no network at all.
-    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(bridgeRequest(), res))
+    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(bridgeRequest(), res, OWNER_PEER))
     assert.equal(JSON.parse(res.body).value.entryId, 'commandcode-goat')
   })
 
@@ -414,17 +432,21 @@ describe('apply', () => {
     apply(ctx, Config({}))
     const route = webServer.state.routes.find((entry) => entry.path.endsWith('/describe'))
     const res = bridgeResponse()
-    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(bridgeRequest(), res))
+    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(bridgeRequest(), res, OWNER_PEER))
     assert.equal(JSON.parse(res.body).value.entryId, SETTINGS_NS)
     assert.equal(SETTINGS_NS, 'commandcode-goat')
   })
 
-  it('registers the bridge and the search provider, and takes the search selection', () => {
+  /** The DSH 0.3 `web` settings entry the search selection is written through. */
+  const webEntry = (settings) => settings.describe().find((entry) => entry.ns === 'web')
+
+  it('registers the bridge and the search provider, and writes the public web search selection', async () => {
     const settings = mockSettings()
     const webServer = mockWebServer()
     const web = mockWeb()
     const { ctx } = mockContext({ settings, webServer, web })
     apply(ctx, Config({ webSearch: true }))
+    await settle()
 
     assert.deepEqual(webServer.state.routes.map((route) => route.path), [
       `${BRIDGE_PREFIX}/describe`,
@@ -435,35 +457,52 @@ describe('apply', () => {
     ])
     assert.equal(web.state.providers.length, 1)
     assert.equal(web.state.providers[0].id, 'commandcode')
-    assert.equal(web.searchProviderId, 'commandcode')
+    assert.equal(web.state.providers[0].title, 'Command Code')
+    assert.equal(webEntry(settings).value.searchProvider, 'commandcode')
+    const selectionWrites = settings.state.mutations.filter((mutation) => mutation.ns === 'web')
+    assert.equal(selectionWrites.length, 1)
+    assert.deepEqual(selectionWrites[0].ops, [{ op: 'set', path: ['searchProvider'], value: 'commandcode' }])
+    for (const route of webServer.state.routes) assert.equal(route.auth, 'required', 'DSH 0.3 authenticates the bridge before dispatch')
   })
 
-  it('leaves the search selection alone until the toggle is on', () => {
+  it('leaves the search selection alone until the toggle is on', async () => {
+    const settings = mockSettings()
     const web = mockWeb()
-    const { ctx } = mockContext({ settings: mockSettings(), web })
+    const { ctx } = mockContext({ settings, web })
     apply(ctx, Config({ webSearch: false }))
+    await settle()
     assert.equal('searchProviderId' in web, false)
+    assert.equal('searchProvider' in webEntry(settings).value, false)
+    assert.equal(settings.state.mutations.length, 0)
     assert.equal(web.state.providers[0].available(), false)
   })
 
-  it('takes the search seat when the toggle is on, even over a named provider', () => {
-    const web = mockWeb({ selected: 'deepseek-official' })
-    const { ctx, effects } = mockContext({ settings: mockSettings(), web })
+  it('takes the search seat when the toggle is on, even over a named provider', async () => {
+    const settings = mockSettings()
+    webEntry(settings).value.searchProvider = 'deepseek-official'
+    const web = mockWeb()
+    const { ctx, effects } = mockContext({ settings, web })
     apply(ctx, Config({ webSearch: true }))
-    assert.equal(web.searchProviderId, 'commandcode')
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'commandcode')
     for (const effect of [...effects].reverse()) effect.dispose?.()
-    assert.equal(web.searchProviderId, 'deepseek-official', 'and hands it back on unload')
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'deepseek-official', 'and hands it back on unload')
   })
 
-  it('releases the web provider and the selection when the fiber unloads', () => {
+  it('releases the web provider and the selection when the fiber unloads', async () => {
+    const settings = mockSettings()
     const web = mockWeb()
     const webServer = mockWebServer()
-    const { ctx, effects } = mockContext({ settings: mockSettings(), web, webServer })
+    const { ctx, effects } = mockContext({ settings, web, webServer })
     apply(ctx, Config({ webSearch: true }))
-    assert.equal(web.searchProviderId, 'commandcode')
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'commandcode')
     for (const effect of [...effects].reverse()) effect.dispose?.()
+    await settle()
     assert.equal(web.state.disposed, 1)
     assert.equal('searchProviderId' in web, false)
+    assert.equal('searchProvider' in webEntry(settings).value, false)
     assert.deepEqual(webServer.state.removed, [
       `${BRIDGE_PREFIX}/describe`,
       `${BRIDGE_PREFIX}/sync`,
@@ -535,17 +574,53 @@ describe('apply', () => {
     assert.equal(tools.state.tools.length, 0, 'a later config event cannot resurrect the unloaded tool')
   })
 
-  it('does not select an unloaded search service after a volatile update', () => {
-    const web = mockWeb({ selected: 'original' })
-    const { ctx, effects } = mockContext({ web })
+  it('does not select an unloaded search service after a volatile update', async () => {
+    const settings = mockSettings()
+    webEntry(settings).value.searchProvider = 'original'
+    const web = mockWeb()
+    const { ctx, effects } = mockContext({ settings, web })
     const config = Config({ webSearch: true })
     apply(ctx, config)
-    assert.equal(web.searchProviderId, 'commandcode')
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'commandcode')
     const cleanup = effects.find((effect) => effect.label === 'dsh-commandcode-goat: web search')
     cleanup.dispose()
-    assert.equal(web.searchProviderId, 'original')
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'original')
+    const writes = settings.state.mutations.filter((mutation) => mutation.ns === 'web').length
     ctx.emit('loader/volatile-update')
-    assert.equal(web.searchProviderId, 'original')
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'original')
+    assert.equal(settings.state.mutations.filter((mutation) => mutation.ns === 'web').length, writes, 'no late write after unload')
+  })
+
+  it('reads the root context through the Cordis 4 symbol, never through the removed ctx.root property', async () => {
+    // DSH 0.3 runs Cordis 4, where reading `ctx.root` throws and the root is
+    // addressed as `ctx[Symbol.for('cordis.root')]`. The old property killed the
+    // settings injection callback after partial activation, so provider cleanup
+    // and lifecycle restore silently stopped working even though sync still ran.
+    const settings = mockSettings()
+    const web = mockWeb()
+    let exits = 0
+    const hmr = {
+      executing: {
+        exit(task) {
+          exits += 1
+          return task()
+        },
+      },
+    }
+    const root = { get: (name) => name === 'hmr' ? hmr : undefined }
+    const { ctx } = mockContext({ settings, web })
+    Object.defineProperty(ctx, 'root', {
+      configurable: true,
+      get() { throw new Error('cannot get property "root" without inject') },
+    })
+    ctx[Symbol.for('cordis.root')] = root
+    apply(ctx, Config({ webSearch: true }))
+    await settle()
+    assert.equal(webEntry(settings).value.searchProvider, 'commandcode')
+    assert.ok(exits > 0, 'the settings write leaves the HMR transaction through the service found on the root context')
   })
 })
 
@@ -693,6 +768,9 @@ function bridgeRequest(body = '{}') {
   }
 }
 
+/** The already-authenticated PeerScope WebServer passes to an admitted route. */
+const OWNER_PEER = Object.freeze({ principal: { kind: 'owner' } })
+
 /** A response that records what was written. */
 function bridgeResponse() {
   return {
@@ -720,7 +798,7 @@ describe('the sync the bridge drives', () => {
   /** Drive one route and return the parsed answer. */
   async function drive(route, body) {
     const res = bridgeResponse()
-    await route.handler(bridgeRequest(body), res)
+    await route.handler(bridgeRequest(body), res, OWNER_PEER)
     return JSON.parse(res.body)
   }
 
@@ -835,7 +913,14 @@ describe('the sync the bridge drives', () => {
     assert.equal(openai.api, 'openai-completions')
     assert.equal(openai.baseURL, 'https://api.commandcode.ai/provider/v1')
     assert.equal(openai.apiKeyEnv, 'COMMANDCODE_API_KEY')
-    assert.deepEqual(openai.compat, { thinkingFormat: 'openai', supportsReasoningEffort: true })
+    assert.deepEqual(openai.compat, {
+      thinkingFormat: 'openai',
+      supportsReasoningEffort: true,
+      supportsDeveloperRole: false,
+      maxTokensField: 'max_tokens',
+    })
+    assert.equal(openai.defaultContextWindow, 131072)
+    assert.equal(openai.defaultMaxTokens, 32768)
     assert.deepEqual(openai.models.map((model) => model.id), ['vendor/model-one'])
     assert.deepEqual(openai.models[0].input, ['text', 'image'])
 
@@ -843,6 +928,7 @@ describe('the sync the bridge drives', () => {
     assert.equal(anthropic.api, 'anthropic-messages')
     assert.equal('compat' in anthropic, false)
     assert.deepEqual(anthropic.models.map((model) => model.id), ['claude-sonnet-5'])
+    assert.deepEqual(anthropic.models[0].compat, { forceAdaptiveThinking: true }, 'Claude Sonnet 5 uses adaptive thinking')
   })
 
   it('writes nothing on a dry run but still reports the counts', async () => {
@@ -1501,12 +1587,11 @@ describe('the bridge fence', () => {
     }
   }
 
-  /** Mount with the host's fence stubbed, and hand back one route. */
-  function mount(connection) {
+  /** Mount the plugin and hand back one bridge route. */
+  function mount() {
     const settings = mockSettings()
     const webServer = mockWebServer()
     const { ctx } = mockContext({ settings, webServer })
-    if (connection !== undefined) ctx.connection = connection
     apply(ctx, Config({}))
     return {
       ctx,
@@ -1515,61 +1600,34 @@ describe('the bridge fence', () => {
   }
 
   /** Drive one route offline: a status read reaches for the catalog. */
-  async function drive(route, request) {
+  async function drive(route, request, peer) {
     const res = bridgeResponse()
-    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(request, res))
+    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(request, res, peer))
     return res
   }
 
-  it('drives the route when the host fence admits the request', async () => {
-    const seen = []
-    const { route } = mount({ requestRejection: (request) => { seen.push(request.headers.host); return undefined } })
-    const res = await drive(route, proxiedRequest())
+  it('declares required route auth and trusts the Peer WebServer already authenticated, including for a declared proxy authority', async () => {
+    const { route } = mount()
+    assert.equal(route.auth, 'required')
+    const res = await drive(route, proxiedRequest(), OWNER_PEER)
     assert.equal(res.statusCode, 200)
     assert.equal(JSON.parse(res.body).ok, true)
-    assert.deepEqual(seen, ['dsh.example.org'])
   })
 
-  it('asks the fence per request rather than caching the first answer', async () => {
-    let asked = 0
-    const { route } = mount({ requestRejection: () => { asked += 1; return undefined } })
-    await drive(route, proxiedRequest())
-    await drive(route, proxiedRequest())
-    assert.equal(asked, 2)
+  it('fails closed for every unauthenticated invocation, with no loopback fallback left to bypass', async () => {
+    const { route } = mount()
+    for (const peer of [undefined, null, {}]) {
+      const res = await drive(route, proxiedRequest(), peer)
+      assert.equal(res.statusCode, 401)
+      assert.equal(JSON.parse(res.body).code, 'authentication-required')
+    }
+    const loopback = await drive(route, bridgeRequest(), undefined)
+    assert.equal(loopback.statusCode, 401, 'loopback alone is not an authenticated session')
   })
 
-  it('passes a 403 from the fence through as an undeclared authority', async () => {
-    const { route } = mount({ requestRejection: () => 403 })
-    const res = await drive(route, proxiedRequest())
-    assert.equal(res.statusCode, 403)
-    assert.equal(JSON.parse(res.body).code, 'untrusted-request')
-  })
-
-  it('passes a 401 from the fence through as a missing browser session', async () => {
-    const { route } = mount({ requestRejection: () => 401 })
-    const res = await drive(route, proxiedRequest())
+  it('checks authentication before the method check', async () => {
+    const { route } = mount()
+    const res = await drive(route, { ...bridgeRequest(), method: 'GET' }, undefined)
     assert.equal(res.statusCode, 401)
-    assert.equal(JSON.parse(res.body).code, 'authentication-required')
-  })
-
-  it('keeps the loopback rule while the host has no fence yet, and honours one that arrives', async () => {
-    // The host builds its connection service after its own async init, so a
-    // plugin mounted earlier must read the service per request — capturing it
-    // at mount would pin this bridge to loopback for the life of the process.
-    const { ctx, route } = mount(undefined)
-    const before = await drive(route, proxiedRequest())
-    assert.equal(before.statusCode, 403)
-    assert.equal(JSON.parse(before.body).code, 'loopback-only')
-
-    ctx.connection = { requestRejection: () => undefined }
-    const after = await drive(route, proxiedRequest())
-    assert.equal(after.statusCode, 200)
-  })
-
-  it('falls back to loopback when the fence throws rather than failing open', async () => {
-    const { route } = mount({ requestRejection: () => { throw new Error('fence broke') } })
-    const res = await drive(route, proxiedRequest())
-    assert.equal(res.statusCode, 403)
-    assert.equal(JSON.parse(res.body).code, 'loopback-only')
   })
 })

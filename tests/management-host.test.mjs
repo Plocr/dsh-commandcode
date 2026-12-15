@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 import { apply, Config } from '../lib/index.js'
 
 const mounted = []
+const OWNER_PEER = Object.freeze({ principal: { kind: 'owner' } })
 afterEach(async () => {
   for (const host of mounted.splice(0)) host.dispose()
   await new Promise(setImmediate)
@@ -41,7 +42,7 @@ function mount(extra = {}) {
       const route = routes.find((route) => route.path.endsWith(path))
       const request = { method: 'POST', headers: { host: 'localhost:3080' }, socket: { remoteAddress: '127.0.0.1' },
         async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) } }
-      await route.handler(request, { setHeader() {}, end(value) { result = JSON.parse(value) } })
+      await route.handler(request, { setHeader() {}, end(value) { result = JSON.parse(value) } }, OWNER_PEER)
       return result
     },
   }
