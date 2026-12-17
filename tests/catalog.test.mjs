@@ -432,6 +432,43 @@ describe('buildEntries', () => {
     assert.deepEqual(routes.openai[0].input, ['text', 'image'])
   })
 
+  it('resolves a duplicated catalog id through the display name instead of dropping the model', () => {
+    // Two plan-page entries share one API id: the 1214 snapshot and the
+    // "latest" alias. The live model names the alias, so the name break ties.
+    const duplicate = [
+      CATALOG_ENTRY({ id: 'deepseek/deepseek-v4.1-flash', slug: 'deepseek-v4-1-flash-1214', name: 'DeepSeek V4.1 Flash 1214', vision: true, minPlanName: 'Go' }),
+      CATALOG_ENTRY({ id: 'deepseek/deepseek-v4.1-flash', slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash (latest)', vision: true, minPlanName: 'Go' }),
+    ]
+    const listed = [{
+      id: 'deepseek/deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash (latest)',
+      context_length: 1000000,
+      supportedEndpoints: ['/chat/completions', '/responses', '/messages'],
+    }]
+    const { routes, diagnostics } = buildEntries({ apiList: listed, catalog: duplicate, plan: 'goat' })
+    const model = routes.openai.find((entry) => entry.id === 'deepseek/deepseek-v4.1-flash')
+    assert.ok(model, 'the duplicated id is published')
+    assert.equal(model.name, 'DeepSeek V4.1 Flash (latest)')
+    assert.deepEqual(model.input, ['text', 'image'])
+    assert.equal(diagnostics.some((message) => message.includes('ambiguous capability catalog match')), false)
+  })
+
+  it('still refuses a model when the duplicate id cannot be resolved by any fallback key', () => {
+    const duplicate = [
+      CATALOG_ENTRY({ id: 'deepseek/deepseek-v4.1-flash', slug: 'deepseek-v4-1-flash-1214', name: 'DeepSeek V4.1 Flash 1214' }),
+      CATALOG_ENTRY({ id: 'deepseek/deepseek-v4.1-flash', slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash (latest)' }),
+    ]
+    const listed = [{
+      id: 'deepseek/deepseek-v4.1-flash',
+      name: 'DeepSeek V4.1 Flash (preview)',
+      context_length: 1000000,
+      supportedEndpoints: ['/chat/completions', '/responses', '/messages'],
+    }]
+    const { routes, diagnostics } = buildEntries({ apiList: listed, catalog: duplicate, plan: 'goat' })
+    assert.deepEqual(routes.openai, [])
+    assert.ok(diagnostics.some((message) => message.includes('ambiguous capability catalog match')))
+  })
+
   it('publishes extra ids on the OpenAI-shaped route only', () => {
     const { routes } = buildEntries({ apiList, catalog, plan: 'goat', extraIds: ['private/x', 'vendor/model-one', '  '] })
     assert.deepEqual(routes.openai.map((entry) => entry.id), ['private/x', 'vendor/model-one'])
