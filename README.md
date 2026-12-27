@@ -36,7 +36,7 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 **凭据与联网搜索**
 
 - API Key 可从环境变量读取，也可保存到 DSH 凭据库。设置页支持验证、更换、清除，以及通过浏览器完成 Command Code Studio 授权。
-- 浏览器授权使用只绑定 `127.0.0.1` 的一次性回调和随机 state，链接默认 15 分钟有效。离开设置页不会中断授权，返回时恢复原来的授权尝试；可以随时点「取消登录」。
+- 浏览器授权用于拿到一把新的 Command Code API Key，不是登录 DSH。已有可用密钥或环境变量时不需要再授权。点击「使用浏览器授权」会创建只绑定 `127.0.0.1` 的一次性回调和随机 state，并尝试打开默认浏览器，同时在设置页保留「打开 Command Code 授权页面」按钮；链接 15 分钟有效，离开设置页再回来仍可继续，也可以随时点「取消登录」。
 - 可选的 `web_search` 和 `commandcode_usage` 工具复用同一份凭据。模型和额度读取默认关闭工具测试中的真实调用，诊断会明确提示可能消耗额度。
 
 **连接恢复**
@@ -69,18 +69,18 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 ## 安装
 
-要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.12.1**。
+要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.12.2**。
 
 从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.12.1
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.12.2
 ```
 
-也可以下载 Release 里的 [dsh-commandcode-0.12.1.tgz](release/dsh-commandcode-0.12.1.tgz)，再执行：
+也可以下载 Release 里的 [dsh-commandcode-0.12.2.tgz](release/dsh-commandcode-0.12.2.tgz)，再执行：
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.12.1.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.12.2.tgz
 ```
 
 在 DSH Desktop 的插件管理里安装本地包也可以。装好后从侧栏打开 **Command Code**。
@@ -94,7 +94,7 @@ dsh plugin --profile web add ./release/dsh-commandcode-0.12.1.tgz
 
 ## 兼容性
 
-当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.12.1.md) 和 [CHANGELOG](CHANGELOG.md) 中。
+当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.12.2.md) 和 [CHANGELOG](CHANGELOG.md) 中。
 
 DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`。本仓库在 Node 24.15.0 上做过临时兼容性验证，正式使用仍建议按 DSH 要求准备 Node 版本。本仓库不包含或修改 DSH 本身。
 
@@ -115,7 +115,7 @@ Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是�
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md)：全部版本和修复记录
-- [RELEASE_NOTES_0.12.1.md](RELEASE_NOTES_0.12.1.md)：本版浏览器授权修复、验证和升级说明
+- [RELEASE_NOTES_0.12.2.md](RELEASE_NOTES_0.12.2.md)：本版浏览器授权修复、验证和升级说明
 - [English README](README.en.md)
 
 ## 许可

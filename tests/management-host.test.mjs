@@ -564,7 +564,9 @@ describe('API key configuration through the host bridge', () => {
       assert.equal(Object.hasOwn(resumed.value, 'apiKey'), false)
       assert.equal(Object.hasOwn(resumed.value, 'state'), false)
       const key = 'sk-browser-authorized-3456'
-      const redirected = await nativeFetch(`${callback}?apiKey=${encodeURIComponent(key)}&state=${encodeURIComponent(state)}&userId=u-browser&userName=fake&keyName=DSH`, { redirect: 'manual' })
+      const redirected = await nativeFetch(callback, { method: 'POST', redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        body: new URLSearchParams({ apiKey: key, state, userId: 'u-browser', userName: 'fake', keyName: 'DSH' }) })
       assert.equal(redirected.status, 303)
       const complete = redirected.headers.get('location')
       const landed = await nativeFetch(new URL(complete, callback.origin))

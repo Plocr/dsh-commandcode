@@ -437,10 +437,18 @@
         const id = typeof status.attemptId === 'string' && status.attemptId !== '' ? status.attemptId : null
         if (status.status === 'waiting' && id !== null) {
           attemptRef.current = id
-          setAuth((previous) => previous.phase === 'waiting' && previous.attemptId === id && previous.url === (status.authorizeUrl ?? null)
-            ? previous
-            : { phase: 'waiting', attemptId: id, url: typeof status.authorizeUrl === 'string' ? status.authorizeUrl : null,
-                expiresAt: status.expiresAt ?? null, errorCode: null, account: null })
+          setAuth((previous) => {
+            // Polling `status` returns identity/state but not the authorization
+            // URL again. Keep the URL already delivered by `start`/`current`;
+            // clearing it here made the browser button disappear on the next
+            // 800 ms poll.
+            const incomingUrl = typeof status.authorizeUrl === 'string' && status.authorizeUrl !== '' ? status.authorizeUrl : null
+            const sameAttempt = previous.attemptId === id
+            const url = incomingUrl ?? (sameAttempt ? previous.url : null)
+            if (previous.phase === 'waiting' && sameAttempt && previous.url === url && previous.expiresAt === (status.expiresAt ?? previous.expiresAt)) return previous
+            return { phase: 'waiting', attemptId: id, url,
+              expiresAt: status.expiresAt ?? previous.expiresAt ?? null, errorCode: null, account: null }
+          })
           return
         }
         if (status.status === 'completing' && id !== null) {
@@ -511,7 +519,23 @@
           // the attempt; a later mount resumes it through `current`.
           if (!alive.current) return
           attemptRef.current = started?.attemptId ?? null
-          setAuth({ phase: 'waiting', attemptId: started?.attemptId ?? null, url: started?.authorizeUrl ?? null, expiresAt: started?.expiresAt ?? null, errorCode: null, account: null })
+          const url = typeof started?.authorizeUrl === 'string' && started.authorizeUrl !== '' ? started.authorizeUrl : null
+          setAuth({ phase: 'waiting', attemptId: started?.attemptId ?? null, url, expiresAt: started?.expiresAt ?? null, errorCode: null, account: null })
+          // Best-effort auto-open replaces the user's click gesture across the
+          // async bridge wait. Some browsers may still block it; the button
+          // below stays visible as the manual fallback in either case.
+          if (url !== null) {
+            try {
+              const link = document.createElement('a')
+              link.href = url
+              link.target = '_blank'
+              link.rel = 'noopener noreferrer'
+              link.style.display = 'none'
+              document.body?.appendChild?.(link)
+              link.click()
+              link.remove()
+            } catch { /* manual link remains available */ }
+          }
         } catch (error) {
           if (alive.current) setAuth({ phase: 'failed', attemptId: null, url: null, expiresAt: null, errorCode: typeof error?.code === 'string' ? error.code : 'auth-completion-failed', account: null })
         } finally {

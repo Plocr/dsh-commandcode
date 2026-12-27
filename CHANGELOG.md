@@ -2,12 +2,21 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.12.2 · 浏览器授权自动打开并保留按钮；取消不留旧错误
+
+- **修复授权按钮被轮询清空**：0.12.1 的 `status` 轮询只返回状态和尝试 id，不带授权 URL，却被当成最新完整状态覆盖 `auth.url`，导致「打开 Command Code 授权页面」只闪一下。现在同一尝试的轮询保留已有 URL，来自 `start` / `current` 的新 URL 才替换。
+- **点击即尝试打开默认浏览器**：点「使用浏览器授权」创建本机回环监听后，自动打开 Command Code Studio 授权页；若被环境拦截，设置页里的手动授权按钮会持续存在。真实 Desktop 0.4.0-rc.1 点击后实际打开 Chrome「授权 CLI - Command Code」，等待数秒后按钮仍在。
+- **补齐 Studio 当前 POST 回调协议**：真实网页「授权」会把表单 POST 到本机 `/callback`；旧实现只收 GET 返回405。现在接受 `application/x-www-form-urlencoded` 表单并303到完成页，兼容 JSON POST 与旧 GET，处理 CORS／OPTIONS、私有网络预检、大小与类型限制。宿主集成用表单 POST 完成合成凭据验证；真实 rc.1 隔离宿主确认 POST 进入 state 校验且无效 state 返回403。
+- **清理旧取消状态**：宿主 `current()` 不再把明确取消的旧尝试重放成红字错误，新挂载回到正常空闲状态；`status` 仍保留本次 `cancelled / auth-cancelled`。README 中英文补充浏览器授权用途：通过 Studio 获取 API Key，不是 DSH 登录；已有密钥或环境变量则不必使用。
+- 回归：**674 tests / 94 suites / 674 pass**，旧取消恢复、不带 URL 的等待轮询保留按钮、表单／JSON POST、跨域预检及宿主真实集成均已覆盖；`lib/client.js` **559021 bytes**。真实 rc.1 隔离宿主 **58 项通过**，最终包实装结果见交付消息。
+- README 和 package.json 描述统一更新为当前功能口径；发行包 [dsh-commandcode-0.12.2.tgz](release/dsh-commandcode-0.12.2.tgz)，详见 [RELEASE_NOTES_0.12.2.md](RELEASE_NOTES_0.12.2.md)。
+
 ## 0.12.1 · 修复浏览器授权被卸载取消；README 中英文重写
 
 - **浏览器授权不再随设置页卸载而中断**：旧实现组件卸载时自动发 `cancel`，DSH 从插件工作区切回会话就会关闭回环监听，Studio 返回时浏览器报 `ERR_CONNECTION_REFUSED`。现在尝试由宿主 `BrowserAuthManager` 持有，移除了卸载取消；新增 `browser-auth/current` 让重新挂载的设置页恢复同一 `attemptId`、链接和状态，只有用户明确「取消登录」、超时、完成或宿主卸载才关闭端口。手动授权期限从 5 分钟延长到 15 分钟，提示文案同步说明离开不中断；凭据仍不进入状态响应。
 - **README 改为自然口吻并推出完整英文版**：[README.md](README.md) 去掉口号式排版和重复卖点，按用途、实际功能、截图、安装、使用和开发组织；新增内容对应的 [README.en.md](README.en.md)，顶部可互切，均已加入发行白名单。
 - **验证**：离线 **673 tests / 94 suites / 673 pass**；`lib/client.js` **557624 bytes**。真实 DSH 0.4.0-rc.1 隔离宿主的 authorize 临时回环端口在线探测、`current` 恢复同一尝试、无效 state 得到 403、显式取消后端口关闭，宿主 smoke 由55增至 **58 项通过**。测试使用合成凭据，没有代替用户进行真实账户授权。
-- 发行包升级为 `dsh-commandcode-0.12.1.tgz`；旧 `0.12.0` 本地 tar／notes 移除，GitHub 历史 Release 保留。详见 [RELEASE_NOTES_0.12.1.md](RELEASE_NOTES_0.12.1.md)。
+- 发行包升级为 `dsh-commandcode-0.12.1.tgz`；旧 `0.12.0` 本地 tar／notes 移除，GitHub 历史 Release 保留。当时详细说明 `RELEASE_NOTES_0.12.1.md` 已随旧发行物移除。
 
 ## 0.12.0 · GitHub issue #5 复核、DSH alpha.3 兼容与只读更新检测
 

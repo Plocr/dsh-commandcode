@@ -36,7 +36,7 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 **Credentials and web search**
 
 - An API key can come from an environment variable or the DSH credential store. Settings support verifying, replacing, and clearing it, as well as signing in through Command Code Studio in a browser.
-- Browser sign-in uses a one-time callback bound to `127.0.0.1` and a random state value. The link stays valid for 15 minutes. Leaving Settings does not cancel the attempt; returning resumes it, and **Cancel sign-in** ends it explicitly.
+- Browser sign-in obtains a new Command Code API key; it does not log you into DSH. If you already have a working key or environment variable, you do not need it. Choosing **Authorize in browser** creates a one-time callback bound to `127.0.0.1` with a random state value, tries to open your default browser, and keeps an **Open Command Code authorization** button in Settings as the manual fallback. The link stays valid for 15 minutes. Leaving Settings does not cancel it; returning resumes the attempt, and **Cancel sign-in** ends it explicitly.
 - The optional `web_search` and `commandcode_usage` tools share the same credential. Paid model calls are opt-in for diagnostics, and the confirmation text says when a test may consume quota.
 
 **Connection recovery**
@@ -69,18 +69,18 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.12.1**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.12.2**.
 
 Install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.12.1
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.12.2
 ```
 
-Or download [dsh-commandcode-0.12.1.tgz](release/dsh-commandcode-0.12.1.tgz) from the release and install it locally:
+Or download [dsh-commandcode-0.12.2.tgz](release/dsh-commandcode-0.12.2.tgz) from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.12.1.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.12.2.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -94,7 +94,7 @@ DSH Desktop's plugin manager can also install a local package. Open **Command Co
 
 ## Compatibility
 
-The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.12.1.md) and [changelog](CHANGELOG.md).
+The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.12.2.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.1 package declares Node `^24.22.3 || >=26.13.1`. This repository ran its disposable compatibility tests on Node 24.15.0; for production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -115,7 +115,7 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.12.1.md](RELEASE_NOTES_0.12.1.md): browser sign-in fix, verification, and upgrade notes
+- [RELEASE_NOTES_0.12.2.md](RELEASE_NOTES_0.12.2.md): browser sign-in fix, verification, and upgrade notes
 - [简体中文 README](README.md)
 
 ## License

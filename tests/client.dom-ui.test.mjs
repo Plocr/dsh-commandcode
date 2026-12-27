@@ -883,8 +883,8 @@ describe('real React DOM: API key card', () => {
       if (path === '/manage' && body.action === 'browser-auth' && body.op === 'status') {
         if (body.attemptId === 'attempt-1') {
           polls += 1
-          if (polls < 2) return { ...active, status: 'waiting' }
-          if (polls === 2) return { ...active, status: 'completing' }
+          if (polls < 2) return { attemptId: 'attempt-1', status: 'waiting', expiresAt: active.expiresAt }
+          if (polls === 2) return { attemptId: 'attempt-1', status: 'completing', expiresAt: active.expiresAt }
           return { status: 'succeeded', key: { configured: true, source: 'credentials', envName: 'COMMANDCODE_API_KEY', verifiedAt: 123, verifiedAccount: 'ada', verifiedPlan: 'GOAT' } }
         }
         return { status: 'failed', code: 'api-key-rejected' }
@@ -927,7 +927,7 @@ describe('real React DOM: API key card', () => {
         if (body.op === 'current') return active === null ? { status: 'unknown' } : { ...active }
         if (body.op === 'start') { active = pending; return { ...pending } }
         if (body.op === 'cancel') return { status: 'cancelled', cancelled: body.attemptId === pending.attemptId }
-        if (body.op === 'status') return { ...pending }
+        if (body.op === 'status') return { attemptId: pending.attemptId, status: 'waiting', expiresAt: pending.expiresAt }
       }
       if (path === '/manage' && body.action === 'state') return EMPTY_STATE
       return {}
@@ -953,6 +953,10 @@ describe('real React DOM: API key card', () => {
     assert.match(card.textContent, /离开设置页不会中断授权/)
     assert.equal(second.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'start').length, 0, 'resuming does not create a second listener or API key request')
     assert.ok(second.calls.some((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'current'))
+    await waitFor(() => assert.ok(second.calls.some((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'status')))
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    link = within(card).getByRole('link', { name: '打开 Command Code 授权页面' })
+    assert.equal(link.getAttribute('href'), pending.authorizeUrl, 'a waiting status poll without a URL never clears the browser authorization button')
     await user.click(within(card).getByRole('button', { name: '取消登录' }))
     await waitFor(() => assert.equal(second.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'cancel' && call.body.attemptId === pending.attemptId).length, 1))
     await within(card).findByRole('button', { name: '使用浏览器授权' })

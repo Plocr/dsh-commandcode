@@ -9,7 +9,7 @@ const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replac
 describe('DSH 0.3 and 0.4 compatibility contract', () => {
   it('pins the supported DSH line, current Schemastery, lazy web client and icon export', async () => {
     const pkg = JSON.parse(await read('package.json'))
-    assert.equal(pkg.version, '0.12.1')
+    assert.equal(pkg.version, '0.12.2')
     assert.equal(pkg.name, 'dsh-commandcode')
     assert.equal(pkg.engines.dsh, '^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0', 'supports the 0.3 line and the 0.4 alpha, beta and rc line')
     const patch = await read('cordis.patch.yml')

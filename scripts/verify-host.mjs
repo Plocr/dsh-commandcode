@@ -1243,8 +1243,10 @@ try {
       && !JSON.stringify(browserStarted.value).includes('apiKey'),
     JSON.stringify({ status: browserStarted.value?.status, callback: browserCallback?.origin || null, ttlMs: browserStarted.value?.expiresAt - Date.now() }))
   const browserCurrent = await call('/manage', { action: 'browser-auth', op: 'current' })
-  const browserProbe = browserCallback === null ? null : await fetch(`${browserCallback}?state=invalid&apiKey=not-a-key&userId=x&userName=x&keyName=x`, { redirect: 'manual' })
-  check('the host retains the live browser attempt for a remounted settings view and still validates its state',
+  const browserProbe = browserCallback === null ? null : await fetch(browserCallback, { method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ state: 'invalid', apiKey: 'not-a-key', userId: 'x', userName: 'x', keyName: 'x' }) })
+  check('the host retains the live browser attempt for a remounted settings view and accepts POST callback validation',
     browserCurrent.ok === true && browserCurrent.value.status === 'waiting'
       && browserCurrent.value.attemptId === browserStarted.value.attemptId
       && browserCurrent.value.authorizeUrl === browserStarted.value.authorizeUrl
@@ -1253,14 +1255,16 @@ try {
     JSON.stringify({ status: browserCurrent.value?.status, sameAttempt: browserCurrent.value?.attemptId === browserStarted.value.attemptId, callbackStatus: browserProbe?.status }))
   const browserCancelled = await call('/manage', { action: 'browser-auth', op: 'cancel', attemptId: browserStarted.value.attemptId })
   const browserAfterCancel = await call('/manage', { action: 'browser-auth', op: 'current' })
+  const browserCancelledStatus = await call('/manage', { action: 'browser-auth', op: 'status', attemptId: browserStarted.value.attemptId })
   let browserClosed = false
   if (browserCallback !== null) {
     try { await fetch(browserCallback); browserClosed = false } catch { browserClosed = true }
   }
   check('explicit cancellation ends the retained browser attempt and closes its loopback port',
     browserCancelled.ok === true && browserCancelled.value.cancelled === true
-      && browserAfterCancel.value.status === 'cancelled' && browserAfterCancel.value.code === 'auth-cancelled' && browserClosed,
-    JSON.stringify({ cancelled: browserCancelled.value?.cancelled, status: browserAfterCancel.value?.status, code: browserAfterCancel.value?.code, closed: browserClosed }))
+      && browserAfterCancel.value.status === 'unknown'
+      && browserCancelledStatus.value.status === 'cancelled' && browserCancelledStatus.value.code === 'auth-cancelled' && browserClosed,
+    JSON.stringify({ cancelled: browserCancelled.value?.cancelled, remountStatus: browserAfterCancel.value?.status, status: browserCancelledStatus.value?.status, code: browserCancelledStatus.value?.code, closed: browserClosed }))
 
   const usage = await call('/usage')
   check('usage and monthly ledger come from the real bridge', usage.ok === true && usage.value.monthly?.known === true && usage.value.monthly.cap === 70 && usage.value.monthly.remaining === 4 && typeof usage.value.fetchedAt === 'string', JSON.stringify(usage.value?.monthly ?? usage))
