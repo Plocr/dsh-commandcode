@@ -2,6 +2,14 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.13.0 · dsh-go 原生用量状态条与面板；README 本地徽章
+
+- **dsh-go 手机端适配**：在同一个包中增加 `dshGo` v1 清单和 `lib/dsh-go-native.js`。原生状态条显示 5 小时/每周/月度百分比，点开原生面板看各周期积分明细与重置倒计时、本期调用次数/失败数、Token、估算成本、本期积分、账户/档位和状态；支持手动刷新与中英文。Hub 只在原生界面打开时读取共用 `readUsage`，每 60 秒最多刷新一次、合并订阅；失败保留旧值并标过期，清除 Key 清空旧账户数据；无 `dshGo` 的普通 DSH 不启动计时或网络。DSH Desktop/Web 界面和宿主行为不变。
+- **验证**：官方 `@dsh-go/plugin-kit check --load` 清单无告警、注册 2 个贡献、2 个位置中英文共 4 份视图通过；新增 `tests/dsh-go-native.test.mjs` 9 项。离线总计 **683 tests / 95 suites / 683 pass**；`lib/client.js` **559021 bytes** 未变。普通 DSH rc.1 隔离宿主 **58 项通过**，最终包实装结果见交付消息。**未做实体手机真机验证**；原生位置仅 dsh-go 本机引擎，远程/SSH/中转按上游降级，远程主机的本机回环授权不可由手机浏览器直接送达，应使用已保存 Key 或环境变量。
+- **README 徽章改本地 SVG**：新增 `assets/badges` 7 枚（版本、Release 附件下载、stars、DSH 0.3/0.4、dsh-go 原生界面、dsh-market 收录、MIT）与 `scripts/build-badges.mjs` 刷新脚本，解决依赖第三方图片服务的破图。
+- **商店下载量口径**：dsh-market 实时目录仍是 `downloads: null`、`npm: null`，没有 `githubReleaseDownloads`，所以商店目前没有可显示的下载量，不能算成 0；目录条目页仍是旧文案，需要向上游目录提更新。README 的 Release assets 徽章取 GitHub Release 附件真实下载：截至 2026-12-28 共 **8,746**（发行包 8,725 + 校验文件 21），stars 9；不是商店安装量。
+- README 中英文加入手机端说明、降级与授权边界、徽章脚本；版本和安装引用升级到 `0.13.0`，详见 [RELEASE_NOTES_0.13.0.md](RELEASE_NOTES_0.13.0.md)。
+
 ## 0.12.2 · 浏览器授权自动打开并保留按钮；取消不留旧错误
 
 - **修复授权按钮被轮询清空**：0.12.1 的 `status` 轮询只返回状态和尝试 id，不带授权 URL，却被当成最新完整状态覆盖 `auth.url`，导致「打开 Command Code 授权页面」只闪一下。现在同一尝试的轮询保留已有 URL，来自 `start` / `current` 的新 URL 才替换。
@@ -9,7 +17,7 @@
 - **补齐 Studio 当前 POST 回调协议**：真实网页「授权」会把表单 POST 到本机 `/callback`；旧实现只收 GET 返回405。现在接受 `application/x-www-form-urlencoded` 表单并303到完成页，兼容 JSON POST 与旧 GET，处理 CORS／OPTIONS、私有网络预检、大小与类型限制。宿主集成用表单 POST 完成合成凭据验证；真实 rc.1 隔离宿主确认 POST 进入 state 校验且无效 state 返回403。
 - **清理旧取消状态**：宿主 `current()` 不再把明确取消的旧尝试重放成红字错误，新挂载回到正常空闲状态；`status` 仍保留本次 `cancelled / auth-cancelled`。README 中英文补充浏览器授权用途：通过 Studio 获取 API Key，不是 DSH 登录；已有密钥或环境变量则不必使用。
 - 回归：**674 tests / 94 suites / 674 pass**，旧取消恢复、不带 URL 的等待轮询保留按钮、表单／JSON POST、跨域预检及宿主真实集成均已覆盖；`lib/client.js` **559021 bytes**。真实 rc.1 隔离宿主 **58 项通过**，最终包实装结果见交付消息。
-- README 和 package.json 描述统一更新为当前功能口径；发行包 [dsh-commandcode-0.12.2.tgz](release/dsh-commandcode-0.12.2.tgz)，详见 [RELEASE_NOTES_0.12.2.md](RELEASE_NOTES_0.12.2.md)。
+- README 和 package.json 描述统一更新为当前功能口径；发行包 `dsh-commandcode-0.12.2.tgz`，详见 `RELEASE_NOTES_0.12.2.md`（该文件已随旧发行物移除，GitHub 历史 Release 保留）。
 
 ## 0.12.1 · 修复浏览器授权被卸载取消；README 中英文重写
 

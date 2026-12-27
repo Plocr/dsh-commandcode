@@ -9,9 +9,13 @@
 <p align="center">在 DeepSeek Harness 中使用 Command Code 的订阅模型</p>
 
 <p align="center">
-  <a href="https://github.com/Plocr/dsh-commandcode/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Plocr/dsh-commandcode?style=flat-square&color=4B36D9&labelColor=18181B"></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DSH 0.4.0" src="https://img.shields.io/badge/DSH-0.4.0-4B36D9?style=flat-square&labelColor=18181B"></a>
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-3F3F46?style=flat-square"></a>
+  <a href="https://github.com/Plocr/dsh-commandcode/releases/latest"><img alt="当前发行版" src="assets/badges/release.svg"></a>
+  <a href="https://github.com/Plocr/dsh-commandcode/releases"><img alt="GitHub Release 资产累计下载（含校验文件，不是商店安装量）" src="assets/badges/downloads.svg"></a>
+  <a href="https://github.com/Plocr/dsh-commandcode/stargazers"><img alt="GitHub stars" src="assets/badges/stars.svg"></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="支持 DSH 0.3 与 0.4" src="assets/badges/dsh.svg"></a>
+  <a href="https://github.com/ccch1mneyyy/dsh-Go"><img alt="dsh-go 原生界面" src="assets/badges/dsh-go.svg"></a>
+  <a href="https://awesome-dsh-plugin.com/p/Plocr/dsh-commandcode/"><img alt="收录于 dsh-market 社区目录" src="assets/badges/market.svg"></a>
+  <a href="LICENSE"><img alt="MIT 许可" src="assets/badges/license.svg"></a>
 </p>
 
 Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 **GOAT / Pro / Max** 订阅接入 DeepSeek Harness。同步后的模型会出现在 DSH 的模型选择器里，模型请求仍由 Command Code 处理。
@@ -49,6 +53,13 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 - 设置页显示当前版本，点击「检查更新」由宿主查询 GitHub Releases 的最新正式版，比较 SemVer 后提示有新版本、已是最新、本地版本领先或查询失败。
 - 检测只读，不会自动下载、安装、覆盖插件或修改配置。发现新版本时只提供发布说明和发行包的链接。
 
+**手机端（dsh-go）**
+
+- 同一安装包为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) 的本机引擎提供原生状态条和「Command Code 用量」面板。状态条在输入区上方显示 5 小时、每周和月度百分比；点开可看各周期明细与重置倒计时、本期调用次数、Token、估算成本和积分消耗，也可以手动刷新。
+- 原生界面复用同一份 Command Code 账户汇总，只在状态条或面板打开时读取，最多每 60 秒刷新一次，并合并两个界面的请求。读取失败会保留上次结果并标明已过期；清除密钥后不再展示旧账户数据。DSH Desktop / Web 的界面和功能不因此改变。
+- 原生位置只在 dsh-go 的**本机引擎**中生效；连接 SSH、远程或中转主机时由 dsh-go 按其宿主能力降级，不保证显示状态条或面板。目前的验证范围是官方插件检查器、启停与刷新测试、模拟宿主，尚未在实体手机 App 中实测。
+- 浏览器授权回调固定绑定在运行插件的 `127.0.0.1`，只有插件与打开授权页的浏览器在同一台设备上时本机回环才可达。插件在远程主机上运行时，请直接在那台主机的 DSH 中保存 API Key 或设置环境变量，不要把回调端口暴露到局域网或公网。
+
 ## 截图
 
 深色主题：
@@ -69,18 +80,18 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 ## 安装
 
-要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.12.2**。
+要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.13.0**。
 
 从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.12.2
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.13.0
 ```
 
-也可以下载 Release 里的 [dsh-commandcode-0.12.2.tgz](release/dsh-commandcode-0.12.2.tgz)，再执行：
+也可以下载 Release 里的 [dsh-commandcode-0.13.0.tgz](release/dsh-commandcode-0.13.0.tgz)，再执行：
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.12.2.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.13.0.tgz
 ```
 
 在 DSH Desktop 的插件管理里安装本地包也可以。装好后从侧栏打开 **Command Code**。
@@ -94,7 +105,7 @@ dsh plugin --profile web add ./release/dsh-commandcode-0.12.2.tgz
 
 ## 兼容性
 
-当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.12.2.md) 和 [CHANGELOG](CHANGELOG.md) 中。
+当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.13.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
 
 DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`。本仓库在 Node 24.15.0 上做过临时兼容性验证，正式使用仍建议按 DSH 要求准备 Node 版本。本仓库不包含或修改 DSH 本身。
 
@@ -106,6 +117,7 @@ npm test                 # 离线测试
 npm run build:client     # 从 src/client/*.js 生成 lib/client.js
 npm run verify:client    # 检查构建产物与源码同步
 npm run verify:host      # 在临时 DSH_HOME 中做真实宿主测试
+node scripts/build-badges.mjs  # 发布前刷新本仓库徽章（会读取 GitHub 数字）
 ```
 
 Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是拼接后的浏览器产物，不手工修改。新增或修改界面后先运行 `npm run build:client`。
@@ -115,7 +127,7 @@ Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是�
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md)：全部版本和修复记录
-- [RELEASE_NOTES_0.12.2.md](RELEASE_NOTES_0.12.2.md)：本版浏览器授权修复、验证和升级说明
+- [RELEASE_NOTES_0.13.0.md](RELEASE_NOTES_0.13.0.md)：本版 dsh-go 原生适配、徽章与验证说明
 - [English README](README.en.md)
 
 ## 许可

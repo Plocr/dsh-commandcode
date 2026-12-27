@@ -9,9 +9,13 @@
 <p align="center">Use Command Code subscription models inside DeepSeek Harness</p>
 
 <p align="center">
-  <a href="https://github.com/Plocr/dsh-commandcode/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Plocr/dsh-commandcode?style=flat-square&color=4B36D9&labelColor=18181B"></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DSH 0.4.0" src="https://img.shields.io/badge/DSH-0.4.0-4B36D9?style=flat-square&labelColor=18181B"></a>
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-3F3F46?style=flat-square"></a>
+  <a href="https://github.com/Plocr/dsh-commandcode/releases/latest"><img alt="Current release" src="assets/badges/release.svg"></a>
+  <a href="https://github.com/Plocr/dsh-commandcode/releases"><img alt="GitHub Release asset downloads (includes checksum files; not store installations)" src="assets/badges/downloads.svg"></a>
+  <a href="https://github.com/Plocr/dsh-commandcode/stargazers"><img alt="GitHub stars" src="assets/badges/stars.svg"></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="Supports DSH 0.3 and 0.4" src="assets/badges/dsh.svg"></a>
+  <a href="https://github.com/ccch1mneyyy/dsh-Go"><img alt="Native dsh-go surfaces" src="assets/badges/dsh-go.svg"></a>
+  <a href="https://awesome-dsh-plugin.com/p/Plocr/dsh-commandcode/"><img alt="Listed in the dsh-market community catalog" src="assets/badges/market.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="assets/badges/license.svg"></a>
 </p>
 
 Command Code for DSH is a third-party plugin that connects **GOAT / Pro / Max** subscriptions from Command Code to DeepSeek Harness. Synced models appear in DSH's model picker; requests are still sent to Command Code.
@@ -49,6 +53,13 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 - Settings shows the installed version. **Check for updates** asks the host to read the latest stable GitHub Release, compare SemVer, and report a newer release, up to date, a local build ahead of the release, or an error.
 - This check is read-only. It never downloads or installs a plugin, overwrites files, or changes configuration. When a newer release exists, it only links to the release notes and tarball.
 
+**Mobile (dsh-go)**
+
+- The same package contributes a native status strip and a **Command Code usage** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client. The strip above the composer shows 5-hour, weekly, and monthly percentages. Opening it shows each window's details and reset countdown, calls, tokens, estimated cost, and credits for the period, with a manual refresh action.
+- Both native surfaces reuse the same Command Code account summary. They read only while a strip or panel is open, refresh at most once every 60 seconds, and coalesce requests from both surfaces. A failed read keeps the previous result and marks it stale; removing the API key stops showing old account data. DSH Desktop and Web UI and behavior are unchanged.
+- Native placements work only in the dsh-go **local engine**. When connected to an SSH, remote, or relay host, dsh-go falls back according to that host's available bridge surfaces and does not promise the strip or panel. Verification currently covers the official plugin checker, lifecycle and refresh tests, and a simulated host; it has not been tested on a physical phone app.
+- Browser authorization binds its callback to `127.0.0.1` on the host running the plugin. The loopback callback is reachable only when the plugin and the browser showing the authorization page are on the same device. When the plugin runs on a remote host, save the API key in that host's DSH or set an environment variable there instead; do not expose the callback port to a LAN or the public internet.
+
 ## Screenshots
 
 Dark theme:
@@ -69,18 +80,18 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.12.2**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.13.0**.
 
 Install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.12.2
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.13.0
 ```
 
-Or download [dsh-commandcode-0.12.2.tgz](release/dsh-commandcode-0.12.2.tgz) from the release and install it locally:
+Or download [dsh-commandcode-0.13.0.tgz](release/dsh-commandcode-0.13.0.tgz) from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.12.2.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.13.0.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -94,7 +105,7 @@ DSH Desktop's plugin manager can also install a local package. Open **Command Co
 
 ## Compatibility
 
-The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.12.2.md) and [changelog](CHANGELOG.md).
+The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.13.0.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.1 package declares Node `^24.22.3 || >=26.13.1`. This repository ran its disposable compatibility tests on Node 24.15.0; for production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -106,6 +117,7 @@ npm test                 # offline test suite
 npm run build:client     # build lib/client.js from src/client/*.js
 npm run verify:client    # confirm the bundle matches its sources
 npm run verify:host      # real-host smoke test in a disposable DSH_HOME
+node scripts/build-badges.mjs  # refresh in-repo README badges (reads GitHub numbers)
 ```
 
 Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is generated by the build; do not edit it by hand. Run `npm run build:client` after changing browser code.
@@ -115,7 +127,7 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.12.2.md](RELEASE_NOTES_0.12.2.md): browser sign-in fix, verification, and upgrade notes
+- [RELEASE_NOTES_0.13.0.md](RELEASE_NOTES_0.13.0.md): dsh-go native surfaces, badges, verification, and upgrade notes
 - [简体中文 README](README.md)
 
 ## License
