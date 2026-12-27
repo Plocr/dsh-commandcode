@@ -15,9 +15,27 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 
 export const BASE = 'https://commandcode.ai/docs/plans/'
-export const PAGES = ['go', 'goat', 'pro', 'max']
-export const PAGE_POOLS = { go: 10, goat: 70, pro: 80 }
+export const PAGES = ['goat', 'pro', 'max']
+export const PAGE_POOLS = { goat: 70, pro: 80 }
 const GENERATED = new URL('../lib/dollar-equivalents.js', import.meta.url)
+
+/**
+ * Parse `--max-age-days=N` for `--check`. Absent means the historical 14-day
+ * window; anything present must be a finite positive number. `Number('abc')`
+ * is NaN and `ageDays > NaN` is false, which used to report a stale table as
+ * fresh — reject the argument instead of silently disabling the check.
+ */
+export function parseMaxAgeDays(argv = process.argv) {
+  const prefix = '--max-age-days='
+  const arg = argv.find((value) => typeof value === 'string' && value.startsWith(prefix))
+  if (arg === undefined) return 14
+  const raw = arg.slice(prefix.length).trim()
+  const value = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) ? Number(raw) : Number.NaN
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new TypeError(`${prefix} must be a finite positive number (got ${JSON.stringify(raw)})`)
+  }
+  return value
+}
 
 /** Parse every table on one plan page as arrays of cell strings. */
 export function tablesOfHtml(html) {
@@ -93,7 +111,7 @@ export function collectTables(pages) {
       tables[plan] = target
     }
   }
-  for (const key of ['go', 'goat', 'pro', 'max-10x', 'max-20x']) {
+  for (const key of ['goat', 'pro', 'max-10x', 'max-20x']) {
     if (!tables[key] || Object.keys(tables[key].values).length === 0) {
       throw new Error(`no dollar table captured for ${key}`)
     }
@@ -162,7 +180,7 @@ function maxSizeOf(variant) {
  * for it — an unknown plan is not a number to guess at, and Max without a
  * stated size cannot select between the two columns.
  *
- * @param plan - the plan id (\`go\`, \`goat\`, \`pro\`, \`max\`).
+ * @param plan - the plan id (\`goat\`, \`pro\`, \`max\`).
  * @param variant - Max size as \`{ monthly: 150|300 }\`, \`{ maxMultiplier: 10|20 }\`
  *   or a label such as "Max 20×".
  * @returns \`{ capturedAt, source, pool, min, max }\` for a known table.
@@ -210,6 +228,30 @@ function sizeFromReport(report, subscription) {
   return byFive ?? byWeekly
 }
 
+const DECIMAL_AMOUNT = /^(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$/
+
+/**
+ * A credit amount that may be converted: a finite non-negative number, or a
+ * decimal numeral string (the usage surface occasionally quotes counts). Null,
+ * booleans, arrays, blanks and objects are not amounts — \`Number(null)\` and
+ * \`Number('')\` are 0, which would quietly invent a zero balance.
+ */
+function creditAmountOf(value) {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : undefined
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (text === '' || !DECIMAL_AMOUNT.test(text)) return undefined
+    const number = Number(text)
+    return Number.isFinite(number) && number >= 0 ? number : undefined
+  }
+  return undefined
+}
+
+/** The dollar table's own fields are JSON numbers; numeric strings are not accepted. */
+function strictNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
 /**
  * What some credits are worth on the same table, as a range.
  *
@@ -219,13 +261,13 @@ function sizeFromReport(report, subscription) {
  * @returns \`{ min, max }\` in dollars, or null when there is no table.
  */
 export function dollarRange(dollar, credits) {
-  const amount = Number(credits)
-  const pool = Number(dollar?.pool)
-  const min = Number(dollar?.min)
-  const max = Number(dollar?.max)
-  if (!dollar || !Number.isFinite(amount) || amount < 0
-    || !Number.isFinite(pool) || pool <= 0
-    || !Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < min) return null
+  if (dollar === null || typeof dollar !== 'object' || Array.isArray(dollar)) return null
+  const amount = creditAmountOf(credits)
+  const pool = strictNumber(dollar.pool)
+  const min = strictNumber(dollar.min)
+  const max = strictNumber(dollar.max)
+  if (amount === undefined || pool === undefined || pool <= 0
+    || min === undefined || max === undefined || min < 0 || max < min) return null
   return {
     min: amount * min / pool,
     max: amount * max / pool,
@@ -282,6 +324,7 @@ function canonicalTables(tables) {
 }
 
 async function main() {
+  const maxAgeDays = parseMaxAgeDays(process.argv)
   const pages = {}
   for (const plan of PAGES) pages[plan] = await fetchPage(plan)
   const tables = canonicalTables(collectTables(pages))
@@ -290,8 +333,6 @@ async function main() {
     const current = await readFile(GENERATED, 'utf8')
     const capturedAt = current.match(/export const CAPTURED_AT = "([^"]+)"/)?.[1]
     const ageDays = capturedAt === undefined ? Number.POSITIVE_INFINITY : (Date.now() - Date.parse(`${capturedAt}T00:00:00Z`)) / 86_400_000
-    const maxAgeArg = process.argv.find((argument) => argument.startsWith('--max-age-days='))
-    const maxAgeDays = maxAgeArg === undefined ? 14 : Number(maxAgeArg.split('=')[1])
     const storedMatch = current.match(/const TABLES = (\{[\s\S]*?\})\n\nfunction maxSizeOf/)
     let stored
     try { stored = storedMatch === null ? undefined : canonicalTables(JSON.parse(storedMatch[1])) } catch { stored = undefined }

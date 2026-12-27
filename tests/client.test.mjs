@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { afterEach, describe, it } from 'node:test'
+import vm from 'node:vm'
 import React from 'react'
 
 const CLIENT_PATH = new URL('../lib/client.js', import.meta.url)
-const NS = 'commandcode-goat'
+const NS = 'commandcode'
 const originalFetch = globalThis.fetch
 const originalDocument = globalThis.document
 const contexts = []
@@ -54,7 +55,7 @@ function browserContext({ locale = 'zh', scopeValue: scopeOverride, acceptWrites
   const registrations = []
   const injectedSlots = []
   const scopeValue = scopeOverride ?? {
-    value: { plan: 'goat', webSearch: false, autoSync: false, enableUsageTool: true, autoSyncIntervalMs: 21_600_000 },
+  value: { plan: 'goat', webSearch: false, autoSync: false, enableUsageTool: true, autoSyncIntervalMs: 21_600_000, onboardingCompleted: true },
     user: {}, base: {}, revision: 1,
   }
   const effects = []
@@ -123,7 +124,7 @@ const plainFailure = (status) => ({ ok: false, status, json: async () => { throw
 function installFetch(handler = () => ({})) {
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
-    const path = String(url).replace('/api/dsh-commandcode-goat', '')
+    const path = String(url).replace('/api/dsh-commandcode', '')
     let body = {}
     try { body = options.body ? JSON.parse(options.body) : {} } catch { /* keep empty */ }
     const record = { path, body, signal: options.signal, options }
@@ -136,15 +137,15 @@ function installFetch(handler = () => ({})) {
 }
 
 const DESCRIBE = {
-  entryId: NS, version: '0.8.3', plan: 'goat', plans: ['go', 'goat', 'pro', 'max'],
+  entryId: NS, version: '0.8.3', plan: 'goat', plans: ['goat', 'pro', 'max'],
   apiKeyEnv: 'COMMANDCODE_API_KEY', hasKey: true, keySource: 'environment', writable: true,
+  keyWritable: true, keyCanClear: false,
   targets: {
     openai: { key: 'commandcode-goat-autosync', slot: 'openai', channel: 'AutoSync', api: 'openai-completions', created: true, models: 3, displayName: 'Command | goat' },
     anthropic: { key: 'commandcode-goat-anthropic', slot: 'anthropic', channel: 'Anthropic', api: '', created: false, models: 0, displayName: 'Command | goat · Claude' },
     responses: { key: 'commandcode-goat-responses', slot: 'responses', channel: 'Responses', api: '', created: false, models: 0, displayName: 'Command | goat · Responses' },
   },
   tiers: [
-    { plan: 'go', title: 'Go', variants: [{ label: 'Go', price: 1, monthly: 10 }], models: 10, live: 10 },
     { plan: 'goat', title: 'GOAT', variants: [{ label: 'GOAT', price: 10, monthly: 70 }], models: 43, live: 43, selected: true },
     { plan: 'pro', title: 'Pro', variants: [{ label: 'Pro', price: 20, monthly: 80 }], models: 50, live: 50 },
     { plan: 'max', title: 'Max', variants: [{ label: 'Max 10×', price: 100, monthly: 150, premiumMonthly: 100 }, { label: 'Max 20×', price: 200, monthly: 300, premiumMonthly: 200 }], models: null, live: null },
@@ -187,7 +188,7 @@ async function mountController({ locale = 'zh', scopeValue, acceptWrites = false
     if (path === '/usage') return USAGE
     if (path === '/manage') {
       if (body.action === 'state') return managementState
-      if (body.action === 'import-preview') return { changes: [{ key: 'plan', op: 'set', value: 'go' }], baseSignature: 'sig' }
+      if (body.action === 'import-preview') return { changes: [{ key: 'plan', op: 'set', value: 'pro' }], baseSignature: 'sig' }
       if (body.action === 'options') {
         managementState = { ...managementState, ...body.options }
         return managementState
@@ -198,25 +199,34 @@ async function mountController({ locale = 'zh', scopeValue, acceptWrites = false
   }))
   exports.apply(context.ctx)
   await settle()
-  const registration = context.registrations.find((entry_) => entry_.slot === 'settings.section')
+  const registration = context.registrations.find((entry_) => entry_.slot === 'main')
   return { exports, context, calls, ...registration.face, setManagementState: (next) => { managementState = next } }
 }
 
 describe('bundle shape and stylesheet', () => {
-  it('registers the three DSH 0.3 seats and no removed slots', async () => {
+  it('registers five public seats including the mini composer dock and no removed slots', async () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     const { entry, exports } = await loadBundle()
-    assert.equal(entry.id, 'dsh-commandcode-goat')
+    assert.equal(entry.id, 'dsh-commandcode')
     assert.deepEqual(exports.inject, ['slots', 'locale', 'configForms'])
     const context = browserContext()
     exports.apply(context.ctx)
-    assert.deepEqual(context.injectedSlots, ['settings.section', 'plugins.bundle.config', 'plugins.row.config'])
-    const [tab, bundle, row] = context.registrations
-    assert.equal(tab.options.id, NS)
-    assert.equal(bundle.options.key, 'dsh-commandcode-goat')
-    assert.equal(row.options.key, 'dsh-commandcode-goat#commandcode-goat')
-    assert.equal(tab.options.label(), 'Command Code for DSH')
-    assert.equal(bundle.options.label(), 'Command Code for DSH｜订阅接入')
+    assert.deepEqual(context.injectedSlots, [
+      'sidebar.panellist', 'main', 'conversation.input.model.label', 'sidebar.footer.action', 'conversation.composer.dock',
+    ])
+    const [panel, main, picker, footer, dock] = context.registrations
+    assert.equal(panel.options.id, 'commandcode-console')
+    assert.equal(panel.options.label(), 'Command Code')
+    assert.equal(main.options.key, 'commandcode-console')
+    assert.equal(main.options.name, 'main')
+    assert.equal(picker.options.name, 'conversation.input.model.label')
+    assert.equal(footer.options.id, 'commandcode-sidebar-quota')
+    assert.equal(dock.options.name, 'conversation.composer.dock')
+    assert.equal(dock.options.id, 'commandcode-composer-quota')
+    assert.equal(dock.options.order, 2)
+    for (const removed of ['settings.section', 'plugins.bundle.config', 'plugins.row.config', 'conversation.input.model.options', 'conversation.input.model.pane']) {
+      assert.equal(context.registrations.some((entry) => entry.slot === removed), false, `${removed} is intentionally unregistered`)
+    }
   })
 
   it('keeps the rc.2 theme, responsive and reduced-motion contracts in its CSS', async () => {
@@ -232,6 +242,25 @@ describe('bundle shape and stylesheet', () => {
     assert.match(source, /var\(--dsw-focus-ring-color,var\(--dsw-alias-state-business-primary/)
     assert.match(source, /\.ccg-fbBtnOutline\{[^}]*inset 0 0 0 var\(--dsh-hairline-width/)
     assert.match(source, /\.ccg-textarea\{[^}]*var\(--dsw-alias-bg-layer-1/)
+  })
+
+  it('runs the whole bundle in one IIFE so a second execution in the same realm still registers', async () => {
+    const source = await clientSource()
+    const registered = []
+    const context = vm.createContext({
+      window: { __ModuleLoader__: { load(entry) { registered.push(entry) } } },
+    })
+    vm.runInContext(source, context)
+    vm.runInContext(source, context)
+    assert.equal(registered.length, 2, 'both executions reached the loader')
+    for (const entry of registered) {
+      assert.equal(entry.id, 'dsh-commandcode')
+      assert.equal(typeof entry.factory, 'function')
+      const meta = entry.meta()
+      assert.equal(typeof meta.stylesheets['client.css'].text, 'function')
+      assert.ok(meta.stylesheets['client.css'].text().length > 10_000)
+    }
+    assert.equal(vm.runInContext('typeof CSS', context), 'undefined', 'CSS must stay local to the bundle')
   })
 })
 
@@ -318,7 +347,7 @@ describe('controller lifecycle and refresh gating', () => {
           if (body.action === 'state') return EMPTY_STATE
           if (body.action === 'import-preview') {
             modes.push(body.mode)
-            return { changes: [{ key: 'plan', op: 'set', value: 'go' }], baseSignature: 'sig-1', warnings: [] }
+            return { changes: [{ key: 'plan', op: 'set', value: 'pro' }], baseSignature: 'sig-1', warnings: [] }
           }
           if (body.action === 'import-apply') {
             applied.push(body)
@@ -329,7 +358,7 @@ describe('controller lifecycle and refresh gating', () => {
         return {}
       },
     })
-    management.actions.transferText('{"format":"dsh-commandcode-goat/preferences","version":1,"configuration":{}}')
+    management.actions.transferText('{"format":"dsh-commandcode/preferences","version":1,"configuration":{}}')
     await management.actions.importPreview('merge')
     assert.equal(management.store.getSnapshot().importPreview.mode, 'merge')
     management.actions.importMode('replace')
@@ -395,6 +424,255 @@ describe('controller lifecycle and refresh gating', () => {
   })
 })
 
+describe('audit regressions: import race, refresh-after and preview invalidation', () => {
+  it('drops a late import preview after a file-read reservation or text change and applies the previewed snapshot', async () => {
+    const pending = []
+    const applied = []
+    const { management } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/manage') {
+          if (body.action === 'state') return EMPTY_STATE
+          if (body.action === 'import-preview') return new Promise((resolve) => pending.push({ body, resolve }))
+          if (body.action === 'import-apply') { applied.push(body); return { changed: true } }
+        }
+        return EMPTY_STATE
+      },
+    })
+    const documentA = { format: 'dsh-commandcode/preferences', version: 1, configuration: { plan: 'goat' } }
+    const documentB = { format: 'dsh-commandcode/preferences', version: 1, configuration: { plan: 'pro' } }
+    const textA = JSON.stringify(documentA)
+    const textB = JSON.stringify(documentB)
+    management.actions.transferText(textA)
+    const stale = management.actions.importPreview('merge')
+    await settle()
+    assert.equal(pending.length, 1)
+    assert.deepEqual(pending[0].body.document, documentA)
+    // A file read starts (reserving a revision) and then lands with new text
+    // while the old preview request is still in flight.
+    const token = management.actions.reserveTransfer()
+    management.actions.transferText(textB, token)
+    pending[0].resolve(reply({ changes: [{ key: 'plan', op: 'set', value: 'pro' }], baseSignature: 'sig-A' }))
+    await stale
+    assert.equal(management.store.getSnapshot().importPreview, null, 'the late preview for old text must not resurrect')
+    assert.equal(management.store.getSnapshot().transferText, textB)
+    await management.actions.importApply()
+    assert.equal(applied.length, 0, 'nothing can be applied without a preview of the current text')
+    assert.equal(management.store.getSnapshot().error, '请先校验并预览配置文件，再确认导入。')
+    // Preview B: the body sent later is the previewed document and signature,
+    // not a fresh parse of whatever the box holds at apply time.
+    const fresh = management.actions.importPreview('merge')
+    await settle()
+    assert.equal(pending.length, 2)
+    assert.deepEqual(pending[1].body.document, documentB)
+    pending[1].resolve(reply({ changes: [{ key: 'plan', op: 'set', value: 'pro' }], baseSignature: 'sig-B' }))
+    await fresh
+    assert.equal(management.store.getSnapshot().importPreview.baseSignature, 'sig-B')
+    assert.equal(management.store.getSnapshot().importPreview.mode, 'merge')
+    await management.actions.importApply()
+    assert.equal(applied.length, 1)
+    assert.deepEqual(applied[0], { action: 'import-apply', document: documentB, mode: 'merge', baseSignature: 'sig-B' })
+  })
+
+  it('refuses to re-parse diverged text against the old preview signature', async () => {
+    const applied = []
+    const { management } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/manage') {
+          if (body.action === 'state') return EMPTY_STATE
+          if (body.action === 'import-preview') return { changes: [], baseSignature: 'sig-A' }
+          if (body.action === 'import-apply') { applied.push(body); return { changed: true } }
+        }
+        return EMPTY_STATE
+      },
+    })
+    management.actions.transferText(JSON.stringify({ format: 'dsh-commandcode/preferences', version: 1, configuration: { plan: 'goat' } }))
+    await management.actions.importPreview('merge')
+    assert.equal(management.store.getSnapshot().importPreview.baseSignature, 'sig-A')
+    // Emulate text changing outside the invalidating action: the previewed
+    // snapshot and the current box disagree, so importApply must refuse.
+    management.store.update({ transferText: JSON.stringify({ format: 'dsh-commandcode/preferences', version: 1, configuration: { plan: 'max' } }) })
+    await management.actions.importApply()
+    assert.equal(applied.length, 0)
+    assert.equal(management.store.getSnapshot().importPreview, null)
+    assert.equal(management.store.getSnapshot().error, '请先校验并预览配置文件，再确认导入。')
+  })
+
+  it('never lets a slow reserved file read overwrite newer transfer text', async () => {
+    const { management } = await mountController()
+    const first = management.actions.reserveTransfer()
+    management.actions.transferText('typed-by-user')
+    management.actions.transferText('late-file-text', first)
+    assert.equal(management.store.getSnapshot().transferText, 'typed-by-user')
+    const second = management.actions.reserveTransfer()
+    const third = management.actions.reserveTransfer()
+    management.actions.transferText('file-two', second)
+    management.actions.transferText('file-three', third)
+    assert.equal(management.store.getSnapshot().transferText, 'file-three')
+  })
+
+  it('waits out a pre-mutation state read before re-reading after applyPreview', async () => {
+    const stateCalls = []
+    const { management } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/sync') {
+          if (body.dryRun === true) {
+            return {
+              preview: { token: 'tok-apply', diff: { summary: { added: 1, removed: 0, updated: 0 }, added: [], removed: [], updated: [] } },
+              inventory: [],
+            }
+          }
+          return { live: 2 }
+        }
+        if (path === '/manage' && body.action === 'state') return new Promise((resolve) => stateCalls.push(resolve))
+        return EMPTY_STATE
+      },
+    })
+    await management.actions.preview()
+    assert.equal(management.store.getSnapshot().preview.token, 'tok-apply')
+    const before = management.actions.refresh()
+    await settle()
+    assert.equal(stateCalls.length, 1)
+    const applied = management.actions.applyPreview()
+    await settle()
+    assert.equal(stateCalls.length, 1, 'no new state read while the older one is still pending')
+    stateCalls[0](reply({ ...EMPTY_STATE, plan: 'stale' }))
+    await before
+    await settle()
+    assert.equal(stateCalls.length, 2, 'a fresh state read follows the stale one')
+    stateCalls[1](reply({ ...EMPTY_STATE, plan: 'fresh' }))
+    await applied
+    assert.equal(management.store.getSnapshot().data.plan, 'fresh')
+    assert.equal(management.store.getSnapshot().refreshing, false)
+  })
+
+  it('waits out a pre-mutation state read before re-reading after importApply', async () => {
+    const stateCalls = []
+    const { management } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/manage') {
+          if (body.action === 'state') return new Promise((resolve) => stateCalls.push(resolve))
+          if (body.action === 'import-preview') return { changes: [], baseSignature: 'sig' }
+          if (body.action === 'import-apply') return { changed: true }
+        }
+        return EMPTY_STATE
+      },
+    })
+    management.actions.transferText(JSON.stringify({ format: 'dsh-commandcode/preferences', version: 1, configuration: {} }))
+    await management.actions.importPreview('merge')
+    const before = management.actions.refresh()
+    await settle()
+    assert.equal(stateCalls.length, 1)
+    const applied = management.actions.importApply()
+    await settle()
+    assert.equal(stateCalls.length, 1, 'no new state read while the older one is still pending')
+    stateCalls[0](reply({ ...EMPTY_STATE, plan: 'stale' }))
+    await before
+    await settle()
+    assert.equal(stateCalls.length, 2, 'a fresh state read follows the stale one')
+    stateCalls[1](reply({ ...EMPTY_STATE, plan: 'fresh' }))
+    await applied
+    assert.equal(management.store.getSnapshot().data.plan, 'fresh')
+  })
+
+  it('invalidates sync previews on main edit/save but keeps previews across notification mutations', async () => {
+    let state = {
+      ...EMPTY_STATE,
+      notifications: [{ id: 'n1', read: false, at: 1, type: 'model', change: 'added', model: 'm1' }],
+    }
+    const offered = { token: 'tok-offered', diff: { summary: { added: 0, removed: 0, updated: 0 }, added: [], removed: [], updated: [] } }
+    const { actions, management } = await mountController({
+      acceptWrites: true,
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/manage') {
+          if (body.action === 'state') return state
+          if (body.action === 'models') return { ...state, preview: offered }
+          if (body.action === 'import-preview') return { changes: [], baseSignature: 'sig-1' }
+          if (body.action === 'notifications-read') {
+            state = { ...state, notifications: state.notifications.map((event) => ({ ...event, read: true })) }
+            return state
+          }
+          if (body.action === 'notifications-clear') { state = { ...state, notifications: [] }; return state }
+        }
+        return state
+      },
+    })
+    management.actions.transferText(JSON.stringify({ format: 'dsh-commandcode/preferences', version: 1, configuration: {} }))
+    await management.actions.discover()
+    await management.actions.importPreview('merge')
+    assert.equal(management.store.getSnapshot().preview.token, 'tok-offered')
+    assert.equal(management.store.getSnapshot().importPreview.baseSignature, 'sig-1')
+    await management.actions.notificationsRead()
+    assert.equal(management.store.getSnapshot().preview.token, 'tok-offered', 'reading notifications changes no config baseline')
+    assert.equal(management.store.getSnapshot().importPreview.baseSignature, 'sig-1')
+    await management.actions.notificationsClear()
+    assert.equal(management.store.getSnapshot().preview.token, 'tok-offered')
+    assert.equal(management.store.getSnapshot().importPreview.baseSignature, 'sig-1')
+    actions.edit('webSearch', true)
+    assert.equal(management.store.getSnapshot().preview, null, 'a staged draft invalidates the sync preview')
+    assert.equal(management.store.getSnapshot().importPreview.baseSignature, 'sig-1', 'an unsaved draft has not changed the persisted baseline')
+    await management.actions.discover()
+    assert.equal(management.store.getSnapshot().preview.token, 'tok-offered')
+    assert.equal(await actions.save(), 0)
+    assert.equal(management.store.getSnapshot().preview, null, 'a committed baseline change invalidates the sync preview')
+    assert.equal(management.store.getSnapshot().importPreview, null, 'and the staged import signature')
+  })
+
+  it('drops a dry-run preview that resolves after the main draft changed', async () => {
+    let releaseSync
+    const { actions, management } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/sync' && body.dryRun === true) return new Promise((resolve) => { releaseSync = resolve })
+        return EMPTY_STATE
+      },
+    })
+    const pending = management.actions.preview()
+    await settle()
+    assert.equal(typeof releaseSync, 'function')
+    actions.edit('webSearch', true)
+    releaseSync(reply({
+      preview: { token: 'stale-preview', diff: { summary: { added: 0, removed: 0, updated: 0 }, added: [], removed: [], updated: [] } },
+      inventory: [],
+    }))
+    await pending
+    assert.equal(management.store.getSnapshot().preview, null, 'a preview that began before the draft edit is not staged')
+  })
+
+  it('drops a late import preview when a main draft save changes the config baseline', async () => {
+    let releaseImport
+    const { actions, management } = await mountController({
+      acceptWrites: true,
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return USAGE
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        if (path === '/manage' && body.action === 'import-preview') return new Promise((resolve) => { releaseImport = resolve })
+        return EMPTY_STATE
+      },
+    })
+    management.actions.transferText(JSON.stringify({ format: 'dsh-commandcode/preferences', version: 1, configuration: {} }))
+    const pending = management.actions.importPreview('merge')
+    await settle()
+    assert.equal(typeof releaseImport, 'function')
+    actions.edit('webSearch', true)
+    assert.equal(await actions.save(), 0)
+    releaseImport(reply({ changes: [], baseSignature: 'sig-before-save' }))
+    await pending
+    assert.equal(management.store.getSnapshot().importPreview, null, 'a preview of the pre-save baseline is not staged')
+  })
+})
+
 describe('draft save and sync behavior', () => {
   it('preserves an edit made while resetting a field to its default', async () => {
     const { exports } = await loadBundle()
@@ -413,7 +691,7 @@ describe('draft save and sync behavior', () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     exports.apply(context.ctx)
     await settle()
-    const { actions, store } = context.registrations[0].face
+    const { actions, store } = context.registrations.find((entry) => entry.slot === 'main').face
     actions.edit('sourceURL', 'https://old.test/models')
     const reset = actions.reset('sourceURL')
     actions.edit('sourceURL', 'https://new.test/models')
@@ -441,7 +719,7 @@ describe('draft save and sync behavior', () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : path === '/usage' ? USAGE : EMPTY_STATE)
     exports.apply(context.ctx)
     await settle()
-    const { actions, store } = context.registrations[0].face
+    const { actions, store } = context.registrations.find((entry) => entry.slot === 'main').face
     actions.edit('plan', 'pro')
     actions.edit('webSearch', true)
     assert.equal(await actions.save(), 0)
@@ -473,7 +751,7 @@ describe('draft save and sync behavior', () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     exports.apply(context.ctx)
     await settle()
-    const { actions, store } = context.registrations[0].face
+    const { actions, store } = context.registrations.find((entry) => entry.slot === 'main').face
     actions.edit('plan', 'pro')
     const save = actions.save()
     await started
@@ -505,7 +783,7 @@ describe('draft save and sync behavior', () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     exports.apply(context.ctx)
     await settle()
-    const { actions, store } = context.registrations[0].face
+    const { actions, store } = context.registrations.find((entry) => entry.slot === 'main').face
     actions.edit('plan', 'pro')
     actions.edit('webSearch', true)
     assert.equal(await actions.save(), 1)
@@ -534,7 +812,7 @@ describe('draft save and sync behavior', () => {
     })
     exports.apply(context.ctx)
     await settle()
-    const { actions, store, management } = context.registrations[0].face
+    const { actions, store, management } = context.registrations.find((entry) => entry.slot === 'main').face
     actions.edit('plan', 'pro')
     await actions.sync()
     assert.equal(planAtSync, 'pro')
@@ -551,7 +829,7 @@ describe('draft save and sync behavior', () => {
     const calls = installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     exports.apply(context.ctx)
     await settle()
-    const { actions, store } = context.registrations[0].face
+    const { actions, store } = context.registrations.find((entry) => entry.slot === 'main').face
     actions.edit('plan', 'pro')
     await actions.sync()
     assert.equal(calls.some((call) => call.path === '/sync'), false)
@@ -609,7 +887,7 @@ describe('draft save and sync behavior', () => {
       const context = browserContext()
       exports.apply(context.ctx)
       await settle()
-      const face = context.registrations[0].face
+      const face = context.registrations.find((entry) => entry.slot === 'main').face
       assert.match(String(face.store.getSnapshot().statusError), pattern)
       await face.actions.refreshUsage()
       assert.match(String(storeError(face)), pattern)
@@ -622,6 +900,168 @@ describe('draft save and sync behavior', () => {
 function storeError(face) {
   return face.store.getSnapshot().usage.error
 }
+
+describe('API key controller', () => {
+  it('validates locally before sending anything to the host', async () => {
+    const { actions, store, calls } = await mountController({
+      handler: (path) => path === '/describe' ? { ...DESCRIBE, hasKey: false, keySource: 'none', keyCanClear: false } : EMPTY_STATE,
+    })
+    assert.equal(await actions.saveKey('   '), false)
+    assert.equal(store.getSnapshot().key.error, '请输入 API 密钥。')
+    assert.equal(store.getSnapshot().key.notice, null)
+    assert.equal(await actions.saveKey('sk bad key'), false)
+    assert.equal(store.getSnapshot().key.error, 'API 密钥只能包含不含空格的可见 ASCII 字符，最长 16384 个字符。')
+    assert.equal(await actions.saveKey(`sk-${'x'.repeat(16385)}`), false)
+    assert.equal(calls.filter((call) => call.path === '/manage' && call.body.action === 'api-key').length, 0)
+
+    actions.clearKeyFeedback()
+    assert.equal(store.getSnapshot().key.error, null)
+    const english = await mountController({ locale: 'en' })
+    assert.equal(await english.actions.saveKey(''), false)
+    assert.equal(english.store.getSnapshot().key.error, 'Enter an API key.')
+  })
+
+  it('saves write-only, refreshes describe, and clears back to an environment fallback', async () => {
+    let hasKey = true
+    let source = 'environment'
+    let stored = false
+    let masked
+    const status = () => ({
+      ...DESCRIBE, hasKey, keySource: source, keyWritable: true, keyCanClear: stored,
+      ...(masked === undefined ? {} : { keyMasked: masked }),
+    })
+    const { actions, store, calls } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return status()
+        if (path === '/manage' && body.action === 'api-key' && body.op === 'save') {
+          stored = true
+          hasKey = true
+          source = 'credentials'
+          masked = '••••6789'
+          return { configured: true, source: 'credentials', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: true, masked }
+        }
+        if (path === '/manage' && body.action === 'api-key' && body.op === 'clear') {
+          stored = false
+          masked = undefined
+          hasKey = true
+          source = 'environment'
+          return { configured: true, source: 'environment', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: false }
+        }
+        return EMPTY_STATE
+      },
+    })
+    const describesBefore = calls.filter((call) => call.path === '/describe').length
+    assert.equal(await actions.saveKey('  sk-controller-secret-6789  '), true)
+    const saveCall = calls.find((call) => call.path === '/manage' && call.body.action === 'api-key' && call.body.op === 'save')
+    assert.deepEqual(saveCall.body, { action: 'api-key', op: 'save', apiKey: 'sk-controller-secret-6789' })
+    let snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.phase, 'done')
+    assert.equal(snapshot.key.error, null)
+    assert.equal(snapshot.key.notice, 'API 密钥已保存，后续请求会立即使用新密钥。')
+    assert.equal(snapshot.status.hasKey, true)
+    assert.equal(snapshot.status.keySource, 'credentials')
+    assert.equal(snapshot.status.keyCanClear, true)
+    assert.equal(snapshot.status.keyMasked, '••••6789')
+    assert.ok(calls.filter((call) => call.path === '/describe').length > describesBefore, 'status is re-read after the save')
+    assert.equal(JSON.stringify(snapshot).includes('sk-controller-secret-6789'), false, 'the controller snapshot keeps no secret')
+    assert.equal(calls.filter((call) => call.path === '/usage').length, 0, 'saving a key does not force an account request')
+
+    assert.equal(await actions.clearKey(), true)
+    const clearCall = calls.find((call) => call.path === '/manage' && call.body.action === 'api-key' && call.body.op === 'clear')
+    assert.deepEqual(clearCall.body, { action: 'api-key', op: 'clear' })
+    snapshot = store.getSnapshot()
+    assert.equal(snapshot.status.hasKey, true)
+    assert.equal(snapshot.status.keySource, 'environment')
+    assert.equal(snapshot.status.keyCanClear, false)
+    assert.equal(snapshot.key.notice, '已清除保存的密钥；COMMANDCODE_API_KEY 仍由环境变量提供。')
+    actions.clearKeyFeedback()
+    assert.equal(store.getSnapshot().key.notice, null)
+  })
+
+  it('surfaces a host refusal without changing the last confirmed status or retaining a draft', async () => {
+    const { actions, store } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/manage' && body.action === 'api-key') return refusal('the credential store is locked')
+        return EMPTY_STATE
+      },
+    })
+    assert.equal(await actions.saveKey('sk-refused-1234'), false)
+    let snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.error, 'the credential store is locked')
+    assert.equal(snapshot.key.notice, null)
+    assert.equal(snapshot.status.hasKey, true)
+    assert.equal(JSON.stringify(snapshot).includes('sk-refused-1234'), false)
+    assert.equal(await actions.clearKey(), false)
+    snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.error, 'the credential store is locked')
+    actions.clearKeyFeedback()
+    assert.equal(store.getSnapshot().key.error, null)
+  })
+})
+
+describe('sync error localization and key verification controller', () => {
+  it('maps stable sync codes to actionable localized text and keeps the raw host message as detail only', async () => {
+    const { actions, store } = await mountController({
+      handler: (path) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/sync') return { ok: true, status: 200, json: async () => ({ ok: false, code: 'fetch-failed', message: 'connect ECONNREFUSED 127.0.0.1:443' }) }
+        return USAGE
+      },
+    })
+    await actions.sync()
+    let snapshot = store.getSnapshot()
+    assert.equal(snapshot.sync.error, '无法读取 Command Code 模型列表，请检查网络后重试。')
+    assert.equal(snapshot.sync.errorCode, 'fetch-failed')
+    assert.equal(snapshot.sync.errorDetail, 'connect ECONNREFUSED 127.0.0.1:443')
+    assert.equal(snapshot.sync.error.includes('ECONNREFUSED'), false, 'raw host text is not the primary message')
+    assert.ok(Number.isFinite(snapshot.sync.errorAt))
+    await mountController({ locale: 'en', handler: (path) => path === '/describe' ? DESCRIBE : path === '/sync'
+      ? { ok: true, status: 200, json: async () => ({ ok: false, code: 'settings-read-only', message: 'read only' }) } : USAGE })
+      .then(async (english) => {
+        await english.actions.sync()
+        assert.equal(english.store.getSnapshot().sync.error, 'Model settings are read-only in this deployment, so providers cannot be written.')
+        assert.equal(english.store.getSnapshot().sync.errorCode, 'settings-read-only')
+      })
+  })
+
+  it('verifies the configured key write-only, reports plan/account/time and localizes rejections', async () => {
+    const verifiedAt = 1_700_000_000_000
+    let verified = false
+    let reject = false
+    const { actions, store } = await mountController({
+      handler: (path, body) => {
+        if (path === '/describe') return {
+          ...DESCRIBE, keySource: 'credentials', keyCanClear: true,
+          ...(verified ? { keyVerifiedAt: verifiedAt, keyVerifiedPlan: 'GOAT', keyVerifiedAccount: 'ada' } : {}),
+        }
+        if (path === '/manage' && body.action === 'api-key' && body.op === 'verify') {
+          if (reject) return { ok: true, status: 200, json: async () => ({ ok: false, code: 'api-key-rejected', message: 'Command Code rejected this API key with HTTP 401/403' }) }
+          verified = true
+          return { verified: true, verifiedAt, verifiedPlan: 'GOAT', verifiedAccount: 'ada' }
+        }
+        return EMPTY_STATE
+      },
+    })
+    assert.equal(await actions.verifyKey(), true)
+    let snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.phase, 'done')
+    assert.equal(snapshot.key.notice, '密钥验证通过 · ada · GOAT')
+    assert.equal(snapshot.key.error, null)
+    assert.equal(snapshot.status.keyVerifiedAt, verifiedAt)
+    assert.equal(snapshot.status.keyVerifiedPlan, 'GOAT')
+    assert.equal(JSON.stringify(snapshot).includes('fake-secret'), false)
+
+    reject = true
+    verified = false
+    actions.clearKeyFeedback()
+    assert.equal(await actions.verifyKey(), false)
+    snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.phase, 'idle')
+    assert.equal(snapshot.key.notice, null)
+    assert.equal(snapshot.key.error, 'Command Code 拒绝了这把 API Key，请检查密钥是否有效或已被撤销。')
+  })
+})
 
 describe('pure helpers and copy', () => {
   it('publishes its stylesheet through host-managed module metadata and never installs tags itself', async () => {
@@ -678,6 +1118,11 @@ describe('pure helpers and copy', () => {
     assert.equal(dollarRangeOf(null, 35), null)
     assert.equal(dollarRangeOf({ pool: 150, min: 10, max: 100, maxMultiplier: 15 }, 35), null)
     assert.equal(dollarRangeOf({ pool: 70, min: 10, max: 100 }, -1), null)
+    for (const missing of [null, '', false, [], '  ']) {
+      assert.equal(dollarRangeOf({ pool: 70, min: 10, max: 100 }, missing), null, `unknown credits ${JSON.stringify(missing)} must not price as $0`)
+    }
+    assert.equal(dollarRangeOf({ pool: 70, min: null, max: 100 }, 35), null)
+    assert.equal(dollarRangeOf({ pool: 70, min: 10, max: '' }, 35), null)
   })
 
   it('reads provider metadata and subscription certainty defensively', async () => {
@@ -687,7 +1132,9 @@ describe('pure helpers and copy', () => {
     assert.deepEqual(providerTabs(undefined).map((tab) => tab.slot), ['openai', 'anthropic', 'responses'])
     assert.equal(providerName({ targets: { openai: { displayName: 'Command | goat · Claude' } } }, 'goat'), 'Command | goat · Claude')
     assert.equal(planTitle('does-not-exist'), 'does-not-exist')
-    assert.deepEqual(tierList({ plans: ['go', 'pro'] }).map((tier) => tier.title), ['Go', 'Pro'])
+    // A stale host may still mention Go, but the client offers only GOAT, Pro
+    // and Max, in that order.
+    assert.deepEqual(tierList({ plans: ['go', 'goat', 'pro', 'max'] }).map((tier) => tier.title), ['GOAT', 'Pro', 'Max'])
     assert.deepEqual(tierQuotaRows({ price: 10, weekly: 35, monthly: 'x' }), [{ key: 'price', value: 10 }, { key: 'weekly', value: 35 }])
     assert.equal(staleRoutes([{ key: 'old', plan: 'pro', models: 2 }, { key: '' }])[0].title, 'Pro')
     assert.equal(statusVersion({ version: 'unknown' }), undefined)
@@ -712,7 +1159,7 @@ describe('pure helpers and copy', () => {
     for (const [key, value] of Object.entries(zh)) assert.equal(typeof en[key], typeof value, `${key} has a different shape`)
     assert.equal(zh.lang, 'zh')
     assert.equal(en.lang, 'en')
-    assert.equal(zh.credits(70), '70 额度点')
+    assert.equal(zh.credits(70), '70 积分')
     assert.equal(en.credits(70), '70 credits')
     assert.match(zh.usageMonthlyUnknownAmbiguousMax, /Max.*10×|20×/)
     assert.match(en.usageMonthlyUnknownPlan, /plan could not be confirmed/)
@@ -721,6 +1168,10 @@ describe('pure helpers and copy', () => {
     assert.equal(zh.modeTools, '工具调用')
     assert.match(zh.unreadNotifications(2), /2 条未读通知/)
     assert.match(en.unreadNotifications(1), /1 unread notification$/)
-    assert.equal(exports.__internals.PLANS.length, 4)
+    assert.deepEqual(exports.__internals.PLANS, [
+      { value: 'goat', title: 'GOAT' },
+      { value: 'pro', title: 'Pro' },
+      { value: 'max', title: 'Max' },
+    ])
   })
 })

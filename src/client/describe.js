@@ -36,9 +36,14 @@
      * quota or a link, rather than the section disappearing.
      */
     function tierList(status) {
-      const tiers = Array.isArray(status?.tiers) ? status.tiers.filter((tier) => tier !== null && typeof tier === 'object') : []
+      // Never offer a tier this bundle has retired, even while a hot-reloaded
+      // host still remembers it during an upgrade. Go is the historical case.
+      const supported = new Set(PLANS.map((entry) => entry.value))
+      const tiers = Array.isArray(status?.tiers)
+        ? status.tiers.filter((tier) => tier !== null && typeof tier === 'object' && supported.has(tier.plan))
+        : []
       if (tiers.length > 0) return tiers
-      const plans = Array.isArray(status?.plans) && status.plans.length > 0 ? status.plans : []
+      const plans = Array.isArray(status?.plans) ? status.plans.filter((plan) => supported.has(plan)) : []
       return plans.map((plan) => ({ plan, title: planTitle(plan) }))
     }
 
@@ -275,4 +280,3 @@
       // prints a bare key as its title.
       return providerDisplayName(plan, 'openai')
     }
-

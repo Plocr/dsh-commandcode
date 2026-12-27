@@ -1,4 +1,40 @@
     // ── controller ──────────────────────────────────────────────────────────
+    /** Stable host codes mapped to concise, actionable copy; raw text stays as technical detail. */
+    const SYNC_ERROR_COPY = {
+      'config-changed': 'syncErrConfigChanged',
+      'preview-stale': 'syncErrPreviewStale',
+      'sync-busy': 'syncErrBusy',
+      'fetch-failed': 'syncErrFetch',
+      'catalog-unavailable': 'syncErrCatalog',
+      'settings-read-only': 'syncErrReadOnly',
+      'settings-unavailable': 'syncErrSettings',
+      'provider-plugin-missing': 'syncErrProviderMissing',
+      'protocol-conflict': 'syncErrProtocolConflict',
+      'settings-conflict': 'syncErrConflict',
+      'settings-rejected': 'syncErrRejected',
+      'no-api-key': 'syncErrNoKey',
+      'api-key-rejected': 'syncErrApiKeyRejected',
+      'key-verify-unavailable': 'syncErrKeyVerifyUnavailable',
+      'key-verify-network': 'syncErrKeyVerifyNetwork',
+      'credentials-unavailable': 'syncErrCredentialsUnavailable',
+      'credentials-read-only': 'syncErrCredentialsReadOnly',
+      'credentials-write-failed': 'syncErrCredentialsWriteFailed',
+      'credentials-clear-failed': 'syncErrCredentialsClearFailed',
+      'nothing-to-write': 'syncErrNothing',
+    }
+    function localizeError(error, dictionary) {
+      const t = dictionary()
+      const code = typeof error?.code === 'string' ? error.code : ''
+      const key = SYNC_ERROR_COPY[code]
+      const raw = error instanceof Error ? error.message : String(error ?? '')
+      const message = key === undefined ? raw : (t[key] ?? raw)
+      return {
+        message,
+        code: code === '' ? null : code,
+        detail: key !== undefined && raw !== '' && raw !== message ? raw : null,
+      }
+    }
+
     /**
      * Owns the card's staged draft, the writes it makes through the client
      * settings scope, and the host data it mirrors.
@@ -12,12 +48,21 @@
       let prunePending
       let savedTimer
       let refreshManagement
+      let invalidateSyncPreview
+      let invalidateConfigPreviews
       const dirtyKeys = new Set()
       ctx.effect(() => () => {
         lifetime.abort()
         clearTimeout(savedTimer)
-      }, 'dsh-commandcode-goat: card requests')
+      }, 'dsh-commandcode: card requests')
       const requestBridge = (path, body) => callBridge(path, body, lifetime.signal)
+      /** Same transport grammar as the host, checked before anything leaves the card. */
+      const checkApiKeyDraft = (raw) => {
+        const value = typeof raw === 'string' ? raw.trim() : ''
+        if (value === '') return { ok: false, reason: 'empty' }
+        if (value.length > 16384 || /[^\x21-\x7E]/.test(value)) return { ok: false, reason: 'illegalCharacters' }
+        return { ok: true, value }
+      }
       /**
        * The form for this plugin's own entry, and the entry id it is bound to.
        *
@@ -42,10 +87,19 @@
           plan: 'goat',
           webSearch: false,
           autoSync: true,
+          autoEnableNewModels: true,
+          resilientModelRetries: true,
           pruneOtherPlans: true,
           autoSyncIntervalMs: 6 * 60 * 60 * 1000,
-          includeReasoningEfforts: false,
+          includeReasoningEfforts: true,
+          defaultReasoningEffort: 'medium',
           enableUsageTool: true,
+          dashboardStyle: 'terminal',
+          showSidebarQuota: true,
+          showComposerQuota: true,
+          composerQuotaStyle: 'inline',
+          onboardingCompleted: false,
+          sidebarQuotaStyle: 'rows',
         },
         overrides: {},
         dirty: false,
@@ -53,9 +107,13 @@
         error: null,
         status: null,
         statusError: null,
-        sync: { phase: 'idle', result: undefined, error: null },
+        sync: { phase: 'idle', result: undefined, error: null, errorCode: null, errorDetail: null, errorAt: null },
         prune: { phase: 'idle', result: undefined, error: null },
         usage: { phase: 'idle', report: undefined, error: null },
+        // API key input is write-only and separate from the config draft. Only
+        // progress, an error message, or a confirmation lives here — never the
+        // saved key or the draft the reader typed.
+        key: { phase: 'idle', error: null, notice: null },
       })
 
       /**
@@ -103,12 +161,21 @@
           // exists to make the subscription selectable, and a route that is
           // never created is a plugin that looks like it did nothing.
           autoSync: value.autoSync !== false,
+          autoEnableNewModels: value.autoEnableNewModels !== false,
+          resilientModelRetries: value.resilientModelRetries !== false,
           // Same convention as `autoSync`: the host's schema default is on, and
           // the card must read an absent field the way the host does.
           pruneOtherPlans: value.pruneOtherPlans !== false,
           autoSyncIntervalMs: value.autoSyncIntervalMs ?? 6 * 60 * 60 * 1000,
-          includeReasoningEfforts: value.includeReasoningEfforts === true,
+          includeReasoningEfforts: value.includeReasoningEfforts !== false,
+          defaultReasoningEffort: value.defaultReasoningEffort ?? 'medium',
           enableUsageTool: value.enableUsageTool !== false,
+          dashboardStyle: resolveDashboardStyle(value.dashboardStyle),
+          showSidebarQuota: value.showSidebarQuota !== false,
+          showComposerQuota: value.showComposerQuota !== false,
+          composerQuotaStyle: resolveComposerQuotaStyle(value.composerQuotaStyle),
+          onboardingCompleted: value.onboardingCompleted === true,
+          sidebarQuotaStyle: resolveSidebarQuotaStyle(value.sidebarQuotaStyle),
         }
         for (const spec of TEXT_FIELDS) {
           fields[spec.key] = spec.kind === 'list'
@@ -134,6 +201,9 @@
         dirtyKeys.add(key)
         const fields = { ...store.getSnapshot().fields, [key]: next }
         store.update({ fields, dirty: true, phase: 'idle', error: null })
+        // A staged edit changes what the next sync baseline will be; a preview
+        // produced before it no longer describes what Create / Update would do.
+        invalidateSyncPreview?.()
       }
 
       const refreshStatus = () => {
@@ -219,6 +289,9 @@
         // A status read that was already in flight when this save started
         // describes the section *before* the write, so the refresh that follows
         // a mutation must not be served by it.
+        // A committed write changes the config baseline both previews were
+        // computed against.
+        invalidateConfigPreviews?.()
         await refreshStatusAfter()
         if (lifetime.signal.aborted) return 1
         if (failures.length > 0) {
@@ -259,25 +332,30 @@
           if (lifetime.signal.aborted) return
           if (store.getSnapshot().fields[key] === before) dirtyKeys.delete(key)
           sync()
+          invalidateConfigPreviews?.()
         } catch (error) {
           store.update({ error: error instanceof Error ? error.message : String(error) })
         }
       }
 
       const runSync = async (dryRun) => {
-        store.update({ sync: { phase: 'running', result: undefined, error: null } })
+        store.update({ sync: { phase: 'running', result: undefined, error: null, errorCode: null, errorDetail: null, errorAt: null } })
         try {
           const result = await requestBridge('/sync', { dryRun: dryRun === true })
           if (lifetime.signal.aborted) return
-          store.update({ sync: { phase: 'idle', result, error: null } })
+          store.update({ sync: { phase: 'idle', result, error: null, errorCode: null, errorDetail: null, errorAt: null } })
+          // Writing routes changes the published baseline a staged preview or
+          // import signature refers to.
+          invalidateConfigPreviews?.()
           // `refreshUsage` also re-reads the status, so one call after an action
           // leaves every panel describing the same moment.
           await refreshUsageAfter()
           if (typeof refreshManagement === 'function') await refreshManagement()
         } catch (error) {
           if (lifetime.signal.aborted) return
+          const localized = localizeError(error, dictionary)
           store.update({
-            sync: { phase: 'idle', result: undefined, error: error instanceof Error ? error.message : String(error) },
+            sync: { phase: 'idle', result: undefined, error: localized.message, errorCode: localized.code, errorDetail: localized.detail, errorAt: Date.now() },
           })
           // A refused sync is exactly when the route list and the key state are
           // worth re-reading, so the card cannot report a stale reason twice.
@@ -324,6 +402,7 @@
           const result = await requestBridge('/prune')
           if (lifetime.signal.aborted) return
           store.update({ prune: { phase: 'idle', result, error: null } })
+          invalidateConfigPreviews?.()
         } catch (error) {
           if (lifetime.signal.aborted) return
           store.update({
@@ -342,15 +421,93 @@
         return prunePending
       }
 
-      const refreshUsage = () => {
+      const updateKeyState = (patch) => {
+        if (!lifetime.signal.aborted) store.update({ key: { ...store.getSnapshot().key, ...patch } })
+      }
+      const clearKeyFeedback = () => {
+        const current = store.getSnapshot().key
+        if (current?.error !== null || current?.notice !== null) updateKeyState({ error: null, notice: null })
+      }
+      const keyFailure = (error) => localizeError(error, dictionary).message
+
+      /**
+       * Save the pasted API key through the host bridge into DSH's credential
+       * store. The value is deliberately not copied into the controller's
+       * snapshot, config draft, console or confirmation text.
+       */
+      const saveKey = async (raw) => {
+        if (lifetime.signal.aborted) return false
+        const checked = checkApiKeyDraft(raw)
+        if (!checked.ok) {
+          updateKeyState({ phase: 'idle', error: checked.reason === 'empty' ? dictionary().apiKeyEmpty : dictionary().apiKeyInvalid, notice: null })
+          return false
+        }
+        updateKeyState({ phase: 'saving', error: null, notice: null })
+        try {
+          await requestBridge('/manage', { action: 'api-key', op: 'save', apiKey: checked.value })
+          if (lifetime.signal.aborted) return false
+          updateKeyState({ phase: 'done', error: null, notice: dictionary().apiKeySaved })
+          await refreshStatusAfter()
+          return true
+        } catch (error) {
+          if (!lifetime.signal.aborted) updateKeyState({ phase: 'idle', error: keyFailure(error), notice: null })
+          return false
+        }
+      }
+
+      /** Remove only the stored copy. The refreshed status states any env fallback. */
+      const clearKey = async () => {
+        if (lifetime.signal.aborted) return false
+        updateKeyState({ phase: 'clearing', error: null, notice: null })
+        try {
+          const result = await requestBridge('/manage', { action: 'api-key', op: 'clear' })
+          if (lifetime.signal.aborted) return false
+          const stillFromEnvironment = result?.configured === true && result?.source === 'environment'
+          updateKeyState({
+            phase: 'done', error: null,
+            notice: stillFromEnvironment ? dictionary().apiKeyClearedEnv(result.envName ?? store.getSnapshot().status?.apiKeyEnv ?? DEFAULT_API_KEY_ENV) : dictionary().apiKeyCleared,
+          })
+          await refreshStatusAfter()
+          return true
+        } catch (error) {
+          if (!lifetime.signal.aborted) updateKeyState({ phase: 'idle', error: keyFailure(error), notice: null })
+          return false
+        }
+      }
+
+      /** Validate the saved/environment key through read-only account endpoints. */
+      const verifyKey = async () => {
+        if (lifetime.signal.aborted) return false
+        updateKeyState({ phase: 'verifying', error: null, notice: null })
+        try {
+          const result = await requestBridge('/manage', { action: 'api-key', op: 'verify' })
+          if (lifetime.signal.aborted) return false
+          const plan = result?.verifiedPlan ?? result?.plan ?? null
+          const account = result?.verifiedAccount ?? result?.account ?? null
+          updateKeyState({ phase: 'done', error: null, notice: dictionary().apiKeyVerifiedNotice(plan, account) })
+          await refreshStatusAfter()
+          return true
+        } catch (error) {
+          if (!lifetime.signal.aborted) updateKeyState({ phase: 'idle', error: keyFailure(error), notice: null })
+          await refreshStatusAfter().catch(() => {})
+          return false
+        }
+      }
+
+      let usageLoadedAt = 0
+      const refreshUsage = (options = {}) => {
         if (lifetime.signal.aborted) return Promise.resolve()
         if (usagePending) return usagePending
+        if (options.ifFresh === true && usageLoadedAt > 0 && Date.now() - usageLoadedAt < USAGE_SHARED_TTL_MS) {
+          return Promise.resolve()
+        }
         usagePending = (async () => {
           const previous = store.getSnapshot().usage.report
           store.update({ usage: { phase: 'loading', report: previous, error: null } })
           try {
             const report = await requestBridge('/usage', {})
             if (lifetime.signal.aborted) return
+            usageLoadedAt = Date.now()
             store.update({ usage: { phase: 'ready', report, error: null } })
           } catch (error) {
             if (lifetime.signal.aborted) return
@@ -420,7 +577,7 @@
             document.removeEventListener('visibilitychange', onVisibilityChange)
           }
         }
-      }, 'dsh-commandcode-goat: usage cadence')
+      }, 'dsh-commandcode: usage cadence')
 
       /**
        * Re-read everything the host knows: the draft, the routes and the account.
@@ -438,23 +595,174 @@
         await Promise.all([refreshStatus(), refreshUsage()])
       }
 
+      /**
+       * Appearance choices are preferences, not part of a staged provider
+       * draft. Write the single dashboard style token immediately and keep the
+       * previous style if the host refuses it. Other unsaved edits stay in the
+       * draft because `sync` preserves dirty keys.
+       */
+      const setDashboardStyle = async (style) => {
+        const next = resolveDashboardStyle(style)
+        const previous = resolveDashboardStyle(store.getSnapshot().fields.dashboardStyle)
+        if (next === previous) return true
+        store.update({ fields: { ...store.getSnapshot().fields, dashboardStyle: next }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', 'dashboardStyle', next)
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          const current = store.getSnapshot().fields
+          store.update({ fields: { ...current, dashboardStyle: previous }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
+      /**
+       * Show/hide the sidebar footer quota card. Like the dashboard style this
+       * is an immediate presentation preference, not staged provider config:
+       * the footer widget reads the same main store, so it disappears or
+       * returns in the same optimistic update. A refused write restores the
+       * previous visibility and leaves other draft edits untouched.
+       */
+      const setSidebarQuotaVisible = async (visible) => {
+        const next = visible === true
+        const previous = store.getSnapshot().fields.showSidebarQuota !== false
+        if (next === previous) return true
+        store.update({ fields: { ...store.getSnapshot().fields, showSidebarQuota: next }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', 'showSidebarQuota', next)
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          const current = store.getSnapshot().fields
+          store.update({ fields: { ...current, showSidebarQuota: previous }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
+      /**
+       * Show/hide only the ambient composer-dock usage reading. The dock pill
+       * subscribes to this same store, so its visibility changes in the same
+       * optimistic update. Failure restores the previous visibility; the
+       * sidebar card and the user's other preferences stay untouched.
+       */
+      const setComposerQuotaVisible = async (visible) => {
+        const next = visible === true
+        const previous = store.getSnapshot().fields.showComposerQuota !== false
+        if (next === previous) return true
+        store.update({ fields: { ...store.getSnapshot().fields, showComposerQuota: next }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', 'showComposerQuota', next)
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          const current = store.getSnapshot().fields
+          store.update({ fields: { ...current, showComposerQuota: previous }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
+      const setSidebarQuotaStyle = async (style) => {
+        const next = resolveSidebarQuotaStyle(style)
+        const previous = resolveSidebarQuotaStyle(store.getSnapshot().fields.sidebarQuotaStyle)
+        if (next === previous) return true
+        store.update({ fields: { ...store.getSnapshot().fields, sidebarQuotaStyle: next }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', 'sidebarQuotaStyle', next)
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          const current = store.getSnapshot().fields
+          store.update({ fields: { ...current, sidebarQuotaStyle: previous }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
+      const setComposerQuotaStyle = async (style) => {
+        const next = resolveComposerQuotaStyle(style)
+        const previous = resolveComposerQuotaStyle(store.getSnapshot().fields.composerQuotaStyle)
+        if (next === previous) return true
+        store.update({ fields: { ...store.getSnapshot().fields, composerQuotaStyle: next }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', 'composerQuotaStyle', next)
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          const current = store.getSnapshot().fields
+          store.update({ fields: { ...current, composerQuotaStyle: previous }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
+      /** Remember that the first-run walkthrough was finished or skipped. */
+      const completeOnboarding = async () => {
+        if (store.getSnapshot().fields.onboardingCompleted === true) return true
+        store.update({ fields: { ...store.getSnapshot().fields, onboardingCompleted: true }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', 'onboardingCompleted', true)
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          store.update({ fields: { ...store.getSnapshot().fields, onboardingCompleted: false }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
       return {
         attachManagement: (managementActions) => {
           refreshManagement = typeof managementActions?.refresh === 'function' ? managementActions.refresh : undefined
+          invalidateSyncPreview = typeof managementActions?.invalidateSyncPreview === 'function'
+            ? managementActions.invalidateSyncPreview : undefined
+          invalidateConfigPreviews = typeof managementActions?.invalidatePreviews === 'function'
+            ? managementActions.invalidatePreviews : undefined
         },
         store,
-        actions: { edit, save, reset, reload, discard: () => sync(true), sync: syncSelection, prune, refreshUsage, refreshStatus, refreshStatusAfter },
+        actions: {
+          edit, save, reset, reload, discard: () => sync(true), sync: syncSelection, prune, refreshUsage, refreshStatus, refreshStatusAfter,
+          setDashboardStyle,
+          setSidebarQuotaVisible,
+          setComposerQuotaVisible,
+          setComposerQuotaStyle,
+          completeOnboarding,
+          setSidebarQuotaStyle,
+          saveKey, clearKey, verifyKey, clearKeyFeedback,
+        },
       }
     }
 
     function createManagementController(ctx, main, dictionary) {
       const lifetime = new AbortController()
       const store = createStore({
-        data: null, view: 'overview', busy: false, error: null, preview: null, diagnosis: null,
-        diagnosisId: null, cancelling: false, transferText: '', importPreview: null, importMode: 'merge',
+        data: null, view: 'overview', busy: false, error: null, errorCode: null, errorDetail: null, preview: null, diagnosis: null,
+        accountUsage: { phase: 'idle', report: null, error: null, at: 0 },
+        diagnosisId: null, diagnosisSelection: null, cancelling: false, transferText: '', importPreview: null, importMode: 'merge',
         refreshing: false, refreshError: null, lastUpdated: null,
       })
-      let active, refreshPending, dataRevision = 0
+      let active, refreshPending, dataRevision = 0, accountUsagePending
+      // Every transfer-text/mode change takes a new revision. An import-preview
+      // response answers the exact text and revision it captured, never
+      // whatever the box holds when the response happens to land.
+      let transferRevision = 0
+      // The document behind the preview currently shown. importApply submits
+      // this snapshot, not a re-parse of text that may have changed since.
+      let importSnapshot = null
+      // In-flight dry-run previews answer the config they started against.
+      // `previewRevision` invalidates them on any main-page draft edit;
+      // `configRevision` additionally covers the persisted import baseline.
+      let previewRevision = 0
+      let configRevision = 0
       const update = (patch) => { if (!lifetime.signal.aborted) store.update(patch) }
       const updateData = (patch) => { dataRevision++; update(patch) }
       const errorMessage = (error) => error instanceof Error ? error.message : String(error)
@@ -478,49 +786,124 @@
         })
         return refreshPending
       }
+      /**
+       * Re-read after a mutation without joining a state request that was
+       * issued before it. `refresh()` shares its in-flight promise, and that
+       * older response is deliberately discarded by the revision check above,
+       * so joining it leaves the page on the pre-mutation snapshot until some
+       * later poll happens to run. Wait it out, then ask again.
+       */
+      const refreshAfter = async () => {
+        await refreshPending?.catch(() => {})
+        return refresh()
+      }
+      /**
+       * Account-wide usage is an expensive host read over persisted sessions.
+       * Share one in-flight request across page returns and keep a successful
+       * result briefly, instead of starting another full scan each time the
+       * Models pane mounts. A retained report stays visible while refreshing;
+       * a failed refresh exposes the error without inventing a zero total.
+       */
+      const loadAccountUsage = () => {
+        if (lifetime.signal.aborted) return Promise.resolve()
+        if (accountUsagePending) return accountUsagePending
+        const current = store.getSnapshot().accountUsage
+        if (current.phase === 'ready' && current.report !== null && Date.now() - current.at < 60_000) return Promise.resolve(current.report)
+        update({ accountUsage: { phase: 'loading', report: current.report, error: null, at: current.at } })
+        accountUsagePending = callBridge('/session-usage', { scope: 'all' }, lifetime.signal).then((report) => {
+          if (!lifetime.signal.aborted) update({ accountUsage: { phase: 'ready', report, error: null, at: Date.now() } })
+          return report
+        }).catch((error) => {
+          if (!lifetime.signal.aborted) update({ accountUsage: { phase: 'error', report: current.report, error: errorMessage(error), at: current.at } })
+        }).finally(() => { accountUsagePending = undefined })
+        return accountUsagePending
+      }
+      const invalidateSyncPreview = () => {
+        previewRevision++
+        if (store.getSnapshot().preview !== null) update({ preview: null })
+      }
+      const invalidatePreviews = () => {
+        previewRevision++
+        configRevision++
+        importSnapshot = null
+        update({ preview: null, importPreview: null })
+      }
+      const invalidateTransfer = (patch) => {
+        transferRevision++
+        importSnapshot = null
+        update({ importPreview: null, ...patch })
+      }
       const perform = (work) => {
         if (lifetime.signal.aborted) return Promise.resolve()
         if (active) return active
         dataRevision++
-        update({ busy: true, error: null })
-        active = Promise.resolve().then(work).catch((error) => update({ error: errorMessage(error) }))
+        update({ busy: true, error: null, errorCode: null, errorDetail: null })
+        active = Promise.resolve().then(work).catch((error) => {
+          const localized = localizeError(error, dictionary)
+          update({ error: localized.message, errorCode: localized.code, errorDetail: localized.detail })
+          // Callers that need to surface a field-level failure (number inputs)
+          // can distinguish a refused write from an accepted one.
+          return false
+        })
           .finally(() => { active = undefined; update({ busy: false }) })
         return active
       }
-      const mutation = (action, body) => perform(async () => {
+      /**
+       * One management mutation. Configuration changes invalidate both staged
+       * previews; notification bookkeeping has no side effect on the config
+       * baseline, so it must not discard a preview the user is about to apply.
+       */
+      const mutation = (action, body, { invalidates = true } = {}) => perform(async () => {
         const data = await request(action, body)
-        // Any accepted configuration change invalidates a staged import
-        // signature as well as a sync preview.
-        updateData({ data, preview: null, importPreview: null, lastUpdated: Date.now(), refreshError: null })
-        await main.actions.refreshStatus()
+        if (invalidates) {
+          previewRevision++
+          configRevision++
+          importSnapshot = null
+          updateData({ data, preview: null, importPreview: null, lastUpdated: Date.now(), refreshError: null })
+          await main.actions.refreshStatus()
+        } else {
+          updateData({ data, lastUpdated: Date.now(), refreshError: null })
+        }
+        return true
       })
       const beforePreview = async () => {
         if (!main.store.getSnapshot().dirty) return true
         const refused = await main.actions.save()
         return !refused && !main.store.getSnapshot().dirty
       }
-      const parseTransfer = () => {
-        try { return JSON.parse(store.getSnapshot().transferText) }
-        catch (error) { throw new Error(dictionary().errInvalidJson(errorMessage(error))) }
-      }
       const actions = {
-        navigate: (view) => { if (['overview', 'models', 'account', 'settings'].includes(view)) update({ view }) },
+        navigate: (view) => { if (['overview', 'models', 'account', 'settings', 'appearance'].includes(view)) update({ view }) },
         refresh,
-        importMode: (mode) => update({ importMode: mode === 'replace' ? 'replace' : 'merge', importPreview: null }),
-        discover: () => perform(async () => {
-          const result = await request('models')
-          const next = result !== null && typeof result === 'object' ? result : {}
-          const { preview: offered = null, ...data } = next
-          // The host's dry-run already produced a preview; showing it avoids
-          // discarding that work and asking for a second identical dry-run.
-          updateData({ data, preview: offered ?? null, lastUpdated: Date.now(), refreshError: null })
-        }),
+        loadAccountUsage,
+        invalidateSyncPreview,
+        invalidatePreviews,
+        importMode: (mode) => invalidateTransfer({ importMode: mode === 'replace' ? 'replace' : 'merge' }),
+        discover: () => {
+          const revision = previewRevision
+          return perform(async () => {
+            const result = await request('models')
+            const next = result !== null && typeof result === 'object' ? result : {}
+            const { preview: offered = null, ...data } = next
+            // The host's dry-run already produced a preview; showing it avoids
+            // discarding that work and asking for a second identical dry-run.
+            // If the draft moved while this was in flight, that preview belongs
+            // to the old baseline and must not be staged.
+            updateData({
+              data,
+              preview: revision === previewRevision ? offered ?? null : null,
+              lastUpdated: Date.now(),
+              refreshError: null,
+            })
+          })
+        },
         preference: (id, preference, removeFields) => mutation('preference', { id, preference, removeFields }),
         options: (options) => mutation('options', { options }),
         preview: () => perform(async () => {
           if (!await beforePreview() || lifetime.signal.aborted) return
+          const revision = previewRevision
           const result = await callBridge('/sync', { dryRun: true }, lifetime.signal)
           if (lifetime.signal.aborted) return
+          if (revision !== previewRevision) return
           updateData({
             preview: result.preview ?? null,
             data: { ...store.getSnapshot().data, models: result.inventory },
@@ -533,16 +916,34 @@
           if (!token) throw new Error(dictionary().errRefreshPreview)
           const result = await callBridge('/sync', { previewToken: token }, lifetime.signal)
           if (lifetime.signal.aborted) return
-          update({ preview: null })
-          main.store.update({ sync: { phase: 'idle', result, error: null } })
-          await Promise.all([refresh(), main.actions.refreshStatus()])
+          // Applying the sync writes providers, so an import preview's base
+          // signature no longer describes the config it was checked against.
+          previewRevision++
+          configRevision++
+          importSnapshot = null
+          update({ preview: null, importPreview: null })
+          main.store.update({ sync: { phase: 'idle', result, error: null, errorCode: null, errorDetail: null, errorAt: null } })
+          await Promise.all([refreshAfter(), main.actions.refreshStatus()])
         }),
-        dismissPreview: () => update({ preview: null }),
-        diagnose: (model, mode) => perform(async () => {
+        dismissPreview: () => { previewRevision++; update({ preview: null }) },
+        diagnose: (model, mode, effort) => perform(async () => {
           if (!model) throw new Error(dictionary().errSelectPublishedModel)
           const id = `diagnosis_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
-          update({ diagnosisId: id, diagnosis: null, cancelling: false })
-          try { update({ diagnosis: await request('diagnose', { id, route: model.route, model: model.id, mode }) }) }
+          // Capture which route/model was chosen: the response's display name
+          // must never fall back to a same-id model on another route.
+          const selection = {
+            route: typeof model.route === 'string' ? model.route : undefined,
+            id: typeof model.id === 'string' ? model.id : undefined,
+            name: typeof model.name === 'string' && model.name !== '' ? model.name : undefined,
+            effort: typeof effort === 'string' && effort !== '' ? effort : undefined,
+          }
+          update({ diagnosisId: id, diagnosis: null, diagnosisSelection: selection, cancelling: false })
+          try {
+            update({ diagnosis: await request('diagnose', {
+              id, route: model.route, model: model.id, mode,
+              ...typeof effort === 'string' && effort !== '' ? { effort } : {},
+            }) })
+          }
           finally { update({ diagnosisId: null, cancelling: false }) }
         }),
         cancelDiagnosis: async () => {
@@ -553,30 +954,94 @@
           catch (error) { update({ error: errorMessage(error) }) }
           finally { update({ cancelling: false }) }
         },
-        notificationsRead: () => mutation('notifications-read'),
-        notificationsClear: () => mutation('notifications-clear'),
+        notificationsRead: () => mutation('notifications-read', undefined, { invalidates: false }),
+        notificationsClear: () => mutation('notifications-clear', undefined, { invalidates: false }),
         export: () => perform(async () => {
+          const revision = transferRevision
           const result = await request('export')
+          if (lifetime.signal.aborted) return
+          // The export was generated from the host state read at request time.
+          // If the user replaced the box (a file read finishing late, a new
+          // text) while it was in flight, do not clobber that newer text.
+          if (revision !== transferRevision) return
+          transferRevision++
+          importSnapshot = null
           update({ transferText: JSON.stringify(result.document, null, 2), importPreview: null })
         }),
-        transferText: (text) => update({ transferText: text, importPreview: null }),
-        importPreview: (mode) => perform(async () => {
-          const document = parseTransfer()
-          const result = await request('import-preview', { document, mode })
-          update({ importPreview: { ...result, mode } })
-        }),
+        /**
+         * Reserve a transfer revision before an async file read. Any preview
+         * already in flight belongs to older text and must not land; and a
+         * slower read cannot overwrite text typed after this reservation.
+         */
+        reserveTransfer: () => {
+          invalidateTransfer({})
+          return transferRevision
+        },
+        transferText: (text, token) => {
+          if (typeof token === 'number' && token !== transferRevision) return
+          transferRevision++
+          importSnapshot = null
+          update({ transferText: text, importPreview: null })
+        },
+        importPreview: (mode) => {
+          // Capture the request's inputs synchronously. `perform` starts in a
+          // microtask, and a text/mode change queued before it must invalidate
+          // this request rather than become the "captured" text it previews.
+          const revision = transferRevision
+          const configAtRequest = configRevision
+          const text = store.getSnapshot().transferText
+          const requestedMode = mode === 'replace' ? 'replace' : 'merge'
+          return perform(async () => {
+            let document
+            try { document = JSON.parse(text) }
+            catch (error) { throw new Error(dictionary().errInvalidJson(errorMessage(error))) }
+            // A new dry-run replaces whatever preview was staged before it.
+            importSnapshot = null
+            update({ importPreview: null })
+            const result = await request('import-preview', { document, mode: requestedMode })
+            if (lifetime.signal.aborted) return
+            if (revision !== transferRevision || configAtRequest !== configRevision
+              || store.getSnapshot().transferText !== text) return
+            const preview = { ...result, mode: requestedMode }
+            importSnapshot = { document, mode: requestedMode, text, revision, preview }
+            update({ importPreview: preview })
+          })
+        },
         importApply: () => perform(async () => {
           const preview = store.getSnapshot().importPreview
-          if (!preview) throw new Error(dictionary().errPreviewImport)
-          const document = parseTransfer()
-          await request('import-apply', { document, mode: preview.mode, baseSignature: preview.baseSignature })
+          const snapshot = importSnapshot
+          // Submit exactly the document that was previewed. If the text or mode
+          // moved on (a late file read, a stale response), there is no valid
+          // preview to apply — never re-parse the current text against the old
+          // preview's baseSignature.
+          if (!preview || snapshot === null || snapshot.preview !== preview
+            || snapshot.text !== store.getSnapshot().transferText) {
+            importSnapshot = null
+            update({ importPreview: null })
+            throw new Error(dictionary().errPreviewImport)
+          }
+          await request('import-apply', { document: snapshot.document, mode: snapshot.mode, baseSignature: preview.baseSignature })
+          if (lifetime.signal.aborted) return
+          transferRevision++
+          previewRevision++
+          configRevision++
+          importSnapshot = null
           update({ importPreview: null, preview: null })
-          await Promise.all([refresh(), main.actions.reload()])
+          await Promise.all([refreshAfter(), main.actions.reload()])
         }),
+        // Read-only network discovery; unlike package mutations it does not
+        // take the shared write lock and does not touch configuration.
+        checkUpdate: () => request('check-update'),
         error: (error) => update({ error: error?.message ?? String(error) }),
       }
+      // The overview reads live quota/status from the main controller. Its
+      // management mirror is needed when entering a data pane, but polling it
+      // every 30 seconds while the user reads Overview or Appearance only
+      // remounts hidden sections and recomputes catalogs. Visibility is still
+      // checked on every tick; returning to a data pane refreshes immediately.
       const visible = () => typeof document === 'undefined'
-        || (document.hidden !== true && isElementVisible('[data-ccg-management],[data-ccg-summary]'))
+        || (document.hidden !== true && ['models', 'account', 'settings'].includes(store.getSnapshot().view)
+          && isElementVisible('[data-ccg-management],[data-ccg-summary]'))
       ctx.effect(() => {
         const timer = setInterval(() => { if (visible()) void refresh() }, 30000)
         timer?.unref?.()
@@ -593,7 +1058,7 @@
             document.removeEventListener('visibilitychange', onVisibilityChange)
           }
         }
-      }, 'dsh-commandcode-goat: management requests')
+      }, 'dsh-commandcode: management requests')
       return { store, actions }
     }
 
@@ -612,21 +1077,40 @@
      * draft while focused, commits on blur/Enter, and resets to the accepted
      * host value when that value changes.
      */
-    function NumberField({ label, ariaLabel, value, onCommit, disabled, min, max, integer = false, allowEmpty = false, step = 1, t }) {
+    function NumberField({ label, ariaLabel, value, onCommit, disabled, min, max, integer = false, allowEmpty = false, step = 1, invalid = false, t }) {
       const inputId = domUid(React.useId())
       const [draft, setDraft] = React.useState(value === undefined || value === null ? '' : String(value))
       const [error, setError] = React.useState(null)
+      // Only the newest commit may report back: an older refused write must
+      // not paint an error over a draft the user has already moved on from.
+      const commitSeq = React.useRef(0)
       React.useEffect(() => {
+        commitSeq.current++
         setDraft(value === undefined || value === null ? '' : String(value))
         setError(null)
       }, [value])
       const errorId = `${inputId}-error`
+      const submit = (next) => {
+        const seq = ++commitSeq.current
+        const failed = (message) => {
+          if (commitSeq.current !== seq) return
+          setError(message)
+        }
+        try {
+          const outcome = onCommit(next)
+          if (outcome !== null && typeof outcome === 'object' && typeof outcome.then === 'function') {
+            outcome.then((accepted) => {
+              if (accepted === false) failed(t.writeRefused)
+            }, (error) => failed(error instanceof Error ? error.message : String(error)))
+          } else if (outcome === false) failed(t.writeRefused)
+        } catch (error) { failed(error instanceof Error ? error.message : String(error)) }
+      }
       const commit = () => {
         const raw = draft.trim()
         if (raw === '') {
           if (allowEmpty) {
             setError(null)
-            if (value !== undefined && value !== null) onCommit(undefined)
+            if (value !== undefined && value !== null) submit(undefined)
             return
           }
           setError(t.numberRequired)
@@ -634,11 +1118,17 @@
         }
         const parsed = Number(raw)
         if (!Number.isFinite(parsed)) { setError(t.numberFinite); return }
-        if (integer && !Number.isInteger(parsed)) { setError(t.numberInteger); return }
+        // A finite integer above 2^53 has already lost precision in `Number`;
+        // sending it would let the Host reject (or round) a value the input
+        // presented as exact. Keep the failure local and localized.
+        if (integer && !Number.isSafeInteger(parsed)) {
+          setError(Number.isInteger(parsed) ? t.numberSafeInteger : t.numberInteger)
+          return
+        }
         if (min !== undefined && parsed < min) { setError(t.numberMin(min)); return }
         if (max !== undefined && parsed > max) { setError(t.numberMax(max)); return }
         setError(null)
-        if (value === undefined || value === null || parsed !== Number(value)) onCommit(parsed)
+        if (value === undefined || value === null || parsed !== Number(value)) submit(parsed)
       }
       const onKeyDown = (event) => {
         if (event.key === 'Enter') {
@@ -663,9 +1153,10 @@
             step,
             disabled,
             'aria-label': ariaLabel,
-            'aria-invalid': error === null ? undefined : 'true',
+            'aria-invalid': error === null && invalid !== true ? undefined : 'true',
             'aria-describedby': error === null ? undefined : errorId,
             onChange: (event) => {
+              commitSeq.current++
               setDraft(event.target.value)
               if (error !== null) setError(null)
             },
@@ -681,6 +1172,7 @@
       const t = props.t
       const english = t.lang === 'en'
       const actions = controller.actions
+      const view = props.pageView ?? 'overview'
       const data = state.data ?? {}
       const busy = state.busy === true
       const uid = domUid(React.useId())
@@ -689,30 +1181,176 @@
       const [filter, setFilter] = React.useState('all')
       const [diagnosticModel, setDiagnosticModel] = React.useState('')
       const [diagnosticMode, setDiagnosticMode] = React.useState('connection')
+      const [diagnosticEffort, setDiagnosticEffort] = React.useState('')
       const [confirmClear, setConfirmClear] = React.useState(false)
-      const view = props.pageView ?? 'overview'
+      const [drafts, setDrafts] = React.useState({})
+      const [sortBy, setSortBy] = React.useState('default')
+      const [updateCheck, setUpdateCheck] = React.useState({ phase: 'idle', result: null, error: null })
+      const updatePending = React.useRef(false)
+      const accountUsage = state.accountUsage ?? { phase: 'idle', report: null, error: null }
+      React.useEffect(() => {
+        if (view === 'models') void actions.loadAccountUsage()
+      }, [view, actions])
       // Mounting or switching to a management view refreshes its mirror. The
       // controller's interval is only a fallback while a surface is visible.
       React.useEffect(() => {
         if (typeof actions.refresh === 'function') void actions.refresh()
       }, [view, actions])
-      const models = Array.isArray(data.models) ? data.models : []
+      // Only the Models pane (including its diagnostics section) consumes the
+      // catalog rows. Building thousands of hidden nodes on every other pane
+      // used to make appearance and account tabs pay for a UI nobody sees.
+      const modelsInView = props.pageView === undefined || view === 'models'
+      const models = modelsInView && Array.isArray(data.models) ? data.models : []
       const publishedModels = models.filter((model) => model.published === true)
       const selectedOf = (model) => typeof model.selected === 'boolean' ? model.selected : model.published === true
       const publishedCount = publishedModels.length
       const selectedCount = models.filter(selectedOf).length
       const needle = String(query ?? '').toLowerCase()
-      const shown = models.filter((model) => `${model.name ?? ''} ${model.id}`.toLowerCase().includes(needle)
-        && (filter === 'favorites' ? model.preference?.favorite : filter === 'hidden' ? model.preference?.hidden : true))
+      const matchesQuery = models.filter((model) => `${model.name ?? ''} ${model.id}`.toLowerCase().includes(needle))
+      const reasoning = (model) => model.reasoning === true || (model.reasoningEfforts !== null && typeof model.reasoningEfforts === 'object'
+        && Object.keys(model.reasoningEfforts).some((level) => level !== 'off'))
+      const vision = (model) => Array.isArray(model.input) && model.input.includes('image')
+      const free = (model) => typeof model.name === 'string' && / · Free$/.test(model.name)
+      const customized = (model) => {
+        const pref = model.preference ?? {}
+        return pref.contextWindow !== undefined || pref.maxTokens !== undefined || pref.reasoningPreset !== undefined
+          || pref.reasoningEfforts !== undefined || pref.favorite === true || pref.hidden !== undefined
+      }
+      const predicates = {
+        all: () => true,
+        favorites: (model) => model.preference?.favorite === true,
+        hidden: (model) => model.preference?.hidden === true || model.autoDisabled === true,
+        custom: customized,
+        free,
+        vision,
+        reasoning,
+        recent: (model) => Number.isFinite(model.addedAt) && Date.now() - model.addedAt <= 7 * 24 * 60 * 60 * 1000,
+      }
+      const activeFilter = typeof predicates[filter] === 'function' ? filter : 'all'
+      const usageById = {}
+      if (Array.isArray(accountUsage.report?.byModel)) {
+        for (const entry of accountUsage.report.byModel) {
+          if (typeof entry?.provider !== 'string' || !/^commandcode-/.test(entry.provider) || typeof entry.model !== 'string') continue
+          const current = usageById[entry.model] ?? { tokens: 0, samples: 0, estimatedCostUsd: 0, unpricedSamples: 0 }
+          current.tokens += Number.isFinite(entry.totalTokens) ? entry.totalTokens : 0
+          current.samples += Number.isFinite(entry.samples) ? entry.samples : 0
+          current.estimatedCostUsd += Number.isFinite(entry.estimatedCostUsd) ? entry.estimatedCostUsd : 0
+          current.unpricedSamples += Number.isFinite(entry.unpricedSamples) ? entry.unpricedSamples : 0
+          // Several protocol routes can publish the same API model id; usage
+          // belongs to the model the reader sees, so sum those aliases.
+          usageById[entry.model] = current
+        }
+      }
+      const quotaValue = (model) => typeof model.quotaRate?.baseMultiplier === 'number' ? model.quotaRate.baseMultiplier
+        : typeof model.quotaRate?.multiplier === 'number' ? model.quotaRate.multiplier : Number.POSITIVE_INFINITY
+      const shown = matchesQuery.filter(predicates[activeFilter])
+      const orderedShown = [...shown]
+      if (sortBy === 'rate') orderedShown.sort((left, right) => quotaValue(left) - quotaValue(right) || String(left.name ?? left.id).localeCompare(String(right.name ?? right.id)))
+      else if (sortBy === 'usage') orderedShown.sort((left, right) => (usageById[right.id]?.tokens ?? -1) - (usageById[left.id]?.tokens ?? -1) || String(left.name ?? left.id).localeCompare(String(right.name ?? right.id)))
+      else if (sortBy === 'cost') orderedShown.sort((left, right) => (usageById[right.id]?.estimatedCostUsd ?? -1) - (usageById[left.id]?.estimatedCostUsd ?? -1) || String(left.name ?? left.id).localeCompare(String(right.name ?? right.id)))
+      const filterCounts = Object.fromEntries(Object.entries(predicates).map(([key, test]) => [key, matchesQuery.filter(test).length]))
       const selectedDiagnostic = publishedModels.find((model) => `${model.route}/${model.id}` === diagnosticModel)
       React.useEffect(() => {
         if (diagnosticModel !== '' && !publishedModels.some((model) => `${model.route}/${model.id}` === diagnosticModel)) {
           setDiagnosticModel('')
         }
       }, [diagnosticModel, data.models])
-      const button = (label, onClick, primary = false, disabled = busy, extra = {}) =>
-        h(Button, { variant: primary ? 'primary' : 'outline', size: 'sm', disabled, onClick, ...extra }, label)
+      /**
+       * The management panel's own button. It emits the compact tool-button
+       * markup itself (`ccg-fbBtn`, `ccg-fbBtnSm`, a primary/outline/ghost/
+       * danger variant) instead of depending on the shared Button. A caller
+       * signals a pending action as `extra.busy === true` or through the
+       * `aria-busy="true"` it already emits: that adds the loading class, a
+       * single leading currentColor spinner, keeps the original label in
+       * place and exposes `aria-busy="true"`. Busy never changes native
+       * `disabled` on its own (that stays the caller's decision); repeated
+       * clicks are ignored while loading. `variant: 'ghost'` is the tertiary
+       * cancel, `variant: 'danger'` the destructive outline.
+       */
+      const button = (label, onClick, primary = false, disabled = busy, extra = {}) => {
+        const {
+          busy: busyFlag, variant, children: extraChildren, className: extraClassName,
+          onClick: extraOnClick, disabled: extraDisabled, type: extraType, ...attrs
+        } = extra ?? {}
+        const loading = busyFlag === true || attrs['aria-busy'] === 'true'
+        const variantClass = variant === 'ghost' ? 'ccg-fbBtnGhost'
+          : variant === 'danger' ? 'ccg-fbBtnDanger'
+            : primary ? 'ccg-fbBtnPrimary' : 'ccg-fbBtnOutline'
+        const className = [
+          'ccg-fbBtn',
+          'ccg-fbBtnSm',
+          variantClass,
+          loading ? 'ccg-fbBtnLoading' : '',
+          loading ? 'ccg-fbBtnGainedIcon' : '',
+          extraClassName ?? '',
+        ].filter((name) => name !== '').join(' ')
+        const isDisabled = disabled === true || extraDisabled === true
+        const clickTarget = typeof onClick === 'function' ? onClick : extraOnClick
+        const handleClick = typeof clickTarget !== 'function'
+          ? clickTarget
+          : (event) => { if (!loading && !isDisabled) clickTarget(event) }
+        // One indicator only: it leads, and the label the caller passed stays
+        // in the same place so the button keeps its width while loading.
+        const content = []
+        if (loading) content.push(h('span', { key: 'loading', className: 'ccg-spinner ccg-fbBtnIcon', 'aria-hidden': 'true' }))
+        content.push(label)
+        if (extraChildren !== undefined && extraChildren !== null && extraChildren !== false) {
+          content.push(h(React.Fragment, { key: 'extra' }, extraChildren))
+        }
+        return h(StableWidthButton, {
+          loading,
+          ...attrs,
+          type: extraType ?? 'button',
+          disabled: isDisabled,
+          'aria-busy': loading ? 'true' : attrs['aria-busy'],
+          className,
+          onClick: handleClick,
+        }, ...content)
+      }
       const hint = (text, className = 'ccg-hint') => h('p', { className }, text)
+      /**
+       * One numbered next-step card for the empty state. It is a plain
+       * tab-order button (never a primary action) with its loading state kept
+       * inside the label: index → title → short hint. The hint stays part of
+       * the accessible name, so it never collides with the toolbar button of
+       * the same visible title.
+       */
+      const actionCard = (index, title, hintText, onClick, loading = false) => {
+        const isDisabled = loading === true
+        const number = `[${String(index).padStart(2, '0')}]`
+        return h('button', {
+          type: 'button',
+          className: 'ccg-actionCard',
+          disabled: isDisabled,
+          'aria-busy': loading ? 'true' : undefined,
+          onClick: (event) => {
+            if (isDisabled || event?.currentTarget?.getAttribute?.('aria-busy') === 'true') return
+            onClick(event)
+          },
+        },
+        loading ? h('span', { key: 'loading', className: 'ccg-spinner', 'aria-hidden': 'true' }) : null,
+        h('span', { key: 'index', className: 'ccg-actionIndex', 'aria-hidden': 'true' }, number),
+        h('span', { key: 'title', className: 'ccg-actionTitle' }, title),
+        h('span', { key: 'hint', className: 'ccg-actionHint' }, hintText))
+      }
+      /**
+       * Empty model states: a thin-line mark in its box, a `//`-prefixed
+       * title, the existing explanation (kept verbatim as the body), and one
+       * executable next step. `aria-live="polite"` announces the change in
+       * place; no `role="status"` is added here because the model count
+       * summary and a diagnostic result already own that role on this page.
+       */
+      const emptyPanel = (kind, title, body, actions) => h('div', {
+        className: 'ccg-emptyState',
+        'data-ccg-model-empty': kind,
+        'aria-live': 'polite',
+      },
+      h('span', { key: 'icon', className: 'ccg-emptyIcon', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 18 })),
+      h('p', { key: 'title', className: 'ccg-emptyTitle' }, title),
+      h('p', { key: 'body', className: 'ccg-emptyBody' }, body),
+      Array.isArray(actions) && actions.length > 0
+        ? h('div', { key: 'actions', className: 'ccg-actionList' }, ...actions)
+        : null)
       const check = (label, checked, onChange, describedBy) => h('label', { className: 'ccg-check' },
         h('input', {
           className: 'ccg-checkbox',
@@ -726,7 +1364,7 @@
       const number = (label, value, onCommit, options = {}, ariaLabel) =>
         h(NumberField, { t, label, ariaLabel, value, onCommit, disabled: busy, ...options })
       const section = (id, title, ...children) => {
-        const targetView = ({ models: 'models', diagnostic: 'models', alerts: 'account', transfer: 'settings', context: 'settings' })[id]
+        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', transfer: 'settings', context: 'settings', update: 'settings' })[id]
         const folded = ['diagnostic', 'transfer', 'context'].includes(id)
         const headingId = `${uid}-section-${id}`
         return h('section', {
@@ -743,9 +1381,50 @@
           ])
       }
       const preferences = (model) => model.preference ?? data.preferences?.[model.id] ?? {}
+      const updateDraft = (id, mutate) => setDrafts((previous) => {
+        const current = previous[id] ?? { preference: {}, removeFields: [] }
+        const next = { preference: { ...current.preference }, removeFields: [...current.removeFields] }
+        mutate(next)
+        return { ...previous, [id]: next }
+      })
+      const clearDraft = (id) => setDrafts((previous) => {
+        if (!(id in previous)) return previous
+        const next = { ...previous }
+        delete next[id]
+        return next
+      })
+      const saveDraft = async (id) => {
+        const draft = drafts[id]
+        if (!draft) return
+        const ok = await actions.preference(id, draft.preference, draft.removeFields)
+        if (ok === true) clearDraft(id)
+      }
+      const draftNumber = (id, field, value) => updateDraft(id, (draft) => {
+        if (value === undefined) {
+          delete draft.preference[field]
+          if (!draft.removeFields.includes(field)) draft.removeFields.push(field)
+        } else {
+          draft.preference[field] = value
+          draft.removeFields = draft.removeFields.filter((key) => key !== field)
+        }
+      })
+      const diagnosticReasoning = (() => {
+        if (selectedDiagnostic === undefined) return []
+        const pref = preferences(selectedDiagnostic)
+        let levels = selectedDiagnostic.reasoningEfforts
+        if (pref.reasoningPreset === 'off') return []
+        if (pref.reasoningPreset === 'balanced') levels = { off: null, medium: 'medium' }
+        if (pref.reasoningPreset === 'deep') levels = { off: null, high: 'high' }
+        if (pref.reasoningPreset === 'custom') levels = pref.reasoningEfforts
+        return levels !== null && typeof levels === 'object' && !Array.isArray(levels) ? Object.keys(levels) : []
+      })()
+      React.useEffect(() => {
+        if (diagnosticEffort !== '' && !diagnosticReasoning.includes(diagnosticEffort)) setDiagnosticEffort('')
+      }, [diagnosticModel, diagnosticEffort, diagnosticReasoning.join(',')])
       const statusOf = (model) => {
         const published = model.published === true
         const selected = selectedOf(model)
+        if (model.autoDisabled === true && !selected) return { tone: 'outline', key: 'statusAutoDisabled' }
         if (published && selected) return { tone: 'success', key: 'statusPublished' }
         if (!published && selected) return { tone: 'info', key: 'statusPendingPublish' }
         if (published && !selected) return { tone: 'warning', key: 'statusPendingRemoval' }
@@ -763,6 +1442,81 @@
       const meta = state.lastUpdated === null && state.refreshing !== true ? null : h('div', { className: 'ccg-row ccg-mgmtMeta' },
         state.lastUpdated === null ? null : h('span', { className: 'ccg-muted' }, t.mgmtLastUpdated(formatClockTime(state.lastUpdated, english))),
         state.refreshing === true ? h('span', { className: 'ccg-muted', role: 'status' }, t.refreshing) : null)
+      const currentVersion = typeof props.pluginVersion === 'string' && props.pluginVersion !== '' ? props.pluginVersion : 'unknown'
+      const checkForUpdates = async () => {
+        if (updatePending.current || typeof actions.checkUpdate !== 'function') return
+        updatePending.current = true
+        setUpdateCheck({ phase: 'loading', result: null, error: null })
+        try {
+          const result = await actions.checkUpdate()
+          if (result === null || typeof result !== 'object') {
+            setUpdateCheck({ phase: 'error', result: null, error: 'invalid-response' })
+          } else if (result.status === 'error') {
+            setUpdateCheck({ phase: 'error', result, error: result.code ?? 'bridge' })
+          } else {
+            setUpdateCheck({ phase: 'ready', result, error: null })
+          }
+        } catch (error) {
+          setUpdateCheck({ phase: 'error', result: null, error: typeof error?.code === 'string' ? error.code : 'bridge' })
+        } finally {
+          updatePending.current = false
+        }
+      }
+      const updateMessage = (error) => {
+        const status = updateCheck.result?.httpStatus
+        return error === 'network' ? t.updateNetworkFailed
+          : error === 'rate-limited' ? t.updateRateLimited
+            : error === 'http-error' ? t.updateHttpFailed(status ?? '?')
+              : error === 'invalid-response' ? t.updateInvalidResponse
+                : error === 'invalid-release' ? t.updateInvalidResponse
+                  : error === 'invalid-current' ? t.updateInvalidCurrent
+                    : t.updateBridgeFailed
+      }
+      const updateChecked = (result) => {
+        const checked = Date.parse(result.checkedAt)
+        return Number.isFinite(checked) ? t.updateCheckedAt(formatClockTime(checked, english)) : null
+      }
+      const renderUpdateResult = () => {
+        if (updateCheck.phase === 'error') {
+          const code = updateCheck.error ?? 'bridge'
+          return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert', 'data-ccg-update-error': code }, updateMessage(code))
+        }
+        if (updateCheck.phase === 'ready') {
+          const result = updateCheck.result
+          const checked = updateChecked(result)
+          if (result.status === 'update-available') {
+            return h('div', { className: 'ccg-updateResult' },
+              h('div', { className: 'ccg-row ccg-updateResultHead' },
+                h(Tag, { tone: 'info' }, t.updateAvailable(result.latestVersion)),
+                checked === null ? null : h('span', { className: 'ccg-muted' }, checked)),
+              h('p', { className: 'ccg-updateMessage' }, t.updateAvailableDetail(result.currentVersion, result.latestVersion)),
+              h('div', { className: 'ccg-row ccg-updateLinks' },
+                h('a', { className: 'ccg-link', href: result.releaseUrl, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-update-release': true }, t.updateViewRelease),
+                typeof result.assetUrl === 'string' && result.assetUrl !== ''
+                  ? h('a', { className: 'ccg-link', href: result.assetUrl, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-update-download': true }, t.updateDownloadPackage)
+                  : null))
+          }
+          if (result.status === 'up-to-date') {
+            return h('div', { className: 'ccg-updateResult' },
+              h('div', { className: 'ccg-row ccg-updateResultHead' },
+                h(Tag, { tone: 'success' }, t.updateCurrent(result.latestVersion)),
+                checked === null ? null : h('span', { className: 'ccg-muted' }, checked)))
+          }
+          if (result.status === 'current-newer') {
+            return h('div', { className: 'ccg-updateResult' },
+              h('div', { className: 'ccg-row ccg-updateResultHead' },
+                h(Tag, { tone: 'neutral' }, t.updateAhead(result.latestVersion)),
+                checked === null ? null : h('span', { className: 'ccg-muted' }, checked)))
+          }
+          if (result.status === 'no-release') {
+            return h('p', { className: 'ccg-hint ccg-updateMessage' }, t.updateNoRelease)
+          }
+          return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert', 'data-ccg-update-error': 'invalid-response' }, t.updateInvalidResponse)
+        }
+        return updateCheck.phase === 'loading'
+          ? h('p', { className: 'ccg-hint ccg-updateMessage' }, t.updateChecking)
+          : null
+      }
       return h('div', {
         className: 'ccg-root',
         'data-ccg-management': true,
@@ -771,8 +1525,45 @@
       },
       meta,
       state.refreshError ? h('p', { role: 'status', className: 'ccg-error' }, t.mgmtRefreshFailed(state.refreshError)) : null,
-      state.error ? h('p', { role: 'alert', className: 'ccg-error' }, state.error) : null,
+      state.error ? h('div', { className: 'ccg-syncError' },
+        h('p', { role: 'alert', className: 'ccg-error' }, state.error),
+        state.errorDetail && state.errorDetail !== state.error
+          ? h('details', { className: 'ccg-rowDetails' }, h('summary', null, t.syncErrorDetails), h('pre', { className: 'ccg-errorDetail' }, state.errorDetail))
+          : null) : null,
       data.persistence?.error ? hint(words('本地状态未能持久保存：', 'Local state could not be saved: ') + data.persistence.error) : null,
+      section('sidebarQuota', t.sidebarCardTitle,
+        h(SidebarQuotaPreference, {
+          t,
+          value: props.sidebarQuotaVisible !== false,
+          onChange: props.actions?.setSidebarQuotaVisible,
+          disabled: props.appearanceDisabled === true,
+        }),
+        h(SidebarQuotaStyleChooser, {
+          t,
+          value: resolveSidebarQuotaStyle(props.sidebarQuotaStyle),
+          onSelect: props.actions?.setSidebarQuotaStyle,
+          disabled: props.appearanceDisabled === true,
+        })),
+      section('composerQuota', t.composerCardTitle,
+        h(ComposerQuotaPreference, {
+          t,
+          value: props.composerQuotaVisible !== false,
+          onChange: props.actions?.setComposerQuotaVisible,
+          disabled: props.appearanceDisabled === true,
+        }),
+        h(ComposerQuotaStyleChooser, {
+          t,
+          value: resolveComposerQuotaStyle(props.composerQuotaStyle),
+          onSelect: props.actions?.setComposerQuotaStyle,
+          disabled: props.appearanceDisabled === true,
+        })),
+      section('appearance', t.appearanceTitle,
+        h(DashboardStyleChooser, {
+          t,
+          value: resolveDashboardStyle(props.dashboardStyle),
+          onSelect: props.actions?.setDashboardStyle,
+          disabled: props.appearanceDisabled === true,
+        })),
       preview ? section('preview', words('同步预览', 'Synchronization preview'),
         h('p', { className: 'ccg-hint' }, words('新增 / 移除 / 更新：', 'Add / remove / update: '),
           `${preview.diff?.summary?.added ?? 0} / ${preview.diff?.summary?.removed ?? 0} / ${preview.diff?.summary?.updated ?? 0}`),
@@ -791,12 +1582,12 @@
         }),
         hint(words('应用前会再次校验；若目录或设置已变化，需要重新预览。', 'The preview is checked again before applying. Refresh it if models or settings changed.')),
         h('div', { className: 'ccg-row' },
-          button(busy ? t.working : words('确认应用', 'Apply changes'), actions.applyPreview, true),
-          button(words('取消', 'Cancel'), actions.dismissPreview))) : null,
+          button(busy ? t.working : words('确认应用', 'Apply changes'), actions.applyPreview, true, busy, { busy }),
+          button(words('取消', 'Cancel'), actions.dismissPreview, false, busy, { variant: 'ghost' }))) : null,
       section('models', words('模型管理', 'Model management'),
         h('div', { className: 'ccg-row' },
-          button(busy ? t.working : words('刷新模型目录', 'Refresh models'), actions.discover),
-          button(busy ? t.working : words('预览同步', 'Preview synchronization'), actions.preview, true),
+          button(busy ? t.working : words('刷新模型目录', 'Refresh models'), actions.discover, false, busy, { busy }),
+          button(busy ? t.working : words('预览同步', 'Preview synchronization'), actions.preview, true, busy, { busy }),
           check(words('仅同步收藏', 'Sync favorites only'), data.onlyFavorites, (value) => actions.options({ onlyFavorites: value }))),
         h('div', { className: 'ccg-row' },
           h(Input, {
@@ -805,95 +1596,162 @@
             'aria-label': words('搜索模型', 'Search models'),
             onChange: (event) => setQuery(event.target.value),
           }),
-          h('select', { className: 'ccg-select', value: filter, disabled: busy, 'aria-label': words('模型筛选', 'Model filter'), onChange: (event) => setFilter(event.target.value) },
-            h('option', { value: 'all' }, words('全部', 'All')),
-            h('option', { value: 'favorites' }, words('收藏', 'Favorites')),
-            h('option', { value: 'hidden' }, words('已隐藏', 'Hidden')))),
+          h('select', { className: 'ccg-select', value: activeFilter, disabled: busy, 'aria-label': words('模型筛选', 'Model filter'), onChange: (event) => setFilter(event.target.value) },
+            ...[['all', words('全部', 'All')], ['favorites', words('收藏', 'Favorites')], ['hidden', words('已隐藏', 'Hidden')],
+              ['custom', words('已自定义', 'Customized')], ['free', words('免费中', 'Free now')], ['vision', words('视觉', 'Vision')],
+              ['reasoning', words('推理', 'Reasoning')], ['recent', words('最近 7 天新增', 'Added in 7 days')]]
+              .map(([value, label]) => h('option', { key: value, value }, `${label} (${filterCounts[value]})`))),
+          h('select', { className: 'ccg-select', value: sortBy, 'aria-label': words('模型排序', 'Model sort'), onChange: (event) => setSortBy(event.target.value) },
+            h('option', { value: 'default' }, words('默认排序', 'Default order')),
+            h('option', { value: 'rate' }, words('额度倍率：低 → 高', 'Quota burn rate: low → high')),
+            h('option', { value: 'usage' }, words('用量：多 → 少', 'Usage: high → low')),
+            h('option', { value: 'cost' }, words('估算费用：高 → 低', 'Estimated cost: high → low')))),
         hint(words('收藏、隐藏和预设在下一次同步时生效；手动同步先预览再确认。协议推理预设不代表网关已通过真实验证。',
           'Favorites, hidden models and presets take effect on the next synchronization. Protocol presets do not imply a verified gateway request.')),
         hint(t.favoriteHiddenNote),
-        !models.length ? hint(words('刷新模型目录，或等待首次自动同步。', 'Refresh the model catalog or wait for the initial automatic sync.')) : null,
+        hint(t.modelEconomicsHint),
+        accountUsage.phase === 'error' ? hint(t.modelUsageUnavailable, 'ccg-warnText') : null,
+        accountUsage.phase === 'ready' && accountUsage.report !== null && accountUsage.report.coverage?.complete !== true
+          ? hint(t.modelUsageIncomplete, 'ccg-warnText') : null,
+        !models.length ? emptyPanel('no-models',
+          words('// 还没有可用模型', '// No models yet'),
+          words('刷新模型目录，或等待首次自动同步。', 'Refresh the model catalog or wait for the initial automatic sync.'),
+          [
+            actionCard(1, words('刷新模型目录', 'Refresh model catalog'),
+              words('重新读取 Command Code 模型目录', 'Reload the Command Code model catalog'),
+              () => { void actions.discover() }, busy),
+          ]) : null,
         models.length ? h('p', { className: 'ccg-hint', role: 'status' }, `${t.modelsCountSummary(publishedCount, selectedCount, models.length)} · ${words(`显示 ${shown.length} / ${models.length}`, `Showing ${shown.length} / ${models.length}`)}`) : null,
         data.onlyFavorites === true && models.length > 0 && selectedCount === 0
           ? h('p', { className: 'ccg-warnText', role: 'status' }, t.nothingWillPublish)
           : null,
-        models.length && !shown.length ? hint(words('没有匹配的模型，请调整搜索或筛选条件。', 'No matching models. Adjust your search or filter.')) : null,
-        h('div', { className: 'ccg-modelList', role: 'region', tabIndex: 0, 'aria-label': words('模型列表', 'Model list') }, h('table', null,
-          h('thead', null, h('tr', null, ...[words('模型', 'Model'), words('状态', 'Status'), words('收藏', 'Favorite'), words('隐藏', 'Hidden'), words('推理预设', 'Reasoning preset'), words('覆盖配置', 'Overrides')].map((label) => h('th', { key: label, scope: 'col' }, label)))),
-          h('tbody', null, shown.map((model) => {
-            const pref = preferences(model)
+        models.length && !shown.length ? emptyPanel('no-match',
+          words('// 没有匹配的模型', '// No matching models'),
+          words('没有匹配的模型，请调整搜索或筛选条件。', 'No matching models. Adjust your search or filter.'),
+          [
+            actionCard(1, words('清除筛选', 'Clear filters'), words('显示全部模型', 'Show all models'), () => {
+              setQuery('')
+              setFilter('all')
+            }),
+          ]) : null,
+        h('div', { className: 'ccg-modelList', role: 'region', tabIndex: 0, 'aria-label': words('模型列表', 'Model list') },
+          orderedShown.map((model) => {
+            const storedPref = preferences(model)
+            const draft = drafts[model.id]
+            const pref = { ...storedPref, ...(draft?.preference ?? {}) }
+            const dirty = draft !== undefined
             const modelName = model.name ?? model.id
             const status = statusOf(model)
-            // Catalog/API can declare a non-reasoning model with
-            // `reasoningEfforts:false`; the host refuses positive presets for
-            // it, so do not offer controls that would silently do nothing.
             const nonReasoning = model.reasoningEfforts === false || model.reasoning === false
             const overrides = []
             if (pref.contextWindow !== undefined) overrides.push(t.overrideWindow)
             if (pref.maxTokens !== undefined) overrides.push(t.overrideOutput)
             if (pref.reasoningPreset === 'custom' && pref.reasoningEfforts !== undefined) overrides.push(t.overrideReasoning)
-            return h('tr', { key: `${model.route}/${model.id}` },
-              h('td', null,
-                h('strong', null, modelName),
-                h('div', { className: 'ccg-hint' }, `${model.id} · ${model.route}`)),
-              h('td', null, h(Tag, { tone: status.tone }, t[status.key])),
-              h('td', null, h('input', {
-                className: 'ccg-checkbox', type: 'checkbox', checked: pref.favorite === true, disabled: busy,
-                'aria-label': `${words('收藏', 'Favorite')} ${modelName} (${model.id})`,
-                onChange: (event) => actions.preference(model.id, { favorite: event.target.checked }),
-              })),
-              h('td', null, h('input', {
-                className: 'ccg-checkbox', type: 'checkbox', checked: pref.hidden === true, disabled: busy,
-                'aria-label': `${words('隐藏', 'Hide')} ${modelName} (${model.id})`,
-                onChange: (event) => actions.preference(model.id, { hidden: event.target.checked }),
-              })),
-              h('td', null, h('select', {
-                value: pref.reasoningPreset ?? 'auto', disabled: busy || nonReasoning, className: 'ccg-select',
-                title: nonReasoning ? t.reasoningUnsupported : undefined,
-                'aria-label': `${modelName} (${model.id}) ${words('推理预设', 'reasoning preset')}`,
-                onChange: (event) => actions.preference(model.id, {
-                  reasoningPreset: event.target.value,
-                  ...event.target.value === 'custom' ? { reasoningEfforts: pref.reasoningEfforts ?? { off: null, high: 'high' } } : {},
-                }),
-              }, ...[
-                ['auto', t.reasoningDefault], ['off', t.reasoningOff], ['balanced', t.reasoningBalanced],
-                ['deep', t.reasoningDeep], ['custom', t.reasoningCustom],
-              ].map(([value, label]) => h('option', { key: value, value, disabled: nonReasoning && !['auto', 'off'].includes(value) }, label)))),
-              h('td', null, h('div', { className: 'ccg-overrideCell' },
-                overrides.length > 0 ? h(Tag, { tone: 'neutral' }, overrides.join(' · ')) : h('span', { className: 'ccg-muted' }, t.defaultOverrides),
-                h('details', { className: 'ccg-rowDetails' },
-                  h('summary', { 'aria-label': `${words('编辑', 'Edit')} ${modelName} (${model.id})` }, words('编辑', 'Edit')),
-                  number(words('窗口', 'Context'), pref.contextWindow,
-                    (value) => actions.preference(model.id, value === undefined ? {} : { contextWindow: value }, value === undefined ? ['contextWindow'] : []),
-                    { min: 1, integer: true, allowEmpty: true }, `${modelName} (${model.id}) ${words('窗口', 'Context')}`),
-                  number(words('输出上限', 'Output cap'), pref.maxTokens,
-                    (value) => actions.preference(model.id, value === undefined ? {} : { maxTokens: value }, value === undefined ? ['maxTokens'] : []),
-                    { min: 1, integer: true, allowEmpty: true }, `${modelName} (${model.id}) ${words('输出上限', 'Output cap')}`),
+            const isHidden = pref.hidden === true || model.autoDisabled === true
+            const quota = model.quotaRate
+            const used = usageById[model.id]
+            const quotaText = Number.isFinite(quota?.multiplier) && quota.kind === 'paid' ? formatQuotaMultiplier(quota.multiplier) : null
+            const usageText = used === undefined || used.samples === 0 ? null
+              : `${t.modelUsageLabel} ${formatCount(used.tokens)}${used.unpricedSamples === 0 ? ` · ≈ ${formatMoney(used.estimatedCostUsd)}` : ''}`
+            return h('div', { key: `${model.route}/${model.id}`, className: 'ccg-modelRow', 'data-model-row': true, 'data-model-id': model.id },
+              h('div', { className: 'ccg-modelRowHead' },
+                h('div', { className: 'ccg-modelIdentity' },
+                  h('strong', null, modelName),
+                  h('div', { className: 'ccg-hint' }, `${model.id} · ${model.route}`)),
+                h('div', { className: 'ccg-modelBadges' },
+                  h(Tag, { tone: status.tone }, t[status.key]),
+                  quotaText === null ? null : h(Tag, {
+                    tone: quota.isPeak === true ? 'warning' : 'info',
+                    'data-ccg-quota-rate': true,
+                    title: t.modelQuotaRateTooltip(quotaText, formatMoney(quota.monthlyValue), quota.isPeak, quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier)),
+                  }, quotaText),
+                  usageText === null ? null : h(Tag, {
+                    tone: 'neutral', 'data-ccg-model-usage': true,
+                    title: t.modelUsageTooltip(used.unpricedSamples > 0),
+                  }, usageText),
+                  dirty ? h(Tag, { tone: 'warning' }, words('有未保存修改', 'Unsaved changes')) : null,
+                  model.autoDisabled === true ? h(Tag, { tone: 'outline' }, words('新模型 · 待手动启用', 'New · enable manually')) : null,
+                  free(model) ? h(Tag, { tone: 'info', title: words('模型目录当前标注为免费（以数据时间为准）', 'Catalog currently marks this model Free (as of its data time)') }, 'FREE') : null,
+                  vision(model) ? h(Tag, { tone: 'quiet' }, words('视觉', 'Vision')) : null,
+                  reasoning(model) ? h(Tag, { tone: 'quiet' }, words('推理', 'Reasoning')) : null,
+                  Number.isFinite(model.contextWindow) ? h(Tag, { tone: 'quiet' }, model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 100000) / 10}M` : `${Math.round(model.contextWindow / 1000)}K`) : null,
+                  overrides.length > 0 ? h(Tag, { tone: 'neutral' }, overrides.join(' · ')) : null),
+                h('label', { className: 'ccg-iconToggle ccg-modelToggle' },
+                  h('input', {
+                    className: 'ccg-checkbox', type: 'checkbox', checked: pref.favorite === true, disabled: busy,
+                    'aria-label': `${words('收藏', 'Favorite')} ${modelName} (${model.id})`,
+                    onChange: (event) => actions.preference(model.id, { favorite: event.target.checked }),
+                  }),
+                  h('span', { 'aria-hidden': 'true' }, pref.favorite === true ? '★' : '☆'),
+                  h('span', null, words('收藏', 'Favorite'))),
+                h('label', { className: 'ccg-iconToggle ccg-modelToggle' },
+                  h('input', {
+                    className: 'ccg-checkbox', type: 'checkbox', checked: isHidden, disabled: busy,
+                    'aria-label': `${words('隐藏', 'Hide')} ${modelName} (${model.id})`,
+                    onChange: (event) => actions.preference(model.id, { hidden: event.target.checked }),
+                  }),
+                  h('span', { 'aria-hidden': 'true' }, isHidden ? '◉' : '○'),
+                  h('span', null, words('隐藏', 'Hidden')))),
+              h('details', { className: 'ccg-modelDetails' },
+                h('summary', { 'aria-label': `${words('编辑', 'Edit')} ${modelName} (${model.id})` }, words('编辑', 'Edit')),
+                h('div', { className: 'ccg-modelEditor' },
+                  h('div', { className: 'ccg-modelEditorGrid' },
+                    h('label', { className: 'ccg-modelField' },
+                      h('span', { className: 'ccg-fieldLabel' }, words('推理预设', 'Reasoning preset')),
+                      h('select', {
+                        value: pref.reasoningPreset ?? 'auto', disabled: busy || nonReasoning, className: 'ccg-select',
+                        title: nonReasoning ? t.reasoningUnsupported : undefined,
+                        'aria-label': `${modelName} (${model.id}) ${words('推理预设', 'reasoning preset')}`,
+                        onChange: (event) => updateDraft(model.id, (next) => {
+                          next.preference.reasoningPreset = event.target.value
+                          if (event.target.value === 'custom') next.preference.reasoningEfforts = pref.reasoningEfforts ?? { high: 'high' }
+                        }),
+                      }, ...[['auto', t.reasoningDefault], ['off', t.reasoningOff], ['balanced', t.reasoningBalanced],
+                        ['deep', t.reasoningDeep], ['custom', t.reasoningCustom]]
+                        .map(([value, label]) => h('option', { key: value, value, disabled: nonReasoning && !['auto', 'off'].includes(value) }, label)))),
+                    number(words('窗口', 'Context'), pref.contextWindow,
+                      (value) => draftNumber(model.id, 'contextWindow', value),
+                      { min: 1, integer: true, allowEmpty: true, invalid: dirty && state.error !== null && state.error !== undefined }, `${modelName} (${model.id}) ${words('窗口', 'Context')}`),
+                    number(words('输出上限', 'Output cap'), pref.maxTokens,
+                      (value) => draftNumber(model.id, 'maxTokens', value),
+                      { min: 1, integer: true, allowEmpty: true, invalid: dirty && state.error !== null && state.error !== undefined }, `${modelName} (${model.id}) ${words('输出上限', 'Output cap')}`)),
                   pref.reasoningPreset === 'custom' && !nonReasoning
-                    ? h('textarea', {
-                      className: 'ccg-textarea',
-                      key: JSON.stringify(pref.reasoningEfforts ?? { off: null, high: 'high' }),
-                      defaultValue: JSON.stringify(pref.reasoningEfforts ?? { off: null, high: 'high' }, null, 2),
-                      rows: 4,
-                      'aria-label': t.reasoningMappingLabel(`${modelName} (${model.id})`),
-                      disabled: busy,
-                      onBlur: (event) => {
-                        try {
-                          const mapping = JSON.parse(event.target.value)
-                          void actions.preference(model.id, { reasoningPreset: 'custom', reasoningEfforts: mapping })
-                        } catch (error) {
-                          actions.error(new Error(t.errReasoningMapping(error instanceof Error ? error.message : String(error))))
-                        }
-                      },
-                    })
-                    : null))))
-          }))))),
+                    ? h('div', { className: 'ccg-modelField' },
+                      h('span', { className: 'ccg-fieldLabel' }, words('自定义推理映射 JSON（高级）', 'Custom reasoning mapping JSON (advanced)')),
+                      h('textarea', {
+                        className: 'ccg-textarea',
+                        key: JSON.stringify(pref.reasoningEfforts ?? { high: 'high' }),
+                        defaultValue: JSON.stringify(pref.reasoningEfforts ?? { high: 'high' }, null, 2),
+                        rows: 4,
+                        'aria-label': t.reasoningMappingLabel(`${modelName} (${model.id})`),
+                        disabled: busy,
+                        onBlur: (event) => {
+                          try {
+                            const mapping = JSON.parse(event.target.value)
+                            updateDraft(model.id, (next) => {
+                              next.preference.reasoningPreset = 'custom'
+                              next.preference.reasoningEfforts = mapping
+                            })
+                          } catch (error) {
+                            actions.error(new Error(t.errReasoningMapping(error instanceof Error ? error.message : String(error))))
+                          }
+                        },
+                      }))
+                    : null,
+                  dirty ? h('div', { className: 'ccg-row ccg-draftActions' },
+                    button(busy ? t.working : words('保存更改', 'Save changes'), () => { void saveDraft(model.id) }, true, busy, { busy }),
+                    button(words('放弃', 'Discard'), () => clearDraft(model.id), false, busy, { variant: 'ghost' })) : null,
+                  dirty && state.error !== null && state.error !== undefined ? h('p', { className: 'ccg-error', role: 'alert' }, t.writeRefused) : null,
+                  overrides.length === 0 ? h('span', { className: 'ccg-muted' }, t.defaultOverrides) : null)))
+          }),
+        )),
       section('diagnostic', words('调用诊断', 'Model diagnostics'),
         hint(words('每次诊断发送 1 次真实模型请求，可能消耗额度。工具测试只检查返回的调用，不执行工具。', 'Each diagnostic sends one real model request and may consume quota. Tool calls are inspected, never executed.')),
         publishedCount === 0 ? hint(t.noPublishedModels) : null,
         h('div', { className: 'ccg-row' },
           h('select', {
             className: 'ccg-select', value: diagnosticModel, disabled: busy || publishedCount === 0,
+            title: publishedCount === 0 ? words('先同步并应用更改，发布至少一个模型', 'Sync and apply changes to publish a model first') : undefined,
             'aria-label': words('诊断模型', 'Diagnostic model'),
             onChange: (event) => setDiagnosticModel(event.target.value),
           },
@@ -908,16 +1766,71 @@
           h('option', { value: 'connection' }, t.modeConnection),
           h('option', { value: 'stream' }, t.modeStream),
           h('option', { value: 'tools' }, t.modeTools)),
-          button(busy ? t.working : words('开始诊断', 'Run diagnostic'), () => actions.diagnose(selectedDiagnostic, diagnosticMode), true, busy || !selectedDiagnostic),
-          state.diagnosisId ? button(state.cancelling === true ? t.cancelling : words('取消诊断', 'Cancel diagnostic'), actions.cancelDiagnosis, false, state.cancelling === true) : null),
+          diagnosticReasoning.length > 0
+            ? h('select', {
+              className: 'ccg-select', value: diagnosticEffort,
+              disabled: busy || diagnosticMode === 'connection',
+              title: diagnosticMode === 'connection' ? words('连接测试只检查 HTTP 连通性，不验证思考档位', 'Connection mode checks HTTP connectivity only; it does not verify an effort level') : undefined,
+              'aria-label': words('诊断思考档位', 'Diagnostic reasoning effort'),
+              onChange: (event) => setDiagnosticEffort(event.target.value),
+            },
+            h('option', { value: '' }, words('不指定思考档位', 'No effort override')),
+            ...diagnosticReasoning.map((level) => h('option', { key: level, value: level }, level)))
+            : null,
+          button(busy ? t.working : words('开始诊断', 'Run diagnostic'), () => actions.diagnose(
+            selectedDiagnostic, diagnosticMode,
+            diagnosticReasoning.length > 0 && diagnosticMode !== 'connection' && diagnosticEffort !== '' ? diagnosticEffort : undefined,
+          ), true, busy || !selectedDiagnostic, {
+            busy,
+            ...selectedDiagnostic === undefined
+              ? { title: words('先选择已发布的模型', 'Select a published model first') }
+              : {},
+          }),
+          state.diagnosisId ? button(state.cancelling === true ? t.cancelling : words('取消诊断', 'Cancel diagnostic'), actions.cancelDiagnosis, false, state.cancelling === true, {
+            busy: state.cancelling === true,
+            variant: 'ghost',
+          }) : null),
         state.diagnosis ? (() => {
           const diagnosis = state.diagnosis
+          /**
+           * Name the model the Host actually diagnosed. `model.id` alone is
+           * ambiguous: the same id can be published over several routes with
+           * different display names. Prefer the route reported in the result,
+           * match route+id, and fall back to the model captured when the run
+           * was started — never to a same-id model on another route.
+           */
+          const reportedRoute = typeof diagnosis.route === 'string' && diagnosis.route !== '' ? diagnosis.route : undefined
+          const captured = state.diagnosisSelection ?? null
+          const route = reportedRoute ?? (captured !== null && captured.route !== undefined ? captured.route : undefined)
+          // Never resolve a name by id alone when the route is unknown: that is
+          // exactly how a same-id model from another route got mislabelled.
+          const matched = diagnosis.model !== undefined && route !== undefined
+            ? publishedModels.find((model) => model.id === diagnosis.model && model.route === route)
+            : undefined
+          const capturedName = captured !== null && diagnosis.model !== undefined
+            && captured.id === diagnosis.model && (route === undefined || captured.route === route)
+            ? captured.name : undefined
           const name = diagnosis.model
-            ? publishedModels.find((model) => model.id === diagnosis.model)?.name ?? diagnosis.model
+            ? matched?.name ?? capturedName ?? diagnosis.model
             : undefined
           const meta = [
             diagnosticModeLabel(t, diagnosis.mode ?? diagnosticMode),
             name,
+            typeof diagnosis.effort === 'string' && diagnosis.effort !== '' ? words('档位 ', 'effort ') + diagnosis.effort : undefined,
+            typeof diagnosis.classification === 'string' ? ({
+              accepted: words('已接受', 'accepted'),
+              'effort-rejected': words('档位被拒', 'effort rejected'),
+              'credential-invalid': words('密钥无效', 'credential invalid'),
+              'permission-denied': words('权限不足', 'permission denied'),
+              'rate-limited': words('被限流', 'rate limited'),
+              'model-unavailable': words('模型不可用', 'model unavailable'),
+              'request-rejected': words('请求被拒', 'request rejected'),
+              'stream-failed': words('流式失败', 'stream failed'),
+              'unexpected-answer': words('应答不符合预期', 'unexpected answer'),
+              timeout: words('超时', 'timeout'),
+              cancelled: words('已取消', 'cancelled'),
+              network: words('网络失败', 'network error'),
+            }[diagnosis.classification] ?? diagnosis.classification) : undefined,
             diagnosis.status !== undefined && diagnosis.status !== null ? `HTTP ${diagnosis.status}` : undefined,
             diagnosis.code ? String(diagnosis.code) : undefined,
             Number.isFinite(diagnosis.ms) ? `${diagnosis.ms} ms` : undefined,
@@ -928,36 +1841,47 @@
                 diagnosis.ok === true ? words('成功', 'Passed') : diagnosis.code === 'cancelled' ? words('已取消', 'Cancelled') : words('失败', 'Failed')),
               ...meta.map((part, index) => h('span', { key: `${index}-${part}`, className: index === 0 ? 'ccg-strong' : 'ccg-muted' }, `${index === 0 ? '' : ' · '}${part}`))),
             diagnosis.detail ? h('pre', { className: 'ccg-pre' }, String(diagnosis.detail)) : null)
-        })() : null),
+        })() : state.diagnosisId ? h('div', {
+          className: 'ccg-diagnosis',
+          role: 'status',
+          'aria-live': 'polite',
+          'aria-busy': 'true',
+          'data-ccg-diagnosis-phase': state.cancelling === true ? 'cancelling' : 'running',
+        },
+        h('div', { className: 'ccg-row' },
+          h('span', { className: 'ccg-spinner', 'aria-hidden': 'true' }),
+          h('span', { className: 'ccg-muted' }, state.cancelling === true
+            ? words('正在取消诊断…', 'Cancelling diagnostic…')
+            : words('正在诊断，等待模型响应…', 'Running diagnostic; waiting for the model…')))) : null),
       section('alerts', words('通知', 'Notifications'),
         h('details', { className: 'ccg-fold' }, h('summary', null, words('提醒设置', 'Alert settings')),
           h('div', { className: 'ccg-cardBody' },
             check(words('开启额度提醒（后台每分钟检查）', 'Quota alerts (checked every minute)'), alerts.enabled, (value) => actions.options({ alertThresholds: { ...alerts, enabled: value } })),
             number(words('5 小时用量提醒 %', '5-hour usage alert %'), alerts.fiveHourPercent, (value) => actions.options({ alertThresholds: { ...alerts, fiveHourPercent: value } }), { min: 1, max: 100, integer: true }),
             number(words('每周用量提醒 %', 'Weekly usage alert %'), alerts.weeklyPercent, (value) => actions.options({ alertThresholds: { ...alerts, weeklyPercent: value } }), { min: 1, max: 100, integer: true }),
-            number(words('余额低于（额度点）', 'Balance below (credits)'), alerts.balanceBelow, (value) => actions.options({ alertThresholds: { ...alerts, balanceBelow: value } }), { min: 0, step: 0.01 }),
+      number(words('余额低于（积分）', 'Balance below (credits)'), alerts.balanceBelow, (value) => actions.options({ alertThresholds: { ...alerts, balanceBelow: value } }), { min: 0, step: 0.01 }),
             check(words('记录模型新增、下架和能力变化', 'Notify on model additions, removals and capability changes'), data.modelChangeNotifications !== false, (value) => actions.options({ modelChangeNotifications: value })))),
         h('div', { className: 'ccg-row' },
           button(state.refreshing === true ? t.refreshing : words('刷新通知', 'Refresh notifications'), actions.refresh, false, busy || state.refreshing === true, { 'aria-busy': state.refreshing === true ? 'true' : undefined }),
           button(words('全部已读', 'Mark all read'), actions.notificationsRead),
           confirmClear
             ? h('span', { className: 'ccg-row' },
-              button(words('确认清空', 'Confirm clear'), async () => { await actions.notificationsClear(); setConfirmClear(false) }),
-              button(words('取消', 'Cancel'), () => setConfirmClear(false), false, false))
-            : button(words('清空通知', 'Clear notifications'), () => setConfirmClear(true))),
+              button(words('确认清空', 'Confirm clear'), async () => { await actions.notificationsClear(); setConfirmClear(false) }, false, busy, { variant: 'danger' }),
+              button(words('取消', 'Cancel'), () => setConfirmClear(false), false, false, { variant: 'ghost' }))
+            : button(words('清空通知', 'Clear notifications'), () => setConfirmClear(true), false, busy, { variant: 'danger' })),
         h('ul', { className: 'ccg-notificationList' }, ...events.map((event, index) => h('li', { key: event.id ?? `${event.at ?? ''}-${index}` },
           event.read === true ? null : h('span', { 'aria-hidden': 'true' }, '● '),
           event.read === true ? null : srOnly(`${t.notificationUnread} `),
           new Date(event.at).toLocaleString(english ? 'en-US' : 'zh-CN'), ' — ',
           event.type === 'quota'
             // Balance is credits (monthly + purchased + free), never USD.
-            ? `${quotaLabels[event.key] ?? event.key}: ${Number(event.value).toFixed(2)}${event.key === 'balance' ? words(' 额度点', ' credits') : '%'} (${event.threshold})`
+      ? `${quotaLabels[event.key] ?? event.key}: ${Number(event.value).toFixed(2)}${event.key === 'balance' ? words(' 积分', ' credits') : '%'} (${event.threshold})`
             : `${changeLabels[event.change] ?? event.change ?? ''} ${event.name ?? event.model ?? ''}`))),
         !events.length ? hint(words('暂无通知。相同阈值状态不会重复提醒。', 'No notifications. Unchanged threshold states are not repeated.')) : null),
       section('transfer', words('配置导出与恢复', 'Export and restore preferences'),
         hint(words('默认不包含密钥、凭据引用、接口地址和请求头。导入先预览，再确认应用。', 'Keys, credential references, endpoint URLs and headers are excluded. Preview imports before applying.')),
         h('div', { className: 'ccg-row' },
-          button(busy ? t.working : words('生成导出文件', 'Export preferences'), actions.export),
+          button(busy ? t.working : words('生成导出文件', 'Export preferences'), actions.export, false, busy, { busy }),
           state.transferText ? button(words('下载 JSON', 'Download JSON'), () => {
             try {
               const url = URL.createObjectURL(new Blob([state.transferText], { type: 'application/json' }))
@@ -983,7 +1907,11 @@
                   try { input.value = '' } catch { /* file inputs may reject clearing in some engines */ }
                   return
                 }
-                try { actions.transferText(await file.text()) } catch (error) { actions.error(error) }
+                // The read is asynchronous. Reserve a revision *now*, so a
+                // preview still in flight for the old text is already stale,
+                // and drop this read if newer text arrives while it loads.
+                const token = actions.reserveTransfer()
+                try { actions.transferText(await file.text(), token) } catch (error) { actions.error(error) }
                 try { input.value = '' } catch { /* ignore */ }
               },
             }))),
@@ -1000,7 +1928,7 @@
           },
           h('option', { value: 'merge' }, words('合并', 'Merge')),
           h('option', { value: 'replace' }, words('替换可迁移设置', 'Replace portable settings'))),
-          button(busy ? t.working : words('预览导入', 'Preview import'), () => actions.importPreview(importMode), false, busy || !state.transferText)),
+          button(busy ? t.working : words('预览导入', 'Preview import'), () => actions.importPreview(importMode), false, busy || !state.transferText, { busy })),
         importPreview ? h('div', { className: 'ccg-section', role: 'status' },
           h('p', { className: 'ccg-hint' }, `${words('导入方式：', 'Import mode: ')}${importPreview.mode === 'replace' ? words('替换可迁移设置', 'Replace portable settings') : words('合并', 'Merge')}`),
           Array.isArray(importPreview.changes) && importPreview.changes.length > 0
@@ -1011,45 +1939,137 @@
                 change.op === 'set' ? ` = ${shortJson(change.value)}` : ''))))
             : hint(words('配置没有变化。', 'No configuration changes.')),
           h('div', { className: 'ccg-row' },
-            button(busy ? t.working : words('确认导入', 'Apply import'), actions.importApply, true))) : null),
+            button(busy ? t.working : words('确认导入', 'Apply import'), actions.importApply, true, busy, { busy }))) : null),
       section('context', words('上下文保护', 'Context protection'),
         check(words('启用网关超限恢复', 'Enable gateway overflow recovery'), context.recoverUpstreamOverflow, (value) => actions.options({ recoverUpstreamOverflow: value })),
         number(words('提前剪枝比例（0 关闭）', 'Pre-request prune ratio (0 disables)'), context.contextGuardRatio, (value) => actions.options({ contextGuardRatio: value }), { min: 0, max: 1, step: 0.05 }),
         number(words('模型窗口上限（0 保留上游值）', 'Context window cap (0 keeps upstream)'), context.maxContextWindow, (value) => actions.options({ maxContextWindow: value }), { min: 0, integer: true }),
-        hint(words('保护依赖宿主服务，不能保证网关接受任意长度的请求。窗口上限在下一次同步时应用。', 'Protection depends on host services and cannot guarantee arbitrary context sizes. Window caps apply on the next sync.')))
+        hint(words('保护依赖宿主服务，不能保证网关接受任意长度的请求。窗口上限在下一次同步时应用。', 'Protection depends on host services and cannot guarantee arbitrary context sizes. Window caps apply on the next sync.'))),
+      section('update', t.updateTitle,
+        h('div', { className: 'ccg-updateRow', 'data-ccg-update-check': true },
+          h('div', { className: 'ccg-updateCurrent' },
+            h('span', { className: 'ccg-fieldLabel' }, t.updateInstalled),
+            h('span', { className: 'ccg-mono ccg-updateVersion' }, `v${currentVersion}`)),
+          button(
+            updateCheck.phase === 'loading' ? t.updateChecking : t.updateCheck,
+            () => { void checkForUpdates() }, false, updateCheck.phase === 'loading',
+            { busy: updateCheck.phase === 'loading', 'aria-describedby': `${uid}-update-hint` })),
+        h('div', {
+          className: 'ccg-updateStatus', role: 'status', 'aria-live': 'polite',
+          'data-ccg-update-state': updateCheck.phase === 'ready' ? updateCheck.result.status : updateCheck.phase,
+        }, renderUpdateResult()),
+        h('p', { id: `${uid}-update-hint`, className: 'ccg-hint ccg-updateHint' }, t.updateHint))
       )
     }
     function SettingsPage(props) {
       const state = React.useSyncExternalStore(props.management.store.subscribe, props.management.store.getSnapshot)
+      const mainState = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      const [guideOverride, setGuideOverride] = React.useState(null)
       const uid = domUid(React.useId())
       const view = state.view ?? 'overview'
       const t = props.t
       const english = t.lang === 'en'
+      const workspace = props.workspace === true
+      const dashboardStyle = resolveDashboardStyle(mainState.fields?.dashboardStyle ?? props.dashboardStyle)
+      const mainStatus = mainState.status
+      const mainUsage = mainState.usage ?? { phase: 'idle', report: undefined, error: null }
+      const usageBusy = mainUsage.phase === 'loading'
+      const usageReport = mainUsage.report !== null && typeof mainUsage.report === 'object' ? mainUsage.report : undefined
+      const subscription = usageReport !== undefined ? usageReport.subscription ?? null : mainStatus?.subscription ?? null
+      const subscriptionTag = subscriptionTagText(subscription, t)
+      const subtitle = typeof t.consoleSubtitle === 'string' ? t.consoleSubtitle.trim() : ''
+      const modelsFound = Object.values(mainStatus?.targets ?? {})
+        .filter((target) => target !== null && typeof target === 'object' && target.created === true)
+        .reduce((total, target) => total + (Number.isFinite(target.models) ? target.models : 0), 0)
+      const version = statusVersion(mainStatus)
+      const onboardingDone = mainState.fields?.onboardingCompleted === true
+      const guideOpen = workspace && (guideOverride === null ? !onboardingDone : guideOverride)
+      const finishGuide = () => {
+        setGuideOverride(false)
+        if (!onboardingDone) void props.actions.completeOnboarding?.()
+      }
       const pages = [['overview', english ? 'Overview' : '概览'], ['models', english ? 'Models' : '模型'],
-        ['account', english ? 'Usage & alerts' : '用量与提醒'], ['settings', english ? 'Settings' : '设置']]
+        ['account', english ? 'Usage & alerts' : '用量与提醒'], ['settings', english ? 'Settings' : '设置'],
+        ['appearance', t.appearanceTab ?? (english ? 'Dashboard' : '仪表盘')]]
       const tabId = (id) => `${uid}-page-${id}`
       const contentId = `${uid}-page-content`
       const notifications = Array.isArray(state.data?.notifications) ? state.data.notifications : []
       const unreadCount = notifications.filter((event) => !event.read).length
       const navigate = props.management.actions.navigate
-      return h('div', { className: 'ccg-page' },
-        h('nav', { className: 'ccg-pageNav', role: 'tablist', 'aria-label': english ? 'Command Code sections' : 'Command Code 分区' },
-          ...pages.map(([id, label], index) => h('button', {
-            key: id, id: tabId(id), type: 'button', role: 'tab', className: 'ccg-pageTab',
-            'data-ccg-page': id,
-            'aria-selected': view === id, 'aria-controls': contentId, tabIndex: view === id ? 0 : -1,
-            onClick: () => navigate(id), onKeyDown: (event) => {
-              const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : (index + delta + pages.length) % pages.length
-              if (!delta && !['Home', 'End'].includes(event.key)) return
-              event.preventDefault(); navigate(pages[next][0])
-              event.currentTarget.parentElement?.querySelector?.(`[data-ccg-page="${pages[next][0]}"]`)?.focus?.()
-            },
-          }, label, id === 'account' && unreadCount > 0
-            ? h('span', { className: 'ccg-tabBadge' },
-              h('span', { 'aria-hidden': 'true' }, String(unreadCount)),
-              srOnly(` ${t.unreadNotifications(unreadCount)}`))
-            : null))),
+      const tabs = h('nav', { className: 'ccg-pageNav', role: 'tablist', 'aria-label': english ? 'Command Code sections' : 'Command Code 分区' },
+        ...pages.map(([id, label], index) => h('button', {
+          key: id, id: tabId(id), type: 'button', role: 'tab', className: 'ccg-pageTab',
+          'data-ccg-page': id,
+          'aria-selected': view === id, 'aria-controls': contentId, tabIndex: view === id ? 0 : -1,
+          onClick: () => navigate(id), onKeyDown: (event) => {
+            const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : (index + delta + pages.length) % pages.length
+            if (!delta && !['Home', 'End'].includes(event.key)) return
+            event.preventDefault(); navigate(pages[next][0])
+            event.currentTarget.parentElement?.querySelector?.(`[data-ccg-page="${pages[next][0]}"]`)?.focus?.()
+          },
+        }, label, id === 'account' && unreadCount > 0
+          ? h('span', { className: 'ccg-tabBadge' },
+            h('span', { 'aria-hidden': 'true' }, String(unreadCount)),
+            srOnly(` ${t.unreadNotifications(unreadCount)}`))
+          : null)))
+      const pageBody = h('div', { className: 'ccg-page' },
+        tabs,
         h('div', { id: contentId, className: 'ccg-pageContent', role: 'tabpanel', 'aria-labelledby': tabId(view) },
-          h(CommandCodeCard, { ...props, pageView: view }), h(ManagementPanel, { ...props, pageView: view })))
+          h(CommandCodeCard, { ...props, chrome: workspace ? false : props.chrome, pageView: view, dashboardStyle, workspace }),
+          h(ManagementPanel, {
+          ...props, pageView: view, dashboardStyle, appearanceDisabled: mainStatus?.writable === false,
+          pluginVersion: version,
+          sidebarQuotaVisible: mainState.fields?.showSidebarQuota !== false,
+          composerQuotaVisible: mainState.fields?.showComposerQuota !== false,
+          composerQuotaStyle: resolveComposerQuotaStyle(mainState.fields?.composerQuotaStyle),
+          sidebarQuotaStyle: resolveSidebarQuotaStyle(mainState.fields?.sidebarQuotaStyle ?? props.sidebarQuotaStyle),
+          }),
+          workspace && view === 'account' && typeof props.sessionId === 'string' && props.sessionId !== ''
+            ? h('div', { className: 'ccg-root ccg-workspaceSession' },
+              h('section', { className: 'ccg-card' }, h(SessionUsagePanel, { t, sessionId: props.sessionId })))
+            : null))
+      if (!workspace) return pageBody
+      return h('main', {
+        className: 'ccg-console ccg-workspace', 'data-ccg-console': true, 'data-ccg-usage': true, 'data-ccg-management': true,
+        'data-ccg-active-view': view,
+        'aria-busy': usageBusy ? 'true' : undefined,
+      },
+        h('header', { className: 'ccg-consoleHead' },
+          h('div', { className: 'ccg-consoleTitleWrap' },
+            h('span', { className: 'ccg-consoleMark' }, h(CommandCodeMark, { size: 22 })),
+            h('div', null,
+              h('h2', { className: 'ccg-consoleTitle' }, t.consoleTitle),
+              subtitle === '' ? null : h('p', { className: 'ccg-hint' }, subtitle))),
+          h('div', { className: 'ccg-row ccg-consoleActions' },
+            subscriptionTag !== null
+              ? h(Tag, { tone: 'neutral' }, subscriptionTag)
+              : mainStatus?.plan ? h(Tag, { tone: 'info' }, mainStatus.plan.toUpperCase()) : null,
+            modelsFound > 0
+              ? h(Tag, { tone: 'success', className: 'ccg-tagIcon' }, [
+                IconCheck === undefined ? null : h(IconCheck, { key: 'icon', size: 14 }),
+                t.modelsReady(modelsFound),
+              ]) : null,
+            mainStatus === undefined || mainStatus === null ? null
+              : mainStatus.hasKey === true
+                ? h(Tag, { tone: 'success' }, mainStatus.keySource === 'environment' ? t.keyReadyEnv : t.keyReady)
+                : h(Tag, { tone: 'danger' }, t.keyMissing),
+            mainStatus?.writable === false ? h(Tag, { tone: 'danger' }, t.settingsUnavailable) : null,
+            version === undefined ? null : h('span', { className: 'ccg-muted' }, `v${version}`),
+            h(Button, { variant: 'ghost', size: 'sm', onClick: () => setGuideOverride(true) }, t.onboardingOpen),
+            h(Button, {
+              variant: 'outline', size: 'sm',
+              icon: IconRefresh === undefined ? null : h(IconRefresh, null),
+              disabled: usageBusy,
+              'aria-busy': usageBusy ? 'true' : undefined,
+              onClick: () => { void props.actions.refreshUsage() },
+            }, usageBusy ? t.usageLoading : t.usageRefresh))),
+        mainUsage.error === undefined || mainUsage.error === null
+          ? null
+          : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${mainUsage.error}`),
+        pageBody,
+        guideOpen ? h(OnboardingGuide, {
+          t, hasKey: mainStatus?.hasKey === true, plan: mainState.fields?.plan,
+          modelsFound, onFinish: finishGuide,
+        }) : null)
     }

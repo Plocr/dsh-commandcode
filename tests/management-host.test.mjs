@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
-import { apply, Config } from '../lib/index.js'
+import { apply, Config, PLUGIN_VERSION } from '../lib/index.js'
 
 const mounted = []
+const nativeFetch = globalThis.fetch
 const OWNER_PEER = Object.freeze({ principal: { kind: 'owner' } })
 afterEach(async () => {
   for (const host of mounted.splice(0)) host.dispose()
   await new Promise(setImmediate)
 })
-function mount(extra = {}) {
+function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-key' }) }, services = {}) {
   const config = { plan: 'goat', autoSync: false, ...extra }
   const providers = {}, effects = [], routes = []
   let revision = 0
   const settings = {
-    describe() { return [{ ns: 'commandcode-goat', revision, value: config }, { ns: 'llm-pi-ai', revision, value: { providers } }] },
+    describe() { return [{ ns: 'commandcode', revision, value: config }, { ns: 'llm-pi-ai', revision, value: { providers } }] },
     async mutate(ns, ops, expected) {
       assert.equal(expected, revision)
       const next = structuredClone(ns === 'llm-pi-ai' ? { providers } : config)
@@ -28,9 +29,9 @@ function mount(extra = {}) {
       revision++
     },
   }
-  const ctx = { settings, webServer: { register(route) { routes.push(route); return () => {} } },
-    credentials: { resolve: async () => ({ value: 'fake-key' }) }, logger: { info() {}, warn() {} },
-    fiber: { entry: { options: { id: 'commandcode-goat' } } },
+  const ctx = { ...services, settings, webServer: { register(route) { routes.push(route); return () => {} } },
+    credentials, logger: { info() {}, warn() {} },
+    fiber: { entry: { options: { id: 'commandcode' } } },
     get(name) { return this[name] }, on() {},
     inject(names, fn) { if (names.every((name) => this[name])) fn(this) },
     effect(fn) { const dispose = fn(); effects.push(dispose); return dispose },
@@ -52,13 +53,13 @@ function mount(extra = {}) {
 const models = [{ id: 'vendor/a', context_length: 100000, supported_endpoints: ['/chat/completions'] },
   { id: 'vendor/b', context_length: 200000, supported_endpoints: ['/chat/completions'] }]
 const entries = models.map((model) => ({ slug: model.id.replace('/', '-'), id: model.id, name: model.id, minPlanName: 'GOAT', vision: true, reasoning: true }))
-async function upstream(task, { list = () => models, credits } = {}) {
+async function upstream(task, { list = () => models, entries: catalogEntries = entries, credits } = {}) {
   const previous = fetch, calls = []
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init })
     if (String(url).includes('/models')) return { ok: true, json: async () => ({ data: list() }) }
     if (String(url).includes('/docs/')) {
-      const escaped = JSON.stringify(entries).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+      const escaped = JSON.stringify(catalogEntries).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
       return { ok: true, text: async () => `<script>self.__next_f.push([1,"${escaped}"])</script>` }
     }
     if (String(url).endsWith('/whoami')) return { ok: true, json: async () => ({ user: { id: 'fake' } }) }
@@ -71,6 +72,127 @@ async function upstream(task, { list = () => models, credits } = {}) {
 }
 
 describe('0.8 management host actions', () => {
+  it('annotates synced models with an official-catalog quota burn rate and persists its pricing evidence', async () => {
+    const priced = [{
+      ...entries[0], name: 'DeepSeek V4.1 Flash 1214 (latest)',
+      inputCost: 0.15, outputCost: 0.6, cacheReadCost: 0.003, cacheWriteCost: null,
+      tiers: [{ rates: { input: 0.15, output: 0.6, cacheRead: 0.003 } }],
+      timeOfDay: { effective: '2026-08-16T16:00:00Z', peak: { input: 0.3, output: 1.2, cacheRead: 0.006 },
+        offPeak: { input: 0.15, output: 0.6, cacheRead: 0.003 }, windows: '01–04 & 06–10 UTC, Mon–Fri' },
+    }]
+    const host = mount({ plan: 'goat' })
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      for (let read = 0; read < 2; read++) {
+        const state = (await host.call('/manage', { action: 'state' })).value
+        const model = state.models.find((entry) => entry.id === 'vendor/a')
+        assert.equal(model.quotaRate.kind, 'paid')
+        assert.ok(Math.abs(model.quotaRate.baseMultiplier - 0.276) < 1e-12)
+        assert.ok(Math.abs(model.quotaRate.peakMultiplier - 0.552) < 1e-12)
+        assert.equal(model.quotaRate.monthlyValue, 100)
+        assert.equal(state.pricingContext.plan, 'goat')
+        assert.equal(typeof state.pricingContext.capturedAt, 'number')
+        assert.equal(typeof model.pricing.base.input, 'number')
+      }
+    }, { list: () => [models[0]], entries: priced })
+  })
+
+  it('aggregates task usage through public sessionQuery while skipping side-chat subtrees and never returning prompt content', async () => {
+    const read = []
+    let activeReads = 0
+    let maxActiveReads = 0
+    const prompt = 'PRIVATE-PROMPT-CONTENT-MUST-NOT-LEAVE-HOST'
+    const rootEvents = [
+      { type: 'user/message', time: 1000, data: { content: [{ type: 'text', text: prompt }] } },
+      { type: 'assistant/message', time: 2000, data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: prompt }], source: { provider: 'commandcode-goat-autosync', model: 'vendor/a' } }, stream: [], usage: { inputTokens: 80, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 0, totalTokens: 105 } } },
+    ]
+    const host = mount({ autoSync: false }, undefined, {
+      sessionQuery: {
+        async listSessions() { return [{ header: { id: 'root-session' } }, { header: { id: 'child-session' } }] },
+        async traceSession(id) {
+          assert.equal(id, 'root-session')
+          return { target: { header: { id: 'root-session' } }, root: { header: { id: 'root-session' } }, ancestors: [], complete: true, descendants: [
+            { session: { header: { id: 'child-session', origin: 'subagent' } }, descendants: [] },
+            { session: { header: { id: 'side-session', origin: 'side' } }, descendants: [
+              { session: { header: { id: 'hidden-side-child', origin: 'subagent' } }, descendants: [] },
+            ] },
+          ] }
+        },
+        async readSession(id) {
+          activeReads += 1
+          maxActiveReads = Math.max(maxActiveReads, activeReads)
+          read.push(id)
+          await new Promise(setImmediate)
+          activeReads -= 1
+          if (id === 'root-session') return { session: { id, origin: undefined }, inheritedEventCount: 0, events: rootEvents }
+          if (id === 'child-session') return { session: { id, origin: 'subagent' }, inheritedEventCount: 0, events: [
+            { type: 'compaction/summary', time: 3000, data: { provider: 'commandcode-goat-anthropic', model: 'claude-child', usage: { inputTokens: 10, outputTokens: 5 }, summary: [{ type: 'text', text: prompt }] } },
+          ] }
+          throw new Error(`unexpected read of ${id}`)
+        },
+      },
+    })
+    const result = await host.call('/session-usage', { sessionId: 'root-session' })
+    assert.equal(result.ok, true)
+    assert.deepEqual(read, ['root-session', 'child-session'], 'side-chat origin and its subtree are not read')
+    assert.equal(result.value.totals.totalTokens, 120)
+    assert.equal(result.value.totals.branches, 1)
+    assert.equal(result.value.byModel.find((entry) => entry.model === 'claude-child').totalTokens, 15)
+    assert.deepEqual(result.value.byKind.map((entry) => entry.kind).sort(), ['assistant', 'compaction'])
+    assert.ok(result.value.gaps.some((gap) => gap.code === 'non-subagent-descendant-skipped' && gap.sessionId === 'side-session'))
+    assert.equal(result.value.pricing.status, 'unavailable')
+    assert.equal(result.value.privacy.stored, false)
+    assert.equal(JSON.stringify(result).includes(prompt), false, 'only accounting data crosses the bridge')
+    const account = await host.call('/session-usage', { scope: 'all' })
+    assert.equal(account.ok, true)
+    assert.equal(account.value.scope, 'account')
+    assert.equal(account.value.targetId, 'account')
+    assert.equal(account.value.totals.totalTokens, 120)
+    assert.deepEqual(read, ['root-session', 'child-session', 'root-session', 'child-session'], 'account scope reads each listed session once without invoking trace')
+    assert.equal(maxActiveReads, 1, 'complete raw logs are read one at a time and folded before the next clone')
+    assert.equal(JSON.stringify(account).includes(prompt), false)
+    const unavailable = await mount().call('/session-usage', { sessionId: 'any' })
+    assert.equal(unavailable.ok, false)
+    assert.equal(unavailable.code, 'session-usage-unavailable')
+  })
+
+  it('keeps a newly discovered model disabled while auto-enable is off until the user opts in, and never resets that choice on refresh', async () => {
+    const first = models[0]
+    const second = models[1]
+    const host = mount()
+    let list = [first]
+    const catalogEntries = [entries[0]]
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      assert.deepEqual(host.providers['commandcode-goat-autosync'].models.map((model) => model.id), ['vendor/a'])
+      await host.call('/manage', { action: 'options', options: { autoEnableNewModels: false } })
+      list = [first, second]
+      catalogEntries.splice(0, catalogEntries.length, entries[0], entries[1])
+      assert.equal((await host.call('/sync')).ok, true)
+      assert.deepEqual(host.providers['commandcode-goat-autosync'].models.map((model) => model.id), ['vendor/a'])
+      let state = (await host.call('/manage', { action: 'state' })).value
+      let beta = state.models.find((model) => model.id === 'vendor/b')
+      assert.equal(beta.autoDisabled, true)
+      assert.equal(beta.selected, false)
+      assert.equal(state.autoEnableNewModels, false)
+      // A second catalog refresh must not silently adopt the model into the
+      // known snapshot: it remains disabled until an explicit user opt-in.
+      assert.equal((await host.call('/sync')).ok, true)
+      state = (await host.call('/manage', { action: 'state' })).value
+      assert.equal(state.models.find((model) => model.id === 'vendor/b').autoDisabled, true)
+      await host.call('/manage', { action: 'preference', id: 'vendor/b', preference: { hidden: false } })
+      state = (await host.call('/manage', { action: 'state' })).value
+      beta = state.models.find((model) => model.id === 'vendor/b')
+      assert.equal(beta.autoDisabled, false)
+      assert.equal(beta.selected, true)
+      assert.equal((await host.call('/sync')).ok, true)
+      assert.deepEqual(host.providers['commandcode-goat-autosync'].models.map((model) => model.id), ['vendor/a', 'vendor/b'])
+      await host.call('/sync')
+      state = (await host.call('/manage', { action: 'state' })).value
+      assert.equal(state.models.find((model) => model.id === 'vendor/b').selected, true, 'manual opt-in survives later refreshes')
+    }, { list: () => list, entries: catalogEntries })
+  })
+
   it('returns a model preset to upstream defaults without mistaking its own previous output for a manual edit', async () => {
     const host = mount()
     await upstream(async () => {
@@ -80,7 +202,7 @@ describe('0.8 management host actions', () => {
       assert.equal(host.providers['commandcode-goat-autosync'].models[0].reasoningEfforts, false)
       await host.call('/manage', { action: 'preference', id: 'vendor/a', preference: { reasoningPreset: 'auto' } })
       await host.call('/sync')
-      assert.deepEqual(host.providers['commandcode-goat-autosync'].models[0].reasoningEfforts, { off: null, medium: 'medium' })
+      assert.deepEqual(host.providers['commandcode-goat-autosync'].models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', max: 'high' })
       const state = await host.call('/manage', { action: 'state' })
       assert.deepEqual(state.value.notifications.filter((event) => event.type === 'model'), [])
     })
@@ -179,7 +301,7 @@ describe('0.8 management host actions', () => {
       assert.equal(synced.ok, true)
       const published = host.providers['commandcode-goat-autosync'].models
       assert.equal(published.length, 1)
-      assert.deepEqual(published[0].reasoningEfforts, { off: null, high: 'high' })
+      assert.deepEqual(published[0].reasoningEfforts, { off: null, high: 'high', max: 'high' })
       assert.equal(calls.some((call) => /chat\/completions|messages$|responses$/.test(call.url)), false)
       const state = await host.call('/manage', { action: 'state' })
       assert.equal(state.value.models.length, 2)
@@ -224,5 +346,304 @@ describe('0.8 management host actions', () => {
       const state = await host.call('/manage', { action: 'state' })
       assert.deepEqual(state.value.notifications.filter((event) => event.type === 'model').map((event) => event.change).sort(), ['added', 'removed'])
     }, { list: () => current })
+  })
+})
+
+/** In-memory stand-in for the parts of DSH's credential service this card uses. */
+function credentialStore(initial, { writable = true } = {}) {
+  let stored = initial
+  const calls = []
+  const envValue = (ref) => {
+    const value = process.env[ref]
+    return typeof value === 'string' && value !== '' ? value : undefined
+  }
+  return {
+    calls,
+    peek: () => stored,
+    async resolve(ref) {
+      if (stored !== undefined) return { value: stored, source: 'store' }
+      const ambient = envValue(ref)
+      return ambient === undefined ? undefined : { value: ambient, source: 'env' }
+    },
+    async describe(ref) {
+      const ambient = envValue(ref)
+      const configured = stored !== undefined || ambient !== undefined
+      return {
+        configured,
+        writable,
+        ...(stored !== undefined ? { source: 'store', masked: `••••${stored.slice(-4)}` }
+          : ambient !== undefined ? { source: 'env' } : {}),
+      }
+    },
+    async set(ref, value) {
+      calls.push({ op: 'set', ref, value })
+      stored = value
+    },
+    async unset(ref) {
+      calls.push({ op: 'unset', ref })
+      stored = undefined
+    },
+  }
+}
+
+describe('API key configuration through the host bridge', () => {
+  const ENV = 'CC_APIKEY_HOST_TEST'
+
+  it('describes a stored key with source, writable and clear affordances but never the secret', async () => {
+    const store = credentialStore('sk-stored-secret-3456')
+    const host = mount({ targetApiKeyEnv: ENV }, store)
+    const status = await host.call('/describe')
+    assert.equal(status.ok, true)
+    assert.equal(status.value.apiKeyEnv, ENV)
+    assert.equal(status.value.hasKey, true)
+    assert.equal(status.value.keySource, 'credentials')
+    assert.equal(status.value.keyWritable, true)
+    assert.equal(status.value.keyCanClear, true)
+    assert.equal(status.value.keyMasked, '••••3456')
+    assert.equal(JSON.stringify(status).includes('sk-stored-secret-3456'), false)
+  })
+
+  it('never forwards a long host credential preview or its key prefix to the card', async () => {
+    const secret = 'user_V9TupSensitiveBody-ABCD'
+    const host = mount({ targetApiKeyEnv: ENV }, {
+      async resolve() { return { value: secret, source: 'store' } },
+      async describe() { return { configured: true, writable: true, source: 'store', masked: `user_V9Tup${'•'.repeat(160)}` } },
+    })
+    const status = await host.call('/describe')
+    assert.equal(status.ok, true)
+    assert.equal(status.value.keyMasked, '••••ABCD')
+    assert.equal(JSON.stringify(status).includes('user_V9Tup'), false)
+    assert.equal(JSON.stringify(status).includes('SensitiveBody'), false)
+    assert.equal(JSON.stringify(status).includes('•'.repeat(20)), false, 'long bullet previews never reach the client')
+  })
+
+  it('saves a trimmed key only to the credential store and returns a redacted status', async () => {
+    const store = credentialStore(undefined)
+    const host = mount({ targetApiKeyEnv: ENV }, store)
+    const result = await host.call('/manage', { action: 'api-key', op: 'save', apiKey: '  sk-new-secret-9876  ' })
+    assert.equal(result.ok, true)
+    assert.equal(result.value.configured, true)
+    assert.equal(result.value.source, 'credentials')
+    assert.equal(result.value.envName, ENV)
+    assert.equal(result.value.masked, '••••9876')
+    assert.equal(result.value.canClear, true)
+    assert.deepEqual(store.calls, [{ op: 'set', ref: ENV, value: 'sk-new-secret-9876' }])
+    assert.equal(store.peek(), 'sk-new-secret-9876')
+    assert.equal(JSON.stringify(result).includes('sk-new-secret-9876'), false)
+    assert.equal(JSON.stringify(host.config).includes('sk-new-secret-9876'), false)
+    const after = await host.call('/describe')
+    assert.equal(after.value.hasKey, true)
+    assert.equal(after.value.keySource, 'credentials')
+    assert.equal(after.value.keyMasked, '••••9876')
+  })
+
+  it('rejects empty, spaced, non-ASCII and oversized keys without touching the store', async () => {
+    const store = credentialStore(undefined)
+    const host = mount({ targetApiKeyEnv: ENV }, store)
+    for (const [apiKey, code] of [['', 'api-key-empty'], ['   ', 'api-key-empty'], ['sk bad key', 'api-key-invalid'],
+      ['sk-中文密钥', 'api-key-invalid'], ['sk-line\nbreak', 'api-key-invalid'], ['x'.repeat(16385), 'api-key-invalid']]) {
+      const result = await host.call('/manage', { action: 'api-key', op: 'save', apiKey })
+      assert.equal(result.ok, false)
+      assert.equal(result.code, code)
+      if (apiKey.trim() !== '') assert.equal(JSON.stringify(result).includes(apiKey.trim()), false)
+    }
+    assert.deepEqual(store.calls, [])
+  })
+
+  it('clears the stored copy while reporting an environment fallback as still active', async () => {
+    const previous = process.env[ENV]
+    process.env[ENV] = 'sk-env-only-4321'
+    try {
+      const store = credentialStore('sk-stored-1234')
+      const host = mount({ targetApiKeyEnv: ENV }, store)
+      const cleared = await host.call('/manage', { action: 'api-key', op: 'clear' })
+      assert.equal(cleared.ok, true)
+      assert.equal(cleared.value.configured, true)
+      assert.equal(cleared.value.source, 'environment')
+      assert.equal(cleared.value.canClear, false)
+      assert.equal(cleared.value.masked, undefined)
+      assert.deepEqual(store.calls, [{ op: 'unset', ref: ENV }])
+      assert.equal(store.peek(), undefined)
+      const status = await host.call('/describe')
+      assert.equal(status.value.hasKey, true)
+      assert.equal(status.value.keySource, 'environment')
+      assert.equal(status.value.keyCanClear, false)
+    } finally {
+      if (previous === undefined) delete process.env[ENV]
+      else process.env[ENV] = previous
+    }
+  })
+
+  it('reports a read-only or unavailable credential store without pretending to save', async () => {
+    const readOnly = credentialStore(undefined, { writable: false })
+    const blocked = mount({ targetApiKeyEnv: ENV }, readOnly)
+    for (const op of [{ op: 'save', apiKey: 'sk-test-1234' }, { op: 'clear' }]) {
+      const result = await blocked.call('/manage', { action: 'api-key', ...op })
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'credentials-read-only')
+    }
+    assert.deepEqual(readOnly.calls, [])
+
+    const unavailable = mount({ targetApiKeyEnv: ENV }, {})
+    const save = await unavailable.call('/manage', { action: 'api-key', op: 'save', apiKey: 'sk-test-1234' })
+    assert.equal(save.ok, false)
+    assert.equal(save.code, 'credentials-unavailable')
+    const clear = await unavailable.call('/manage', { action: 'api-key', op: 'clear' })
+    assert.equal(clear.ok, false)
+    assert.equal(clear.code, 'credentials-unavailable')
+    assert.equal(JSON.stringify(save).includes('sk-test-1234'), false)
+  })
+
+  it('lets a newly saved key override an environment fallback and become clearable', async () => {
+    const previous = process.env[ENV]
+    process.env[ENV] = 'sk-env-fallback-1111'
+    try {
+      const store = credentialStore(undefined)
+      const host = mount({ targetApiKeyEnv: ENV }, store)
+      const before = await host.call('/describe')
+      assert.equal(before.value.hasKey, true)
+      assert.equal(before.value.keySource, 'environment')
+      assert.equal(before.value.keyCanClear, false)
+      const saved = await host.call('/manage', { action: 'api-key', op: 'save', apiKey: 'sk-stored-override-2222' })
+      assert.equal(saved.ok, true)
+      assert.equal(saved.value.source, 'credentials')
+      assert.equal(saved.value.canClear, true)
+      assert.equal(store.peek(), 'sk-stored-override-2222')
+    } finally {
+      if (previous === undefined) delete process.env[ENV]
+      else process.env[ENV] = previous
+    }
+  })
+
+  it('verifies a key through read-only account endpoints and invalidates that proof when the key changes', async () => {
+    const store = credentialStore('sk-verify-me-1234')
+    const host = mount({ targetApiKeyEnv: ENV }, store)
+    await upstream(async () => {
+      const verified = await host.call('/manage', { action: 'api-key', op: 'verify' })
+      assert.equal(verified.ok, true)
+      assert.equal(verified.value.verified, true)
+      assert.equal(verified.value.source, 'credentials')
+      assert.ok(Number.isFinite(verified.value.verifiedAt))
+      assert.equal(verified.value.verifiedAccount, 'fake')
+      assert.equal(verified.value.verifiedPlan, 'GOAT')
+      assert.equal(JSON.stringify(verified).includes('sk-verify-me-1234'), false)
+      const described = await host.call('/describe')
+      assert.equal(described.value.keyVerifiedAt, verified.value.verifiedAt)
+      assert.equal(described.value.keyVerifiedPlan, 'GOAT')
+      assert.equal(described.value.keyVerifiedAccount, 'fake')
+      assert.equal(JSON.stringify(described).includes('sk-verify-me-1234'), false)
+
+      // Saving a different key clears the old proof until that key is verified.
+      await host.call('/manage', { action: 'api-key', op: 'save', apiKey: 'sk-different-5678' })
+      const afterReplace = await host.call('/describe')
+      assert.equal('keyVerifiedAt' in afterReplace.value, false)
+      await host.call('/manage', { action: 'api-key', op: 'verify' })
+      const reverified = await host.call('/describe')
+      assert.ok(Number.isFinite(reverified.value.keyVerifiedAt))
+      await host.call('/manage', { action: 'api-key', op: 'clear' })
+      const afterClear = await host.call('/describe')
+      assert.equal('keyVerifiedAt' in afterClear.value, false)
+    })
+  })
+
+  it('completes browser authorization through the host bridge, validates before replacing the key and returns only redacted proof', async () => {
+    const store = credentialStore('sk-previous-0000')
+    const host = mount({ targetApiKeyEnv: ENV, autoSync: false }, store)
+    await upstream(async () => {
+      const started = await host.call('/manage', { action: 'browser-auth', op: 'start' })
+      assert.equal(started.ok, true)
+      const auth = new URL(started.value.authorizeUrl)
+      assert.equal(`${auth.origin}${auth.pathname}`, 'https://commandcode.ai/studio/auth/cli')
+      const callback = new URL(auth.searchParams.get('callback'))
+      assert.equal(callback.hostname, '127.0.0.1')
+      const state = auth.searchParams.get('state')
+      const key = 'sk-browser-authorized-3456'
+      const redirected = await nativeFetch(`${callback}?apiKey=${encodeURIComponent(key)}&state=${encodeURIComponent(state)}&userId=u-browser&userName=fake&keyName=DSH`, { redirect: 'manual' })
+      assert.equal(redirected.status, 303)
+      const complete = redirected.headers.get('location')
+      const landed = await nativeFetch(new URL(complete, callback.origin))
+      assert.equal(landed.status, 200)
+      let status
+      for (let attempt = 0; attempt < 100; attempt++) {
+        status = await host.call('/manage', { action: 'browser-auth', op: 'status', attemptId: started.value.attemptId })
+        if (status.value?.status === 'succeeded' || status.value?.status === 'failed') break
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      assert.equal(status.value.status, 'succeeded')
+      assert.equal(status.value.key.source, 'credentials')
+      assert.equal(status.value.key.verifiedAccount, 'fake')
+      assert.equal(status.value.key.verifiedPlan, 'GOAT')
+      assert.equal(store.peek(), key)
+      assert.equal(JSON.stringify(status).includes(key), false, 'the authorized key never crosses the bridge')
+      assert.equal(JSON.stringify(status).includes(state), false, 'the callback state never crosses the bridge')
+      const described = await host.call('/describe')
+      assert.equal(described.value.keySource, 'credentials')
+      assert.equal(described.value.keyVerifiedAccount, 'fake')
+      assert.equal(JSON.stringify(described).includes(key), false)
+    })
+  })
+
+  it('reports a rejected key as a coded verification failure rather than a verified account', async () => {
+    const store = credentialStore('sk-rejected-9999')
+    const host = mount({ targetApiKeyEnv: ENV }, store)
+    const before = fetch
+    globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'invalid key' }), text: async () => 'invalid key' })
+    try {
+      const result = await host.call('/manage', { action: 'api-key', op: 'verify' })
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'api-key-rejected')
+      assert.equal(JSON.stringify(result).includes('sk-rejected-9999'), false)
+      const described = await host.call('/describe')
+      assert.equal('keyVerifiedAt' in described.value, false)
+    } finally {
+      globalThis.fetch = before
+    }
+  })
+
+  it('schedules a background sync after saving the first key when routes are still missing', async () => {
+    const store = credentialStore(undefined)
+    const host = mount({ targetApiKeyEnv: ENV, autoSync: true }, store)
+    await upstream(async () => {
+      const saved = await host.call('/manage', { action: 'api-key', op: 'save', apiKey: 'sk-first-key-2468' })
+      assert.equal(saved.ok, true)
+      for (let turn = 0; turn < 20 && host.providers['commandcode-goat-autosync'] === undefined; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      assert.ok(host.providers['commandcode-goat-autosync'], 'the missing provider route was published without another click')
+      assert.equal(saved.value.configured, true)
+    })
+  })
+
+  it('checks the official GitHub release through the authenticated management action without changing configuration', async () => {
+    const host = mount({ autoSync: false, plan: 'goat' })
+    const before = globalThis.fetch
+    const calls = []
+    const releaseUrl = 'https://github.com/Plocr/dsh-commandcode/releases/tag/v99.0.0'
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), init })
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          tag_name: 'v99.0.0', name: 'Future release', html_url: releaseUrl,
+          published_at: '2026-12-27T13:00:00Z', prerelease: false, body: 'NOT FOR THE UI',
+          assets: [{ browser_download_url: 'https://github.com/Plocr/dsh-commandcode/releases/download/v99.0.0/dsh-commandcode-99.0.0.tgz' }],
+        }),
+      }
+    }
+    try {
+      const answer = await host.call('/manage', { action: 'check-update' })
+      assert.equal(answer.ok, true)
+      assert.equal(answer.value.status, 'update-available')
+      assert.equal(answer.value.currentVersion, PLUGIN_VERSION)
+      assert.equal(answer.value.latestVersion, '99.0.0')
+      assert.equal(answer.value.releaseUrl, releaseUrl)
+      assert.equal(JSON.stringify(answer).includes('NOT FOR THE UI'), false)
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0].url, 'https://api.github.com/repos/Plocr/dsh-commandcode/releases/latest')
+      assert.equal(calls[0].init.method, 'GET')
+      assert.equal(calls[0].init.headers.Authorization, undefined)
+    } finally {
+      globalThis.fetch = before
+    }
   })
 })

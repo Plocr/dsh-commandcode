@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import {
   BRIDGE_PREFIX,
   MAX_BODY_BYTES,
+  acquireSharedBridgeRoutes,
   makeBridgeRoutes,
   readJsonBody,
 } from '../lib/bridge.js'
@@ -88,7 +89,6 @@ function deps(overrides = {}) {
     search: () => ({ registered: true, enabled: false, selected: undefined, held: false }),
     keyState: async () => ({ configured: true, source: 'credentials', envName: 'COMMANDCODE_API_KEY' }),
     tiers: () => [
-      { plan: 'go', models: 53, live: 53 },
       { plan: 'goat', models: 63, live: 62 },
       { plan: 'pro', models: 77, live: 75 },
       { plan: 'max', models: 85, live: 84 },
@@ -186,7 +186,7 @@ describe('makeBridgeRoutes', () => {
     assert.equal(res.statusCode, 200)
     const value = res.json.value
     assert.equal(value.plan, 'goat')
-    assert.deepEqual(value.plans, ['go', 'goat', 'pro', 'max'])
+    assert.deepEqual(value.plans, ['goat', 'pro', 'max'])
     assert.equal(value.hasKey, true)
     assert.equal(value.writable, true)
     assert.deepEqual(value.targets.openai, {
@@ -213,12 +213,12 @@ describe('makeBridgeRoutes', () => {
     assert.equal(value.search.registered, true)
   })
 
-  it('lists all four tiers with their quota, their page and their state', async () => {
+  it('lists all three selectable tiers with their quota, their page and their state', async () => {
     const routes = makeBridgeRoutes(deps())
     const res = await call(routes, '/describe', request())
     const value = res.json.value
-    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['go', 'goat', 'pro', 'max'])
-    assert.deepEqual(value.tiers.map((tier) => tier.title), ['Go', 'GOAT', 'Pro', 'Max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['goat', 'pro', 'max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.title), ['GOAT', 'Pro', 'Max'])
     const goat = value.tiers.find((tier) => tier.plan === 'goat')
     assert.equal(goat.provider, 'Command | goat')
     assert.equal(goat.docURL, 'https://commandcode.ai/docs/plans/goat')
@@ -246,6 +246,13 @@ describe('makeBridgeRoutes', () => {
     assert.equal(max.selected, false)
     assert.equal(max.subscribed, false)
     assert.equal(max.source, null)
+  })
+
+  it('surfaces a leftover Go route as stale without offering Go as a tier', async () => {
+    const routes = makeBridgeRoutes({ ...deps(), stale: () => [{ key: 'commandcode-go-autosync', plan: 'go', slot: 'openai', models: 69 }] })
+    const value = (await call(routes, '/describe', request())).json.value
+    assert.equal(value.tiers.some((tier) => tier.plan === 'go'), false)
+    assert.deepEqual(value.stale, [{ key: 'commandcode-go-autosync', plan: 'go', slot: 'openai', models: 69 }])
   })
 
   it('reports the tiers of other plans that still have routes, so nothing is a ghost', async () => {
@@ -381,5 +388,66 @@ describe('makeBridgeRoutes', () => {
     const routes = makeBridgeRoutes({ ...deps(), config: () => ({ plan: 'enterprise' }) })
     const value = (await call(routes, '/usage', request())).json.value
     assert.deepEqual(value, { failures: [], plan: { name: 'GOAT' } })
+  })
+})
+
+describe('shared bridge registration', () => {
+  it('registers one route table across owners and dispatches to the current owner until the last release', async () => {
+    const registered = []
+    const webServer = {
+      register(route) {
+        if (registered.some((entry) => entry.path === route.path)) throw new Error(`duplicate route ${route.path}`)
+        registered.push(route)
+        return () => {
+          const index = registered.indexOf(route)
+          if (index >= 0) registered.splice(index, 1)
+        }
+      },
+    }
+    const calls = []
+    const path = `${BRIDGE_PREFIX}/describe`
+    const routesA = [{ kind: 'exact', path, auth: 'required', handler: () => { calls.push('A') } }]
+    const routesB = [{ kind: 'exact', path, auth: 'required', handler: () => { calls.push('B') } }]
+    const releaseA = acquireSharedBridgeRoutes(webServer, routesA)
+    const releaseB = acquireSharedBridgeRoutes(webServer, routesB)
+    assert.equal(registered.length, 1)
+    assert.equal(registered[0].path, path)
+    await registered[0].handler({}, {}, {})
+    assert.deepEqual(calls, ['A'])
+    releaseA()
+    assert.equal(registered.length, 1, 'the second owner keeps the route table alive')
+    await registered[0].handler({}, {}, {})
+    assert.deepEqual(calls, ['A', 'B'])
+    releaseB()
+    assert.equal(registered.length, 0)
+  })
+
+  it('rolls back the already registered leading routes when a later register throws', () => {
+    const registered = []
+    let attempts = 0
+    const webServer = {
+      register(route) {
+        attempts += 1
+        if (attempts === 3) throw new Error('third route refused')
+        registered.push(route.path)
+        return () => {
+          const index = registered.indexOf(route.path)
+          if (index >= 0) registered.splice(index, 1)
+        }
+      },
+    }
+    const routes = ['describe', 'usage', 'manage'].map((tail) => ({
+      kind: 'exact', path: `${BRIDGE_PREFIX}/${tail}`, auth: 'required', handler: () => {},
+    }))
+    assert.throws(() => acquireSharedBridgeRoutes(webServer, routes), /third route refused/)
+    assert.equal(attempts, 3)
+    assert.deepEqual(registered, [], 'the first two registrations were released in reverse order')
+    // A clean retry is not poisoned by the failed shared-host entry.
+    const later = []
+    const retrying = { register(route) { later.push(route.path); return () => { later.pop() } } }
+    const release = acquireSharedBridgeRoutes(retrying, routes.slice(0, 1))
+    assert.deepEqual(later, [`${BRIDGE_PREFIX}/describe`])
+    release()
+    assert.deepEqual(later, [])
   })
 })

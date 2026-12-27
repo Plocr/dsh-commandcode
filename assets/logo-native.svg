@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title desc">
+  <title id="title">Command Code for DSH</title>
+  <desc id="desc">A rounded midnight-violet tile with a terminal prompt chevron feeding three ascending quota rails in mint, lavender and peach: command routing and subscription usage in one mark.</desc>
+  <defs>
+    <clipPath id="tile-clip">
+      <rect x="8" y="8" width="240" height="240" rx="54"/>
+    </clipPath>
+    <linearGradient id="tile-fill" x1="0.08" y1="0.04" x2="0.96" y2="0.98">
+      <stop offset="0" stop-color="#101528"/>
+      <stop offset="0.52" stop-color="#1e1b4e"/>
+      <stop offset="1" stop-color="#3d2db1"/>
+    </linearGradient>
+    <radialGradient id="violet-light" cx="0.24" cy="0.78" r="0.48">
+      <stop offset="0" stop-color="#705bff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#705bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mint-light" cx="0.80" cy="0.22" r="0.42">
+      <stop offset="0" stop-color="#79e5d0" stop-opacity="0.11"/>
+      <stop offset="1" stop-color="#79e5d0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0.08" y1="0.08" x2="0.92" y2="0.92">
+      <stop offset="0" stop-color="#ddd2ff" stop-opacity="0.58"/>
+      <stop offset="1" stop-color="#82e5d0" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="rail-five" x1="0" y1="78" x2="0" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#93f4da"/>
+      <stop offset="1" stop-color="#5bdbc5"/>
+    </linearGradient>
+    <linearGradient id="rail-week" x1="0" y1="116" x2="0" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c9b7ff"/>
+      <stop offset="1" stop-color="#9985ff"/>
+    </linearGradient>
+    <linearGradient id="rail-month" x1="0" y1="154" x2="0" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffc2a1"/>
+      <stop offset="1" stop-color="#ff9970"/>
+    </linearGradient>
+    <filter id="contact" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4.2"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#tile-clip)">
+    <rect x="8" y="8" width="240" height="240" fill="url(#tile-fill)"/>
+    <rect x="8" y="8" width="240" height="240" fill="url(#violet-light)"/>
+    <rect x="8" y="8" width="240" height="240" fill="url(#mint-light)"/>
+    <g fill="#060818" opacity="0.34" filter="url(#contact)" transform="translate(0 3)">
+      <path d="M55 88 89 128 55 168" fill="none" stroke="#060818" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="117" y="78" width="94" height="24" rx="12"/>
+      <rect x="117" y="116" width="73" height="24" rx="12"/>
+      <rect x="117" y="154" width="53" height="24" rx="12"/>
+    </g>
+    <path d="M55 88 89 128 55 168" fill="none" stroke="#f7f6f1" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="117" y="78" width="94" height="24" rx="12" fill="url(#rail-five)"/>
+    <rect x="117" y="116" width="73" height="24" rx="12" fill="url(#rail-week)"/>
+    <rect x="117" y="154" width="53" height="24" rx="12" fill="url(#rail-month)"/>
+  </g>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="none" stroke="url(#rim)" stroke-width="2"/>
+</svg>

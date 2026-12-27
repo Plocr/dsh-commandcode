@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { diagnoseModel } from '../lib/diagnostics.js'
+import { classifyDiagnostic, diagnoseModel } from '../lib/diagnostics.js'
 
 const target = { route: 'openai', model: 'fixture', key: 'provider-id', apiKey: 'fake-secret', baseURL: 'http://localhost:1/v1', timeoutMs: 100 }
 
@@ -160,4 +160,248 @@ it('cancels a pending stream and distinguishes deadline expiry', async () => {
   controller.abort()
   assert.equal((await operation).code, 'cancelled')
   assert.equal((await diagnoseModel({ ...target, mode: 'stream', timeoutMs: 5, fetch: pending })).code, 'timeout')
+})
+
+it('keeps an OpenAI trailing usage frame that arrives split across chunks', async () => {
+  const chunks = [
+    'data: {"choices":[{"delta":{"content":"pong"}}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":20,"comp',
+    'letion_tokens":2,"total_tokens":22}}\n\ndata: [DONE]\n\n',
+  ]
+  let cancelled = false
+  const result = await diagnoseModel({ ...target, timeoutMs: 2000, mode: 'stream', fetch: async () => new Response(new ReadableStream({
+    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)) },
+    cancel() { cancelled = true },
+  }), { status: 200 }) })
+  assert.equal(result.ok, true)
+  assert.equal(result.terminal, true)
+  assert.equal(result.route, 'openai')
+  assert.equal(result.events, 3)
+  assert.deepEqual(result.usage, { inputTokens: 20, outputTokens: 2, totalTokens: 22 })
+  assert.equal(cancelled, true)
+})
+
+it('does not lose the trailing usage frame to heartbeat comments after finish_reason', async () => {
+  const chunks = [
+    'data: {"choices":[{"delta":{"content":"pong"}}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+    ': keepalive\n\n',
+    ': still here\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":3,"total_tokens":33}}\n\n',
+  ]
+  let cancelled = false
+  const result = await diagnoseModel({ ...target, timeoutMs: 2000, mode: 'stream', fetch: async () => new Response(new ReadableStream({
+    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)) },
+    cancel() { cancelled = true },
+  }), { status: 200 }) })
+  assert.equal(result.ok, true)
+  assert.equal(result.terminal, true)
+  assert.deepEqual(result.usage, { inputTokens: 30, outputTokens: 3, totalTokens: 33 })
+  assert.equal(cancelled, true)
+})
+
+it('accepts a normal finish_reason end without a usage chunk, leaving usage absent', async () => {
+  const chunks = [
+    'data: {"choices":[{"delta":{"content":"pong"}}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+  ]
+  const result = await diagnoseModel({ ...target, timeoutMs: 2000, mode: 'stream', fetch: async () => new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk))
+      controller.close()
+    },
+  }), { status: 200 }) })
+  assert.equal(result.ok, true)
+  assert.equal(result.terminal, true)
+  assert.equal(result.events, 2)
+  assert.equal(Object.hasOwn(result, 'usage'), false)
+})
+
+it('ends an open finish_reason stream after the short grace window when no usage follows', async () => {
+  const chunks = [
+    'data: {"choices":[{"delta":{"content":"pong"}}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+  ]
+  let cancelled = false
+  const started = Date.now()
+  const result = await diagnoseModel({ ...target, timeoutMs: 5000, mode: 'stream', fetch: async () => new Response(new ReadableStream({
+    start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)) },
+    cancel() { cancelled = true },
+  }), { status: 200 }) })
+  assert.equal(result.ok, true)
+  assert.equal(result.terminal, true)
+  assert.equal(Object.hasOwn(result, 'usage'), false)
+  assert.equal(cancelled, true)
+  assert.ok(Date.now() - started < 2000, 'the 250ms grace ends promptly instead of waiting for the caller deadline')
+})
+
+it('keeps usage and events measured before a timeout', async () => {
+  const text = 'data: {"choices":[{"delta":{"content":"pong"}}],"usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}\n\n'
+  const result = await diagnoseModel({ ...target, timeoutMs: 40, mode: 'stream', fetch: async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode(text)) },
+  }), { status: 200 }) })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'timeout')
+  assert.equal(result.route, 'openai')
+  assert.equal(result.events, 1)
+  assert.equal(result.terminal, false)
+  assert.deepEqual(result.usage, { inputTokens: 5, outputTokens: 1, totalTokens: 6 })
+})
+
+it('keeps usage or terminal state already measured when the caller cancels', async () => {
+  const scenarios = [
+    {
+      name: 'usage',
+      text: 'data: {"choices":[{"delta":{"content":"pong"}}],"usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}\n\n',
+      events: 1,
+      terminal: false,
+      usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 },
+    },
+    {
+      name: 'terminal',
+      text: 'data: {"choices":[{"delta":{"content":"pong"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+      events: 2,
+      terminal: true,
+    },
+  ]
+  for (const scenario of scenarios) {
+    const controller = new AbortController()
+    let pulls = 0
+    let reachedIdle
+    const idle = new Promise((resolve) => { reachedIdle = resolve })
+    const pending = diagnoseModel({ ...target, timeoutMs: 5000, mode: 'stream', signal: controller.signal, fetch: async () => new Response(new ReadableStream({
+      pull(stream) {
+        pulls += 1
+        if (pulls === 1) stream.enqueue(new TextEncoder().encode(scenario.text))
+        else reachedIdle()
+      },
+    }), { status: 200 }) })
+    await idle
+    // Let the already-delivered chunk be decoded and folded into the partial state.
+    await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setImmediate(resolve))
+    controller.abort()
+    const result = await pending
+    assert.equal(result.ok, false, scenario.name)
+    assert.equal(result.code, 'cancelled', scenario.name)
+    assert.equal(result.route, 'openai', scenario.name)
+    assert.equal(result.events, scenario.events, scenario.name)
+    assert.equal(result.terminal, scenario.terminal, scenario.name)
+    if (scenario.usage === undefined) assert.equal(Object.hasOwn(result, 'usage'), false, scenario.name)
+    else assert.deepEqual(result.usage, scenario.usage, scenario.name)
+  }
+})
+
+it('keeps the route on tool and error diagnosis results', async () => {
+  const tools = await diagnoseModel({ ...target, route: 'anthropic', mode: 'tools', fetch: async () => Response.json({
+    content: [{ type: 'tool_use', name: 'diagnostic_ping', input: {} }],
+  }) })
+  assert.equal(tools.ok, true)
+  assert.equal(tools.route, 'anthropic')
+  assert.equal(tools.model, 'fixture')
+  const failed = await diagnoseModel({ ...target, route: 'responses', mode: 'tools', fetch: async () => new Response('{"error":"nope"}', { status: 401 }) })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.status, 401)
+  assert.equal(failed.route, 'responses')
+  const connection = await diagnoseModel({ ...target, route: 'openai', mode: 'connection', fetch: async () => Response.json({ ok: true }) })
+  assert.equal(connection.route, 'openai')
+})
+
+it('scans a large chunked stream incrementally instead of reparsing the whole body per chunk', async () => {
+  const frame = 'data: {"choices":[{"delta":{"content":"x"}}]}\n\n'
+  const usageFrame = 'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}\n\n'
+  const count = Math.floor((1000 * 1024) / Buffer.byteLength(frame))
+  const body = frame.repeat(count) + usageFrame + 'data: [DONE]\n\n'
+  const bytes = new TextEncoder().encode(body)
+  assert.ok(bytes.byteLength <= 1024 * 1024, 'the fixture stays under the diagnostic limit')
+  const chunkSize = 64
+  let cancelled = false
+  const started = performance.now()
+  const result = await diagnoseModel({ ...target, timeoutMs: 20_000, mode: 'stream', fetch: async () => new Response(new ReadableStream({
+    start(controller) {
+      for (let at = 0; at < bytes.byteLength; at += chunkSize) controller.enqueue(bytes.subarray(at, at + chunkSize))
+    },
+    cancel() { cancelled = true },
+  }), { status: 200 }) })
+  const elapsed = performance.now() - started
+  assert.equal(result.ok, true)
+  assert.equal(result.terminal, true)
+  assert.equal(result.events, count + 1)
+  assert.deepEqual(result.usage, { inputTokens: 10, outputTokens: 2, totalTokens: 12 })
+  assert.equal(cancelled, true)
+  assert.ok(elapsed < 3000, `1 MiB stream parsed incrementally (took ${Math.round(elapsed)}ms)`)
+})
+
+it('sends the selected reasoning effort in each protocol probe and reports it on the result', async () => {
+  const bodies = []
+  const okBody = {
+    openai: { choices: [{ message: { tool_calls: [{ function: { name: 'diagnostic_ping', arguments: '{}' } }] } }] },
+    responses: { output: [{ type: 'function_call', name: 'diagnostic_ping', arguments: '{}' }] },
+    anthropic: { content: [{ type: 'tool_use', name: 'diagnostic_ping', input: {} }] },
+  }
+  const effortCases = [
+    ['openai', 'medium', 'medium', (body) => assert.equal(body.reasoning_effort, 'medium')],
+    ['responses', 'high', 'high', (body) => assert.deepEqual(body.reasoning, { effort: 'high' })],
+    ['anthropic', 'low', 'low', (body) => {
+      assert.deepEqual(body.thinking, { type: 'adaptive', display: 'summarized' })
+      assert.deepEqual(body.output_config, { effort: 'low' })
+    }],
+  ]
+  for (const [route, effort, effortWire, verify] of effortCases) {
+    const result = await diagnoseModel({
+      ...target, route, mode: 'tools', effort, effortWire, adaptiveThinking: route === 'anthropic',
+      fetch: async (_url, request) => {
+        const body = JSON.parse(request.body)
+        bodies.push({ route, body })
+        verify(body)
+        assert.equal(body.max_tokens ?? body.max_output_tokens, 1024)
+        return Response.json(okBody[route])
+      },
+    })
+    assert.equal(result.ok, true, route)
+    assert.equal(result.effort, effort)
+    assert.equal(result.effortWire, effortWire)
+    assert.equal(result.classification, 'accepted')
+  }
+  assert.deepEqual(bodies.map((entry) => entry.route), ['openai', 'responses', 'anthropic'])
+})
+
+it('maps an explicit off effort to each protocol disable form and leaves Chat effort absent', async () => {
+  const seen = {}
+  for (const route of ['openai', 'responses', 'anthropic']) {
+    const result = await diagnoseModel({
+      ...target, route, mode: 'tools', effort: 'off', effortWire: null, adaptiveThinking: route === 'anthropic',
+      fetch: async (_url, request) => {
+        const body = JSON.parse(request.body)
+        seen[route] = body
+        const payload = route === 'responses' ? { output: [{ type: 'function_call', name: 'diagnostic_ping', arguments: '{}' }] }
+          : route === 'anthropic' ? { content: [{ type: 'tool_use', name: 'diagnostic_ping', input: {} }] }
+            : { choices: [{ message: { tool_calls: [{ function: { name: 'diagnostic_ping', arguments: '{}' } }] } }] }
+        return Response.json(payload)
+      },
+    })
+    assert.equal(result.ok, true, route)
+    assert.equal(result.effort, 'off')
+  }
+  assert.equal('reasoning_effort' in seen.openai, false)
+  assert.deepEqual(seen.responses.reasoning, { effort: 'none' })
+  assert.deepEqual(seen.anthropic.thinking, { type: 'disabled' })
+})
+
+it('classifies effort and credential rejections without treating them as an accepted level', async () => {
+  assert.equal(classifyDiagnostic({ ok: true }), 'accepted')
+  assert.equal(classifyDiagnostic({ status: 400, text: '{"error":"unsupported parameter reasoning_effort"}' }), 'effort-rejected')
+  assert.equal(classifyDiagnostic({ status: 422, text: '{"message":"invalid_value: effort max"}' }), 'effort-rejected')
+  assert.equal(classifyDiagnostic({ status: 401, text: 'invalid api key' }), 'credential-invalid')
+  assert.equal(classifyDiagnostic({ status: 429, text: 'slow down' }), 'rate-limited')
+  assert.equal(classifyDiagnostic({ status: 400, text: 'model not found' }), 'model-unavailable')
+  assert.equal(classifyDiagnostic({ code: 'timeout' }), 'timeout')
+  const rejected = await diagnoseModel({
+    ...target, mode: 'tools', effort: 'high', effortWire: 'high',
+    fetch: async () => new Response('{"error":"unsupported parameter reasoning_effort"}', { status: 400 }),
+  })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.classification, 'effort-rejected')
+  assert.equal(rejected.effort, 'high')
 })

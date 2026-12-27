@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import z from '@deepseek-ai/schemastery'
 
 import {
   DEFAULT_OPENAI_COMPAT,
+  COMMAND_CODE_RETRY_POLICY,
   LLM_PI_AI_NS,
   SYNC_CODES,
   SyncError,
@@ -35,7 +37,7 @@ function applyOp(section, op) {
  * plugin depends on: `describe` returns resolved sections, `mutate` applies
  * path ops, and a write carries the revision it read.
  */
-function fakeSettings({ value = {}, writable = true, registered = true, conflicts = 0, onConflict, onMutate, entries } = {}) {
+function fakeSettings({ value = {}, writable = true, registered = true, conflicts = 0, onConflict, onMutate, entries, schema } = {}) {
   const state = { value, revision: 7, writes: [], remainingConflicts: conflicts }
   return {
     writable,
@@ -51,7 +53,7 @@ function fakeSettings({ value = {}, writable = true, registered = true, conflict
         ns: LLM_PI_AI_NS,
         value: state.value,
         revision: state.revision,
-        schema: { type: 'object', dict: { providers: {} } },
+        schema: schema ?? { type: 'object', dict: { providers: {} } },
       }]
     },
     async mutate(ns, ops, revision) {
@@ -70,12 +72,107 @@ function fakeSettings({ value = {}, writable = true, registered = true, conflict
   }
 }
 
+/**
+ * dsh 0.4's settings service returns Schemastery `toJSON()` graphs
+ * (`{ uid, refs }`) after filtering the Config schema down to its volatile
+ * fields and projecting the runtime value through that filtered form. These
+ * helpers mirror `dsh-settings/src/schema.ts` (0.4.0-alpha.1) so descriptors
+ * below have the shape the real host sends, rather than a plain `{ dict }`
+ * stand-in that would hide the projection bug this suite guards against.
+ */
+function plainFormSchema(schema) {
+  const result = new z(schema.toJSON())
+  const walk = (node) => {
+    delete node.meta.volatile
+    if (node.meta.role === 'secret') { delete node.meta.default; delete node.meta.required }
+    for (const child of Object.values(node.dict ?? {})) walk(child)
+    if (node.inner) walk(node.inner)
+    for (const child of node.list ?? []) walk(child)
+  }
+  walk(result)
+  return result
+}
+
+function volatileForm(schema) {
+  if (schema.meta.volatile) return plainFormSchema(schema)
+  if (schema.type === 'object') {
+    const dict = Object.fromEntries(Object.entries(schema.dict ?? {}).flatMap(([key, child]) => {
+      const field = volatileForm(child)
+      return field === undefined ? [] : [[key, field]]
+    }))
+    return Object.keys(dict).length === 0 ? undefined : z.object(dict)
+  }
+  return undefined
+}
+
+function projectForm(schema, value) {
+  if (schema.type === 'object' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return Object.fromEntries(Object.entries(schema.dict ?? {}).flatMap(([key, child]) => {
+      const field = value[key]
+      return field === undefined ? [] : [[key, projectForm(child, field)]]
+    }))
+  }
+  return value
+}
+
+const DESCRIPTOR_MODEL = z.object({
+  id: z.string().required(),
+  name: z.string(),
+  contextWindow: z.number(),
+  input: z.array(z.union(['text', 'image'])),
+  reasoningEfforts: z.union([z.const(false), z.dict(z.union([z.string(), z.const(null)]))]),
+  compat: z.object({ forceAdaptiveThinking: z.boolean(), supportsStrictTools: z.boolean() }),
+})
+const DESCRIPTOR_PROFILE = z.object({
+  apiKeyEnv: z.string().role('credential-ref'),
+  displayName: z.string(),
+  api: z.union(['openai-completions', 'anthropic-messages', 'openai-responses']),
+  baseURL: z.string(),
+  models: z.array(DESCRIPTOR_MODEL),
+  compat: z.object({
+    thinkingFormat: z.union(['openai']),
+    supportsReasoningEffort: z.boolean(),
+    supportsDeveloperRole: z.boolean(),
+    maxTokensField: z.union(['max_tokens']),
+  }),
+  defaultContextWindow: z.number().default(1_000_000),
+  defaultMaxTokens: z.number().default(128_000),
+  defaultInput: z.array(z.union(['text', 'image'])).default(['text']),
+})
+const DESCRIPTOR_CONFIG = z.object({ providers: z.dict(DESCRIPTOR_PROFILE).default({}).volatile() })
+const DESCRIPTOR_PROVIDER_CONFIG = z.object({
+  provider: z.string().required(),
+  ...Object.fromEntries(Object.entries(DESCRIPTOR_PROFILE.dict).map(([field, schema]) => [field, schema.volatile()])),
+})
+
+/** One `settings.describe()` descriptor in the dsh 0.4 shape. */
+function dsh04Descriptor(ns, form, value, revision = 7) {
+  return { ns, revision, autoGenerate: true, applies: 'live', schema: form.toJSON(), value: projectForm(form, value) }
+}
+
 const ENTRIES = [
   { id: 'vendor/a', name: 'A', input: ['text'] },
   { id: 'claude-b', name: 'B', input: ['text', 'image'] },
 ]
 
 describe('buildRouteProfile', () => {
+  it('emits the patient bounded reconnect policy only when the host supports retryPolicy and the preference is on', () => {
+    for (const route of ['openai', 'anthropic', 'responses']) {
+      const supported = buildRouteProfile({
+        key: `commandcode-goat-${route}`, route, entries: ENTRIES, plan: 'goat',
+        cfg: { __retryPolicySupported: true },
+      })
+      assert.deepEqual(supported.retryPolicy, COMMAND_CODE_RETRY_POLICY)
+      assert.equal(supported.retryPolicy.mode, 'normal')
+      assert.equal(supported.retryPolicy.maxRetries, 8)
+      assert.deepEqual(supported.retryPolicy.retryableCodes, ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'])
+      assert.equal(supported.retryPolicy.retryableCodes.includes('INVALID_TOOL_ARGUMENTS'), false, 'malformed tool arguments are deterministic and not retried')
+      assert.deepEqual(supported.retryPolicy.backoff, { initialDelayMs: 750, maxDelayMs: 15_000, jitterRatio: 0.2 })
+      assert.equal('retryPolicy' in buildRouteProfile({ key: 'k', route, entries: ENTRIES, plan: 'goat' }), false, 'unknown host keeps DSH defaults')
+      assert.equal('retryPolicy' in buildRouteProfile({ key: 'k', route, entries: ENTRIES, plan: 'goat', cfg: { __retryPolicySupported: true, resilientModelRetries: false } }), false, 'explicit opt-out restores DSH defaults')
+    }
+  })
+
   it('states everything a route needs to be served', () => {
     const profile = buildRouteProfile({ key: 'commandcode-goat-autosync', route: 'openai', entries: ENTRIES, plan: 'goat' })
     assert.equal(profile.api, 'openai-completions')
@@ -166,6 +263,51 @@ describe('buildRouteProfile', () => {
   })
 })
 
+describe('reasoning defaults on generated routes', () => {
+  const reasoningModel = { id: 'vendor/reasoner', input: ['text'], reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }
+  const nonReasoningModel = { id: 'vendor/plain', input: ['text'], reasoningEfforts: false }
+
+  it('writes the configured route default only when every published model declares that level', () => {
+    const safe = buildRouteProfile({ key: 'k', route: 'anthropic', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'medium' } })
+    assert.equal(safe.reasoning, 'medium')
+    const auto = buildRouteProfile({ key: 'k', route: 'anthropic', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'auto' } })
+    assert.equal('reasoning' in auto, false)
+    const missingLevel = buildRouteProfile({ key: 'k', route: 'anthropic', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'auto' } })
+    assert.equal('reasoning' in missingLevel, false)
+
+    // A mixed route cannot carry profile.reasoning: DSH would apply it to the
+    // non-reasoning model too and reject the request.
+    const mixed = buildRouteProfile({ key: 'k', route: 'openai', entries: [reasoningModel, nonReasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'medium' } })
+    assert.equal('reasoning' in mixed, false)
+    const onlyReasoning = buildRouteProfile({ key: 'k', route: 'openai', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'high' } })
+    assert.equal(onlyReasoning.reasoning, 'high')
+    const invalid = buildRouteProfile({ key: 'k', route: 'anthropic', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'xhigh' } })
+    assert.equal('reasoning' in invalid, false)
+  })
+
+  it('refreshes or removes a generated default while preserving an unsupported hand-written level', async () => {
+    const existing = {
+      apiKeyEnv: 'COMMANDCODE_API_KEY', api: 'anthropic-messages', baseURL: 'https://api.commandcode.ai/provider',
+      displayName: 'Command | goat · Claude', defaultContextWindow: 131072, defaultMaxTokens: 32768, defaultInput: ['text'],
+      reasoning: 'low', models: [],
+    }
+    const settings = fakeSettings({ value: { providers: { k: structuredClone(existing) } } })
+    const profile = buildRouteProfile({ key: 'k', route: 'anthropic', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'medium' } })
+    await upsertProvider({ settings, key: 'k', profile })
+    assert.equal(settings.value.providers.k.reasoning, 'medium')
+
+    // Selecting "auto" removes the plugin-owned default.
+    const clearProfile = buildRouteProfile({ key: 'k', route: 'anthropic', entries: [reasoningModel], plan: 'goat', cfg: { defaultReasoningEffort: 'auto' } })
+    await upsertProvider({ settings, key: 'k', profile: clearProfile })
+    assert.equal('reasoning' in settings.value.providers.k, false)
+
+    // A hand-written value outside the levels this plugin owns is not touched.
+    settings.value.providers.k.reasoning = 'xhigh'
+    await upsertProvider({ settings, key: 'k', profile })
+    assert.equal(settings.value.providers.k.reasoning, 'xhigh')
+  })
+})
+
 describe('piAiSection', () => {
   it('returns undefined when the service or the namespace is absent', () => {
     assert.equal(piAiSection(undefined), undefined)
@@ -181,6 +323,28 @@ describe('piAiSection', () => {
       entries: [{ ns: 'pi-ai', revision: 3, value: { providers: {} }, schema: { type: 'object', dict: { providers: {} } } }],
     })
     assert.equal(piAiSection(renamed)?.ns, 'pi-ai')
+  })
+
+  it('finds a renamed section through the dsh 0.4 toJSON refs graph', () => {
+    // dsh 0.4 serializes the volatile form, so `providers` is not a direct
+    // `schema.dict.providers` member: the root dict holds a uid into `refs`.
+    const adapter = dsh04Descriptor('pi-ai-renamed', volatileForm(DESCRIPTOR_CONFIG), { providers: {} })
+    const row = dsh04Descriptor('llm-pi-ai-team', volatileForm(DESCRIPTOR_PROVIDER_CONFIG), {
+      provider: 'team',
+      displayName: 'Team Gateway',
+      apiKeyEnv: 'TEAM_KEY',
+      api: 'openai-completions',
+      baseURL: 'https://team.example/v1',
+      models: [{ id: 'team/large' }],
+    })
+    assert.equal(adapter.schema.dict, undefined, 'the descriptor really is the new refs shape')
+    const root = adapter.schema.refs[adapter.schema.uid]
+    assert.equal(typeof root.dict.providers, 'number')
+    assert.equal(adapter.schema.refs[root.dict.providers].type, 'dict')
+    // The provider row's form is a flat object, not the adapter section.
+    const rowRoot = row.schema.refs[row.schema.uid]
+    assert.equal('providers' in rowRoot.dict, false)
+    assert.equal(piAiSection({ describe: () => [row, adapter] })?.ns, 'pi-ai-renamed')
   })
 
   it('reads an empty section when the provider serves nothing yet', () => {
@@ -202,6 +366,43 @@ describe('piAiSection', () => {
     assert.deepEqual(providerRowCollisions(settings, ['commandcode-goat-autosync', 'commandcode-goat-anthropic']), ['llm-pi-ai-commandcode-team -> commandcode-goat-autosync'])
     assert.deepEqual(providerRowCollisions(settings, ['other']), [])
     assert.deepEqual(providerRowCollisions(undefined, ['x']), [])
+  })
+})
+
+describe('providerRowCollisions (dsh 0.4 descriptors)', () => {
+  const key = 'commandcode-goat-autosync'
+
+  it('recognises a provider row whose route key the settings projection dropped', () => {
+    const profile = buildRouteProfile({ key, route: 'openai', entries: ENTRIES, plan: 'goat' })
+    const adapter = dsh04Descriptor(LLM_PI_AI_NS, volatileForm(DESCRIPTOR_CONFIG), { providers: { [key]: profile } })
+    const row = dsh04Descriptor('llm-pi-ai-team-gateway', volatileForm(DESCRIPTOR_PROVIDER_CONFIG), {
+      provider: key,
+      ...profile,
+    })
+    // This is the real dsh 0.4 descriptor: `provider` is not volatile, so it is
+    // gone from the schema dict and from the projected value; only the rest of
+    // the copied profile still ties the row to the generated route.
+    assert.equal('provider' in row.value, false)
+    const rowRoot = row.schema.refs[row.schema.uid]
+    assert.equal('provider' in rowRoot.dict, false)
+    assert.equal(typeof rowRoot.dict.baseURL, 'number')
+    assert.deepEqual(
+      providerRowCollisions({ describe: () => [adapter, row] }, [key, 'commandcode-goat-anthropic']),
+      [`llm-pi-ai-team-gateway -> ${key}`],
+    )
+  })
+
+  it('does not attribute a provider row that mirrors no generated route', () => {
+    const profile = buildRouteProfile({ key, route: 'openai', entries: ENTRIES, plan: 'goat' })
+    const unrelated = buildRouteProfile({
+      key: 'team-gateway', route: 'openai', entries: [{ id: 'team/large', input: ['text'] }], plan: 'goat',
+    })
+    const adapter = dsh04Descriptor(LLM_PI_AI_NS, volatileForm(DESCRIPTOR_CONFIG), { providers: { [key]: profile } })
+    const row = dsh04Descriptor('llm-pi-ai-team-gateway', volatileForm(DESCRIPTOR_PROVIDER_CONFIG), {
+      provider: key,
+      ...unrelated,
+    })
+    assert.deepEqual(providerRowCollisions({ describe: () => [adapter, row] }, [key]), [])
   })
 })
 
@@ -501,6 +702,32 @@ describe('concurrent settings edits', () => {
 describe('syncPlan', () => {
   const routes = { openai: ENTRIES, anthropic: [], responses: [] }
 
+  it('writes the patient retry policy only on supporting hosts, removes it on opt-out, and preserves a hand-written policy', async () => {
+    const key = 'commandcode-goat-autosync'
+    const settings = fakeSettings({ schema: { type: 'object', dict: { providers: {}, retryPolicy: { type: 'object' } } } })
+    await syncPlan({ settings, plan: 'goat', routes, cfg: {} })
+    assert.deepEqual(settings.value.providers[key].retryPolicy, COMMAND_CODE_RETRY_POLICY)
+    settings.value.providers[key].retryPolicy = {
+      ...COMMAND_CODE_RETRY_POLICY,
+      retryableCodes: ['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+    }
+    await syncPlan({ settings, plan: 'goat', routes, cfg: {} })
+    assert.deepEqual(settings.value.providers[key].retryPolicy, COMMAND_CODE_RETRY_POLICY, 'the previous generated policy is upgraded, not mistaken for a hand-written override')
+    await syncPlan({ settings, plan: 'goat', routes, cfg: { resilientModelRetries: false } })
+    assert.equal('retryPolicy' in settings.value.providers[key], false, 'turning the preference off removes only the generated policy')
+    const custom = { mode: 'normal', maxRetries: 2, retryableCodes: ['SERVER'], backoff: { initialDelayMs: 100, maxDelayMs: 500, jitterRatio: 0 } }
+    settings.value.providers[key].retryPolicy = structuredClone(custom)
+    await syncPlan({ settings, plan: 'goat', routes, cfg: {} })
+    assert.deepEqual(settings.value.providers[key].retryPolicy, custom, 'a hand-written route policy is never overwritten by the generated default')
+  })
+
+  it('does not emit retryPolicy into a host schema that does not understand the field', async () => {
+    const key = 'commandcode-goat-autosync'
+    const settings = fakeSettings()
+    await syncPlan({ settings, plan: 'goat', routes, cfg: {} })
+    assert.equal('retryPolicy' in settings.value.providers[key], false)
+  })
+
   it('keeps an empty route with hand-edited configuration or models', async () => {
     const key = 'commandcode-goat-anthropic'
     for (const customized of [
@@ -787,6 +1014,89 @@ describe('pruneGeneratedRoutes', () => {
     } } })
     const protectedResult = await pruneGeneratedRoutes({ settings: custom, plan: 'goat', previousInventories })
     assert.deepEqual(protectedResult.protected, ['commandcode-pro-autosync'])
+  })
+
+  it('uses the configured deployment target as the generated baseline when cfg is passed', async () => {
+    const cfg = {
+      targetApiKeyEnv: 'TEAM_KEY',
+      targetBaseURL: 'https://gateway.team.example/v1',
+      targetCompat: { requiresToolsWithToolHistory: true },
+      targetAnthropicCompat: { supportsMessageThreads: true },
+      targetResponsesCompat: { supportsDeveloperRole: true },
+    }
+    const build = () => ({
+      'commandcode-pro-autosync': buildRouteProfile({ key: 'commandcode-pro-autosync', route: 'openai', entries: [{ id: 'a' }], plan: 'pro', cfg }),
+      'commandcode-pro-anthropic': buildRouteProfile({ key: 'commandcode-pro-anthropic', route: 'anthropic', entries: [{ id: 'claude-a' }], plan: 'pro', cfg }),
+      'commandcode-pro-responses': buildRouteProfile({ key: 'commandcode-pro-responses', route: 'responses', entries: [{ id: 'gpt-a' }], plan: 'pro', cfg }),
+    })
+    const settings = fakeSettings({ value: { providers: build() } })
+    const result = await pruneGeneratedRoutes({ settings, plan: 'goat', cfg })
+    assert.deepEqual(result.removed.sort(), [
+      'commandcode-pro-anthropic', 'commandcode-pro-autosync', 'commandcode-pro-responses',
+    ])
+    assert.deepEqual(result.protected, [])
+
+    // Without cfg every one of those target fields looks hand-written: the
+    // generated baseline is still the built-in default profile.
+    const blind = fakeSettings({ value: { providers: build() } })
+    const withoutCfg = await pruneGeneratedRoutes({ settings: blind, plan: 'goat' })
+    assert.deepEqual(withoutCfg.removed, [])
+    assert.deepEqual(withoutCfg.protected.sort(), [
+      'commandcode-pro-anthropic', 'commandcode-pro-autosync', 'commandcode-pro-responses',
+    ])
+  })
+
+  it('recognises the versioned Anthropic baseURL earlier releases wrote as plugin-owned', async () => {
+    for (const cfg of [{}, { targetBaseURL: 'https://api.commandcode.ai/provider/v1' }]) {
+      const generated = buildRouteProfile({
+        key: 'commandcode-pro-anthropic', route: 'anthropic', entries: [{ id: 'claude-a' }], plan: 'pro', cfg,
+      })
+      const legacyBase = `${cfg.targetBaseURL ?? 'https://api.commandcode.ai/provider/v1'}`
+      assert.equal(generated.baseURL, 'https://api.commandcode.ai/provider')
+      const settings = fakeSettings({ value: { providers: {
+        'commandcode-pro-anthropic': { ...generated, baseURL: legacyBase },
+      } } })
+      const result = await pruneGeneratedRoutes({ settings, plan: 'goat', cfg })
+      assert.deepEqual(result.removed, ['commandcode-pro-anthropic'], legacyBase)
+      assert.deepEqual(result.protected, [], legacyBase)
+    }
+  })
+
+  it('still protects a genuinely custom Anthropic baseURL, with or without a trailing /v1', async () => {
+    for (const base of ['https://my.proxy/provider/v1', 'https://my.proxy/provider', 'https://my.proxy/v2']) {
+      const generated = buildRouteProfile({
+        key: 'commandcode-pro-anthropic', route: 'anthropic', entries: [{ id: 'claude-a' }], plan: 'pro',
+      })
+      const settings = fakeSettings({ value: { providers: {
+        'commandcode-pro-anthropic': { ...generated, baseURL: base },
+      } } })
+      const result = await pruneGeneratedRoutes({ settings, plan: 'goat' })
+      assert.deepEqual(result.protected, ['commandcode-pro-anthropic'], base)
+      assert.deepEqual(result.removed, [], base)
+    }
+  })
+
+  it('keeps genuinely custom connection settings and compat protected when cfg is supplied', async () => {
+    const cfg = {
+      targetApiKeyEnv: 'TEAM_KEY',
+      targetBaseURL: 'https://gateway.team.example/v1',
+      targetCompat: { requiresToolsWithToolHistory: true },
+      targetAnthropicCompat: { supportsMessageThreads: true },
+    }
+    const cases = [
+      ['commandcode-pro-autosync', 'openai', { apiKeyEnv: 'OTHER_KEY' }],
+      ['commandcode-pro-autosync', 'openai', { baseURL: 'https://custom.example/v1' }],
+      ['commandcode-pro-autosync', 'openai', { compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true } }],
+      ['commandcode-pro-anthropic', 'anthropic', { baseURL: 'https://custom.example' }],
+      ['commandcode-pro-anthropic', 'anthropic', { compat: { supportsMessageThreads: false } }],
+    ]
+    for (const [key, route, override] of cases) {
+      const base = buildRouteProfile({ key, route, entries: [{ id: 'x' }], plan: 'pro', cfg })
+      const settings = fakeSettings({ value: { providers: { [key]: { ...base, ...override } } } })
+      const result = await pruneGeneratedRoutes({ settings, plan: 'goat', cfg })
+      assert.deepEqual(result.protected, [key], JSON.stringify(override))
+      assert.ok(settings.value.providers[key] !== undefined)
+    }
   })
 
   it('writes nothing when there is nothing stale, and limits itself to the keys it is given', async () => {

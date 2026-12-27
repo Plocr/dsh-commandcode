@@ -13,8 +13,12 @@
      * profile named the row differently; this constant is only the starting
      * guess.
      */
-    const NS = 'commandcode-goat'
-    const BRIDGE = '/api/dsh-commandcode-goat'
+    const NS = 'commandcode'
+    const BRIDGE = '/api/dsh-commandcode'
+    /** Public client-slot ids for the sidebar console and composer quota pane. */
+    const CONSOLE_PANEL_ID = 'commandcode-console'
+    const QUOTA_MENU_ID = 'commandcode-quota-menu'
+    const QUOTA_PANE_KEY = 'commandcode-quota-pane'
 
     /**
      * The two keys the Plugins page addresses this bundle's own configuration
@@ -28,7 +32,7 @@
      * configuration, and a profile that renamed the row only has to be honoured
      * once.
      */
-    const PACKAGE_NAME = 'dsh-commandcode-goat'
+    const PACKAGE_NAME = 'dsh-commandcode'
     const ROW_CONFIG_KEY = `${PACKAGE_NAME}#${NS}`
     const DEFAULT_SOURCE_URL = 'https://api.commandcode.ai/provider/v1/models'
     const DEFAULT_CATALOG_URL = 'https://commandcode.ai/docs/plans/goat'
@@ -37,24 +41,45 @@
     const DEFAULT_API_KEY_ENV = 'COMMANDCODE_API_KEY'
     /** How often the account panel re-reads the account while the card is open. */
     const USAGE_REFRESH_MS = 60_000
+    // Several public surfaces (settings, sidebar console, composer pane) can
+    // show the same account. Automatic mounts share a short freshness window;
+    // an explicit refresh button always bypasses it.
+    const USAGE_SHARED_TTL_MS = 15_000
+    const SESSION_USAGE_WINDOWS = [7, 30, 90]
     /** How long the "saved" confirmation stays up before it stops being news. */
     const SAVED_BADGE_MS = 4_000
 
     /**
      * The tiers, cheapest first, under the titles the vendor sells them by.
      *
-     * Four rather than the three the card used to offer: Go is a real
-     * subscription and an account can be on it, which is exactly the state the
-     * card has to be able to explain when the plugin is pointed at another
-     * tier. The order is the host's own (`describe.plans`), so the pills and
-     * the tier cards cannot disagree about what "next tier up" means.
+     * These are the plugins' selectable tiers: GOAT, Pro and Max. Go is not
+     * offered because Command Code refuses third-party harness API calls on
+     * that plan. The order is the host's own (`describe.plans`), so the pills
+     * and the tier cards cannot disagree about what "next tier up" means.
      */
     const PLANS = [
-      { value: 'go', title: 'Go' },
       { value: 'goat', title: 'GOAT' },
       { value: 'pro', title: 'Pro' },
       { value: 'max', title: 'Max' },
     ]
+    /**
+     * Dashboard presets selectable in the single workspace page. `terminal`
+     * is the default shown in the sidebar console: threshold rows + large
+     * totals. `segmented` is a three-column window board; `gauge` is the
+     * circular cycle instrument.
+     */
+    const DASHBOARD_STYLES = ['terminal', 'segmented', 'gauge']
+    const resolveDashboardStyle = (value) => DASHBOARD_STYLES.includes(value) ? value : 'terminal'
+    /**
+     * Sidebar quota board presets, all designed for the narrow docked column.
+     * `rows` preserves the original three detail rows; `rings` uses three
+     * mini dials; `columns` is the shortest, three inline stat columns.
+     */
+    const SIDEBAR_QUOTA_STYLES = ['rows', 'rings', 'columns']
+    const resolveSidebarQuotaStyle = (value) => SIDEBAR_QUOTA_STYLES.includes(value) ? value : 'rows'
+    /** Composer-dock presets: inline readout, tiny meters, or tinted pills. */
+    const COMPOSER_QUOTA_STYLES = ['inline', 'meters', 'pills']
+    const resolveComposerQuotaStyle = (value) => COMPOSER_QUOTA_STYLES.includes(value) ? value : 'inline'
     const AUTO_SYNC_CHOICES = [
       { value: 60 * 60 * 1000, title: '1h' },
       { value: 3 * 60 * 60 * 1000, title: '3h' },
@@ -106,4 +131,3 @@
     const providerDisplayName = (plan, route) => `Command | ${plan}${CHANNEL_SUFFIX[route] ?? ''}`
     /** The human title of a tier id, falling back to the id the host used. */
     const planTitle = (value) => PLANS.find((entry) => entry.value === value)?.title ?? String(value ?? '')
-

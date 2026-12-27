@@ -1,0 +1,88 @@
+# Changelog · Command Code for DSH
+
+所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
+
+## 0.12.0 · GitHub issue #5 复核、DSH alpha.3 兼容与只读更新检测
+
+- **复核 issue #5**：公开仓库 main 仍停在0.8.3且 issue OPEN，但本地目录匹配已修复重复 API id 的回退：`byId → slug → name` 且只确认同 API id 的条目，避免绑错模型；无解仍拒绝。真实 Desktop 快照重建确认 `deepseek/deepseek-v4.1-flash` 正常发布（OpenAI 生成路由80条、无 ambiguous 诊断）；完整离线回归通过，仓库同步后在 issue #5 回信。
+- **新版 DSH 兼容**：核对 `0.4.0-alpha.1→alpha.2→alpha.3` 升级项与插件清单，使用纯公开槽位与鉴权 `webServer` 路由，继续声明 `dsh.bundle`、`dsh.client`、显式 exports 与 `engines.dsh`。从 npm 临时安装完整 `0.4.0-alpha.3`，真实隔离宿主基础 **55 项通过**；当前 Desktop alpha.1 深／浅各 **58 项**、各 **144 行**对比度通过。rc.1 沿用0.11.0实测，本版未重新跑。
+- **设置新增「插件更新」**：只读手动检查 `Plocr/dsh-commandcode` 最新正式 GitHub Release，严格 SemVer（含 prerelease）比较并显示当前安装版本；区分有新版本／已最新／本地领先／暂无发布及限流、网络、无效响应错误。只返回经过同仓库 HTTPS 校验的发布页与 `.tgz` 下载链接，不使用 npm 上同名的另一项目，也不携带 GitHub/Command Code 凭据；不自动下载、安装、覆盖、重写配置或重启。
+- 回归：**672 tests / 94 suites / 672 pass**；新增更新检测单测5项、宿主 manage 集成1项、真实 DOM 更新卡状态1项；`lib/client.js` **555693 bytes**；README、CHANGELOG、发行说明与截图更新到0.12.0。
+- 发行包升级到 `dsh-commandcode-0.12.0.tgz`；旧 `0.11.2` tar／notes 移除，GitHub 历史 Release 保留。详见 [RELEASE_NOTES_0.12.0.md](RELEASE_NOTES_0.12.0.md)。
+
+## 0.11.2 · 底栏 mini 二级浮层改为只读用量详情
+
+- **纠正 0.11.1 对交互的理解**：底栏 mini 后面应该是「查看更详细的信息」，不是第二个样式选择入口。0.11.2 点击 mini 打开 **用量详情** 对话框；旧的三行 `menuitemradio` 样式菜单、其选择逻辑和专用 CSS 已全部移除，不再从底栏改样式。
+- **详情来自真实报告**：展示 5 小时窗口、每周窗口、月度额度的已用比例与水平用量条，以及「已用 x 积分 / 上限 y 积分」「可用 x 积分 · 本期已用 y 积分 · 上限 z 积分」；有 `resetAt` 的周期显示剩余时间，底部显示数据时间，过期时明确提示。缺失／无法计算的周期显示 `—` 和原因，不画虚构进度，不用零冒充未知。
+- **只读详情中的有用操作**：保留「刷新用量」按钮调用同一共享读取，加载时标记 `aria-busy` 并禁用重复点击，保留上次报告时显示失败 `role=alert` 与过期状态。打开详情不写任何样式偏好。
+- **交互与定位**：触发按钮 `aria-haspopup=dialog`，`role=dialog` 由标题标记；原生 Popover API 提升至顶层并固定在底栏触发按钮上方，空间不足时改放下方或限制最大高度，左右留 12px 防越界，窗口缩放／滚动重算位置。Escape 关闭并归还焦点给 mini；外部点击关闭；方向键打开并聚焦详情。设置页预览在真实浅／深宿主渲染核对；真实 Desktop 暗色实际点开并确认了详情的位置、数据与关闭行为。
+- **设置仍保留样式预览**：三款样式（简洁文字／分段刻度／色点胶囊）仅在「个性化 → 底栏 mini 用量」以 radio 预览卡选择，继续使用真实 dock `ComposerQuotaReading` 和示意读数 `62% / 34% / 51%`；切换即时持久化 `composerQuotaStyle`，拒绝写入时回滚并告警。用户当前选择（本次实际为 `inline`）在升级中保持。
+- 回归：**665 tests / 93 suites / 665 pass**；`lib/client.js` **546004 bytes**；真实 DSH 0.4.0-alpha.1 隔离宿主深／浅各 **57 项**通过，各主题对比度 **139 行**。详情弹层由真实 React DOM slot 回归与运行中的真实 Desktop 点击验证并截图；临时隔离 profile 没有活跃会话的 composer，不声称在该处执行过弹层检查。
+- 发行包升级为 `dsh-commandcode-0.11.2.tgz`，不含旧版 tarball；详细说明 `RELEASE_NOTES_0.11.2.md` 已随旧发行物移除。
+
+## 0.11.1 · 设置预览、底栏样式菜单（0.11.2 已修正）与全模型 Max 降级
+
+> 后续修正：0.11.1 将底栏点击实现为样式选择菜单，不符合预期。当前交互是 0.11.2 的只读用量详情；以下保留当时发布记录，样式选择现在只在设置里。
+
+- **底栏 mini 变成真正的二级菜单触发器**：点击真实底栏读数（现在是 `button`，`aria-haspopup=menu`、`aria-expanded`）以原生 Popover 顶层浮层打开「显示样式」菜单；三项 `menuitemradio` 各自显示样式名称、选中勾与对应实时预览，可直接切换「简洁文字 / 分段刻度 / 色点胶囊」，无需先去设置。支持方向键、Home/End、Escape 关闭并归还焦点、外部点击关闭；失败保持菜单并显示 `role=alert`。实际 Desktop 0.11.1 已点开并截图。
+- **设置页显示三种完整预览**：去掉「个性化」中的原生下拉框，换成与侧栏卡/仪表盘风格一致的三张可聚焦 radio 预览卡，使用真实 dock 同一 `ComposerQuotaReading` 渲染器和示意值 `62% / 34% / 51%`，不是口头描述。切换即时持久化 `composerQuotaStyle`，返回 real dock 同步变化；只读禁用、失败回滚。浅色主题预览标签对比度从不足 4.5 调整到通过 AA。
+- **Max 不再只限 Claude/GPT‑5.6/6**：0.11.0 只为确认原生支持的两类模型声明 `max`，所以 DeepSeek 等普通 OpenAI Chat 模型仍只到 High。现在**所有启用扩展推理的模型**都声明 `max`：自适应 Claude 与 GPT‑5.6/6 Responses 发送原生 `max`；DeepSeek、其他 OpenAI 兼容及其他未证实原生 Max 的模型把 `max` 映射为 `high`，选择「最高（Max）」时安全降级，不向不支持的上游发送非法参数。非推理模型和显式关闭扩展档位的旧模式仍不显示 Max；全局默认思考强度的 Max 也遵循相同映射。
+- 回归：**665 tests / 93 suites / 665 pass**；真实 alpha.1 深／浅主题各 **57 项**通过，每主题对比度 **139 行**；`lib/client.js` **538566 bytes**。rc.1 兼容结论沿用 0.11.0 的公开接口/压力策略实际验证。
+- 当时发行包升至 `dsh-commandcode-0.11.1.tgz`（已由 0.11.2 取代）；详细说明 `RELEASE_NOTES_0.11.1.md` 已随旧包移除。
+
+## 0.11.0 · 2026-12-27
+
+### 包身份与精简
+
+- npm 包名、bundle 行、模块 id、设置命名空间、桥接路由、slot id、配置导出格式统一改为 **`dsh-commandcode` / `commandcode`**。GOAT 套餐的供应商路线 `commandcode-goat-autosync` / `-anthropic` / `-responses` 保持不变。
+- 新设置命名空间为 `commandcode`，profile state / provider backup / search sidecar 改为 `.commandcode-*.json`。旧版 profile 需按 0.11.0 发布说明迁移，不双启用旧新包。
+- npm `files` 改为运行所需白名单：两个 logo、0.11.0 截图、构建产物、配置、locale、README、changelog 与当前发布说明。删除约 30MB 历史截图、旧发行说明/计划、旧 0.8 scripts、旧 tgz 与无关文件。
+- README 重写为项目效果与使用介绍；更新日志与 bug 修复移到本文件与当前发布说明。
+
+### 新增
+
+- **首次使用引导**：新 profile 默认显示四步、可跳过的 `Quick start`；键盘 ←/→/Escape、进度语义、完成/跳过持久化 `onboardingCompleted`，页眉「使用教程」随时重开。
+- **底栏 mini 用量三种样式**：`composerQuotaStyle = inline | meters | pills`（简洁文字 / 分段刻度 / 色点胶囊），「个性化 → 底栏 mini 用量」选择即时写入，失败回滚。保留独立 `showComposerQuota` 开关与自动刷新。
+- **Max 推理档位**：全局默认思考强度加入 `max`，自适应 Claude 与 GPT‑5.6/6 Responses 映射提供 `max: "max"`；Deep（deep）预设为具备该映射的模型保留 high + max，旧模型/不支持路线不伪造。生成路由默认值仅在所有同协议模型都支持时写入。
+- **DSH 0.4.0-rc.1 适配**：压缩压力默认由 0.8/65536 改 0.9/32768 且不再减 reserved output；`recovery.js` 从实际 resolved compaction config 形状选择 rc.1 或旧公式，保持 0.3–0.4 alpha 兼容。公开 npm rc.1 在临时目录实际验证。
+- **新标识**：Command Code for DSH 的「命令提示符 → 三级额度轨」Relay 标记；原生 PNG + SVG，统一所有内联 `CommandCodeMark`。
+
+### 修复与体验
+
+- 「额度点」中文字段改为更自然的 **「积分」**，覆盖额度明细、余额阈值与提醒摘要；英文仍为 credits，不改为美元。
+- 删除侧栏额度卡标题行的手动刷新圆按钮与 dead CSS；保留卡片打开刷新、共享用量节奏和顶层主状态刷新；错误空态的重试仍可用。
+- 新手引导、mini 样式、枚举、Max 映射与恢复策略新增测试；全量离线 664 项通过。
+
+### 兼容
+
+- DSH `engines.dsh = "^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0"`。
+- rc.1 真实隔离宿主：基础 51 项、深浅设计各 54 项通过；当前 Desktop `0.4.0-alpha.1` 继续支持。
+- rc.1 包声明更高 Node 24 补丁；本机 Node 24.15 验证通过但正式建议按 DSH 要求升级。
+
+## 0.10.17
+
+- 底栏 mini 用量增加独立 `showComposerQuota` 矩形开关；与侧栏卡显隐互不连坐，隐藏后不从组件发用量请求。
+- 新原生图标与内联标记；真实 Desktop 与深浅主题截图。
+- 全量 662 项通过。
+
+## 0.10.16
+
+- 侧栏额度卡开关改低圆角矩形；底栏新增 mini 用量读数；精简中英文长说明，样式标签保留给读屏。
+- 会话用量逐个读取折叠、预算与不完整标记；账户全量读取单飞与 60s 缓存；模型行按视图构建；管理镜像轮询收窄。
+- 授权并发串行、卸载后落库守卫；客户端 bundle 原子发布；共享路由注册回滚；正常退出 inactive 清理；不重试确定性 `INVALID_TOOL_ARGUMENTS`。
+- 全量 659 项通过。历史重启日志的 OOM 根因未证实，详见当时的性能审计（Git 历史）。
+
+## 0.10.15
+
+- web_search 四次有界指数/Retry-After 重试；模型路由有界 `retryPolicy` 8 次默认开启、可关闭；历史 650 项通过。
+
+## 0.10.14 及更早（摘要）
+
+- 0.10.14：侧栏额度卡移除底部用量详情；新增明细行 / 迷你仪表 / 三栏速览三款窄栏布局。
+- 0.10.13：侧栏额度卡显隐开关；Dashboard 并入个性化页。
+- 0.10.12：L 形角标覆盖所有主卡片。
+- 0.10.11：稳定同步态不显示冗余状态卡与空徽标。
+- 0.10.10：修复受限宿主滚动回归、收紧工作区比例。
+- 0.10.x：模型经济性、会话任务用量、告警、诊断、浏览器授权、三款仪表盘、公开 composer mini 与双主题。
+- 0.8.x：迁移 DSH 0.3/0.4 公共接口，移除上游拒绝的 Go 档位；原生适配器仅作为历史门禁记录，不发布。
+- 更早完整逐版笔记保留在 Git 历史与对应版本 tag，不再增加发行包体积。

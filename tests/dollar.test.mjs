@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { CAPTURED_AT, SOURCE_BASE, dollarRange, planDollar, reportDollar } from '../lib/dollar-equivalents.js'
-import { collectTables, dollars, renderModule } from '../scripts/build-dollar-tables.mjs'
+import { collectTables, dollars, parseMaxAgeDays, renderModule } from '../scripts/build-dollar-tables.mjs'
 
 /**
  * The shipped dollar tables are a capture of the vendor's pages, so these
@@ -12,7 +12,7 @@ import { collectTables, dollars, renderModule } from '../scripts/build-dollar-ta
  */
 describe('dollar equivalents', () => {
   it('quotes a positive, ordered range for every plan the pages publish', () => {
-    for (const [plan, pool] of [['go', 10], ['goat', 70], ['pro', 80]]) {
+    for (const [plan, pool] of [['goat', 70], ['pro', 80]]) {
       const dollar = planDollar(plan, { monthly: pool })
       assert.ok(dollar, `${plan} has a table`)
       assert.equal(dollar.pool, pool)
@@ -40,6 +40,7 @@ describe('dollar equivalents', () => {
   })
 
   it('answers nothing for a plan this build has no table for', () => {
+    assert.equal(planDollar('go'), null)
     assert.equal(planDollar('enterprise'), null)
     assert.equal(planDollar(undefined), null)
   })
@@ -56,6 +57,29 @@ describe('dollar equivalents', () => {
     assert.equal(dollarRange(dollar, -1), null)
     assert.equal(dollarRange({ min: 1, max: 2, pool: 0 }, 10), null)
     assert.equal(dollarRange({ min: 2, max: 1, pool: 10 }, 10), null)
+  })
+
+  it('refuses coerced-zero credits and non-number table fields', () => {
+    const table = { min: 1, max: 2, pool: 10 }
+    for (const bad of [null, '', '   ', false, true, [], [5], {}, Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+      assert.equal(dollarRange(table, bad), null, `credits ${JSON.stringify(bad) ?? String(bad)} must not convert as zero`)
+    }
+    for (const field of ['min', 'max', 'pool']) {
+      for (const bad of [null, '', '1', false, [], {}, Number.NaN]) {
+        assert.equal(dollarRange({ ...table, [field]: bad }, 5), null, `${field} ${JSON.stringify(bad)} must not print a range`)
+      }
+    }
+    assert.equal(dollarRange(null, 5), null)
+    assert.equal(dollarRange([], 5), null)
+    assert.equal(dollarRange({ min: -1, max: 2, pool: 10 }, 5), null)
+    assert.equal(dollarRange({ min: 1, max: 2, pool: 0 }, 5), null)
+    assert.equal(dollarRange({ min: 3, max: 2, pool: 10 }, 5), null)
+    // A decimal string amount was already a valid reading and stays one.
+    assert.deepEqual(dollarRange(table, '5'), { min: 0.5, max: 1 })
+    assert.deepEqual(dollarRange(table, ' 2.5 '), { min: 0.25, max: 0.5 })
+    assert.equal(dollarRange(table, 'abc'), null)
+    assert.equal(dollarRange(table, '0x10'), null)
+    assert.equal(dollarRange(table, '1_000'), null)
   })
 
   it('prefers the plan the account states over the tier the plugin writes', () => {
@@ -112,7 +136,6 @@ describe('dollar table builder', () => {
 
   it('finds columns by header and keeps the paid duplicate of a Max model', () => {
     const pages = {
-      go: table([header, ['Go model', '$0.15', '$0.60', '$0.003', '-', 'x', '$10']]),
       goat: table([header, ['Goat model', '$0.15', '$0.60', '$0.003', '-', 'x', '$70']]),
       pro: table([header, ['Pro model', '$0.15', '$0.60', '$0.003', '-', 'x', '$80']]),
       max: table([
@@ -122,7 +145,7 @@ describe('dollar table builder', () => {
       ]),
     }
     const tables = collectTables(pages)
-    assert.equal(tables.go.values['Go model'], 10)
+    assert.equal('go' in tables, false)
     assert.equal(tables.goat.values['Goat model'], 70)
     assert.equal(tables.pro.values['Pro model'], 80)
     assert.equal(tables['max-10x'].values['Muse Promo'], 150)
@@ -133,7 +156,6 @@ describe('dollar table builder', () => {
 
   it('renders a module whose generated API keeps the host-facing invariants', () => {
     const pages = {
-      go: table([header, ['Go model', '$0.15', '$0.60', '$0.003', '-', 'x', '$10']]),
       goat: table([header, ['Goat model', '$0.15', '$0.60', '$0.003', '-', 'x', '$70']]),
       pro: table([header, ['Pro model', '$0.15', '$0.60', '$0.003', '-', 'x', '$80']]),
       max: table([
@@ -149,10 +171,46 @@ describe('dollar table builder', () => {
     assert.doesNotMatch(source, /const key = plan === 'max'\s*\n\s*\?\s*\(Number\(variant\?\.monthly\) >= 300/)
   })
 
+  it('renders the strict dollarRange into the generated module', async () => {
+    const pages = {
+      goat: table([header, ['Goat model', '$0.15', '$0.60', '$0.003', '-', 'x', '$70']]),
+      pro: table([header, ['Pro model', '$0.15', '$0.60', '$0.003', '-', 'x', '$80']]),
+      max: table([
+        ['Model', 'Input', 'Output', 'Cache Read', 'Cache Write', 'Max 10× credits', 'Max 20× credits'],
+        ['Paid', '$0.10', '$0.50', '$0.004', '-', '$150', '$300'],
+      ]),
+    }
+    const source = renderModule(collectTables(pages), '2026-12-23')
+    assert.match(source, /function creditAmountOf/)
+    assert.match(source, /function strictNumber/)
+    const generated = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+    const tableValue = { min: 1, max: 2, pool: 10 }
+    assert.deepEqual(generated.dollarRange(tableValue, 5), { min: 0.5, max: 1 })
+    assert.deepEqual(generated.dollarRange(tableValue, '5'), { min: 0.5, max: 1 })
+    for (const bad of [null, '', false, [], ' ']) {
+      assert.equal(generated.dollarRange(tableValue, bad), null, `credits ${JSON.stringify(bad)}`)
+    }
+    for (const bad of [null, '', false, [], '1']) {
+      assert.equal(generated.dollarRange({ ...tableValue, min: bad }, 5), null, `min ${JSON.stringify(bad)}`)
+      assert.equal(generated.dollarRange({ ...tableValue, max: bad }, 5), null, `max ${JSON.stringify(bad)}`)
+      assert.equal(generated.dollarRange({ ...tableValue, pool: bad }, 5), null, `pool ${JSON.stringify(bad)}`)
+    }
+  })
+
   it('fails closed when a required page/table is missing', () => {
     assert.throws(() => collectTables({}), /no page captured/)
     assert.throws(() => collectTables({
-      go: '<table></table>', goat: '<table></table>', pro: '<table></table>', max: '<table></table>',
+      goat: '<table></table>', pro: '<table></table>', max: '<table></table>',
     }), /no dollar table captured/)
+  })
+
+  it('rejects a non-finite or non-positive --max-age-days instead of disabling staleness', () => {
+    assert.equal(parseMaxAgeDays([]), 14)
+    assert.equal(parseMaxAgeDays(['--check']), 14)
+    assert.equal(parseMaxAgeDays(['--check', '--max-age-days=3.5']), 3.5)
+    assert.equal(parseMaxAgeDays(['--max-age-days=1e2']), 100)
+    for (const bad of ['abc', '', ' ', '0', '-1', 'Infinity', 'NaN', '0x10', '1e999']) {
+      assert.throws(() => parseMaxAgeDays([`--max-age-days=${bad}`]), /finite positive number/, `--max-age-days=${bad}`)
+    }
   })
 })

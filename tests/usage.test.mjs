@@ -138,10 +138,10 @@ describe('usageHeaders', () => {
   it('carries the bearer key and the CLI identity the endpoints expect', () => {
     const headers = usageHeaders('k')
     assert.equal(headers.authorization, 'Bearer k')
-    assert.equal(headers['x-command-code-version'], '1.96.2')
+    assert.equal(headers['x-command-code-version'], '1.100.3')
     assert.equal(headers['x-cli-environment'], 'production')
     assert.equal(usageHeaders('k', '1.99.0')['x-command-code-version'], '1.99.0')
-    assert.equal(usageHeaders('k', '   ')['x-command-code-version'], '1.96.2')
+    assert.equal(usageHeaders('k', '   ')['x-command-code-version'], '1.100.3')
   })
 })
 
@@ -227,7 +227,7 @@ describe('fetchUsageReport', () => {
     ])
   })
 
-  it('states the personal subscription when the account belongs to no organization', async () => {
+  it('reports a Go subscription as unsupported instead of pricing it as another tier', async () => {
     const stub = stubFetch({
       ...HEALTHY,
       '/alpha/whoami': { user: { id: 'u1', name: 'Ada' } },
@@ -235,9 +235,14 @@ describe('fetchUsageReport', () => {
     })
     try {
       const report = await fetchUsageReport('key', BASE)
-      assert.equal(report.plan.name, 'Go')
+      assert.equal(report.plan.name, 'individual-go')
       assert.equal(report.plan.source, 'personal')
-      assert.equal(report.subscription.plan, 'go')
+      assert.equal(report.plan.tier, undefined)
+      assert.equal(report.plan.tierKnown, false)
+      assert.equal(report.subscription.plan, '')
+      assert.equal(report.subscription.tierKnown, false)
+      assert.equal(report.monthly.known, false)
+      assert.equal(report.monthly.reason, 'unknown-plan')
       assert.equal(report.subscription.organizationPlanId, '')
       assert.equal(report.subscription.personalPlanId, 'individual-go')
     } finally {
@@ -902,5 +907,68 @@ describe('presentation helpers', () => {
     assert.match(describeUsage({ failures: ['a', 'b', 'c', 'd'], blocked: 'invalid-key' }), /rejected the API key/)
     assert.match(describeUsage({ failures: [], blocked: 'service-unavailable' }), /server errors/)
     assert.match(describeUsage({ failures: [], blocked: 'network' }), /could not be reached/)
+  })
+})
+
+describe('usage audit regressions', () => {
+  it('never rounds a tiny non-zero period cost to $0.0000', () => {
+    const cost = (totalCost) => describeUsage({ usage: { totalCost } }).split('\n').find((line) => line.startsWith('cost:'))
+    assert.equal(cost(1.2345), 'cost: $1.2345 over the period')
+    assert.equal(cost(0.0004), 'cost: $0.0004 over the period')
+    assert.equal(cost(0.0001), 'cost: $0.0001 over the period')
+    assert.equal(cost(0.00004), 'cost: $4.0e-5 over the period')
+    assert.equal(cost(0.000000123), 'cost: $1.2e-7 over the period')
+    assert.equal(cost(0), 'cost: $0.0000 over the period')
+    assert.doesNotMatch(cost(0.000000001), /\$0\.0000\b/)
+  })
+
+  it('treats null or non-record credits as no credits instead of throwing', () => {
+    for (const credits of [null, false, 0, '', []]) {
+      assert.deepEqual(creditLines(credits), [], JSON.stringify(credits))
+      assert.doesNotThrow(() => describeUsage({ credits }))
+    }
+    assert.equal(describeUsage({ credits: null, account: { userName: 'ada' } }), 'account: ada')
+    assert.deepEqual(creditLines(undefined), [])
+  })
+
+  it('quotes a dollar range only when every table field is a real finite number', () => {
+    const table = { min: 10, max: 100, pool: 70, capturedAt: '2026-12-24' }
+    const has = (dollar) => /monthly credits:/.test(describeUsage({ dollar }))
+    assert.equal(has(table), true)
+    for (const bad of [null, '', '10', ' ', false, true, [], [10], {}, Number.NaN, Number.POSITIVE_INFINITY]) {
+      for (const field of ['min', 'max', 'pool']) {
+        assert.equal(has({ ...table, [field]: bad }), false, `${field}=${JSON.stringify(bad)} must not print a range`)
+      }
+    }
+    assert.equal(has({ ...table, min: -1 }), false)
+    assert.equal(has({ ...table, min: 101 }), false, 'max must not be below min')
+    assert.equal(has({ ...table, max: 5 }), false)
+    assert.equal(has({ ...table, pool: 0 }), false)
+    assert.equal(has({ ...table, pool: -70 }), false)
+    assert.equal(has(null), false)
+    assert.equal(has([]), false)
+  })
+
+  it('keeps the prior alert state while disabled so re-enabling does not repeat an alert', () => {
+    const report = {
+      credits: {
+        monthlyCredits: 1, purchasedCredits: 0, freeCredits: 0,
+        fiveHour: { used: 9, cap: 10, resetAt: 1_800_000_000_000 },
+        weekly: { used: 9, cap: 10, resetAt: 1_800_100_000_000 },
+      },
+    }
+    const first = evaluateAlerts(report, { enabled: true }, {}, 1000)
+    assert.equal(first.events.length, 3, 'balance, 5h and weekly alerts fire the first time')
+    const off = evaluateAlerts(report, { enabled: false }, first.state, 2000)
+    assert.deepEqual(off.events, [])
+    assert.deepEqual(off.state, first.state, 'the active markers are retained while disabled')
+    const again = evaluateAlerts(report, { enabled: true }, off.state, 3000)
+    assert.deepEqual(again.events, [], 'the same window does not alert a second time after re-enabling')
+    assert.deepEqual(again.state, first.state)
+    // A new window identity is still a new alert after re-enabling.
+    const nextWindow = evaluateAlerts({
+      credits: { ...report.credits, fiveHour: { used: 9, cap: 10, resetAt: 1_800_200_000_000 } },
+    }, { enabled: true }, again.state, 4000)
+    assert.deepEqual(nextWindow.events.map((event) => event.key), ['fiveHour'])
   })
 })

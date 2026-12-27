@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Command Code 订阅接入",
-    "description": "同步订阅模型，管理推理预设、用量提醒与联网搜索。"
+    "title": "Command Code for DSH",
+    "description": "在 DSH 中接入 Command Code 订阅：同步模型，查看用量与额度，管理推理与搜索。"
   }
 }

@@ -35,7 +35,7 @@ const { render, screen, within, fireEvent, act, cleanup, waitFor } = await impor
 const userEvent = (await import('@testing-library/user-event')).default
 
 const CLIENT_PATH = new URL('../lib/client.js', import.meta.url)
-const NS = 'commandcode-goat'
+const NS = 'commandcode'
 const originalFetch = globalThis.fetch
 const contexts = []
 
@@ -61,7 +61,7 @@ const refusal = (message) => ({ ok: true, status: 200, json: async () => ({ ok: 
 function installFetch(handler) {
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
-    const path = String(url).replace('/api/dsh-commandcode-goat', '')
+    const path = String(url).replace('/api/dsh-commandcode', '')
     let body = {}
     try { body = options.body ? JSON.parse(options.body) : {} } catch { /* keep empty */ }
     const record = { path, body, signal: options.signal }
@@ -77,10 +77,11 @@ function browserContext({ locale = 'zh', scopeValue: scopeOverride, acceptWrites
   const dictionaries = {}
   const registrations = []
   const scopeValue = scopeOverride ?? {
-    value: { plan: 'goat', webSearch: false, autoSync: false, enableUsageTool: true, autoSyncIntervalMs: 21_600_000 },
+  value: { plan: 'goat', webSearch: false, autoSync: false, enableUsageTool: true, autoSyncIntervalMs: 21_600_000, onboardingCompleted: true },
     user: {}, base: {}, revision: 1,
   }
   const effects = []
+  const injectedSlots = []
   const ctx = {
     effect(fn, label) {
       const dispose = fn()
@@ -121,14 +122,14 @@ function browserContext({ locale = 'zh', scopeValue: scopeOverride, acceptWrites
       },
     },
     slots: {
-      inject(_name, callback) { callback() },
+      inject(name, callback) { injectedSlots.push(name); callback() },
       register(options, component) {
         registrations.push({ slot: options.name, options, component, face: options.inject?.() ?? {} })
         return () => {}
       },
     },
   }
-  const context = { ctx, registrations, dictionaries, effects, scopeValue }
+  const context = { ctx, registrations, dictionaries, effects, scopeValue, injectedSlots }
   contexts.push(context)
   return context
 }
@@ -150,15 +151,15 @@ async function loadBundle() {
 }
 
 const DESCRIBE = {
-  entryId: NS, version: '0.8.3', plan: 'goat', plans: ['go', 'goat', 'pro', 'max'],
+  entryId: NS, version: '0.8.3', plan: 'goat', plans: ['goat', 'pro', 'max'],
   apiKeyEnv: 'COMMANDCODE_API_KEY', hasKey: true, keySource: 'environment', writable: true,
+  keyWritable: true, keyCanClear: false,
   targets: {
     openai: { key: 'commandcode-goat-autosync', slot: 'openai', channel: 'AutoSync', api: 'openai-completions', created: true, models: 43, displayName: 'Command | goat' },
     anthropic: { key: 'commandcode-goat-anthropic', slot: 'anthropic', channel: 'Anthropic', api: '', created: false, models: 0, displayName: 'Command | goat · Claude' },
     responses: { key: 'commandcode-goat-responses', slot: 'responses', channel: 'Responses', api: '', created: false, models: 0, displayName: 'Command | goat · Responses' },
   },
   tiers: [
-    { plan: 'go', title: 'Go', variants: [{ label: 'Go', fiveHour: 3, weekly: 6, monthly: 10, price: 1 }], models: 10, live: 10 },
     { plan: 'goat', title: 'GOAT', variants: [{ label: 'GOAT', fiveHour: 14, weekly: 35, monthly: 70, price: 10 }], models: 43, live: 43, selected: true },
     { plan: 'pro', title: 'Pro', variants: [{ label: 'Pro', fiveHour: 16, weekly: 40, monthly: 80, price: 20 }], models: 50, live: 50 },
     { plan: 'max', title: 'Max', variants: [{ label: 'Max 10×', price: 100, monthly: 150 }, { label: 'Max 20×', price: 200, monthly: 300 }], models: null, live: null },
@@ -194,7 +195,7 @@ const EMPTY_STATE = {
   models: [], notifications: [], persistence: { persistent: true },
 }
 
-async function mountDom({ locale = 'zh', scopeValue, acceptWrites = false, handler, seat = 'settings.section', extra = {}, count = 1 } = {}) {
+async function mountDom({ locale = 'zh', scopeValue, acceptWrites = false, handler, seat = 'main', extra = {}, count = 1 } = {}) {
   const { exports } = await loadBundle()
   const context = browserContext({ locale, scopeValue, acceptWrites })
   const calls = installFetch(handler ?? ((path, body) => {
@@ -206,7 +207,7 @@ async function mountDom({ locale = 'zh', scopeValue, acceptWrites = false, handl
   exports.apply(context.ctx)
   await settle()
   const reg = context.registrations.find((entry) => entry.slot === seat)
-  const props = { ...reg.face, ...seat === 'settings.section' ? {} : { view: 'page' }, ...extra }
+  const props = { ...reg.face, ...seat === 'main' ? {} : { view: 'page' }, ...extra }
   function Host() { return React.createElement(reg.component, props) }
   const tree = count === 1
     ? React.createElement(Host)
@@ -226,9 +227,10 @@ describe('real React DOM: overview, controls and tabs', () => {
     await mountDom()
     await screen.findByText('已获取 43 个模型')
     await user.click(pageTab('设置'))
-    const disclosure = await screen.findByRole('button', { name: '目标供应商' })
+    const disclosure = await screen.findByRole('button', { name: '高级与诊断' })
     assert.equal(disclosure.getAttribute('aria-expanded'), 'false')
     await user.click(disclosure)
+    await user.click(screen.getByText('目标供应商'))
     const tablist = screen.getByRole('tablist', { name: '协议通道' })
     let tabs = within(tablist).getAllByRole('tab')
     assert.deepEqual(tabs.map((tab) => tab.textContent), ['AutoSync', 'Anthropic', 'Responses'])
@@ -265,28 +267,29 @@ describe('real React DOM: overview, controls and tabs', () => {
     await screen.findByText('已获取 43 个模型')
     const group = screen.getByRole('radiogroup', { name: '订阅档位' })
     let radios = within(group).getAllByRole('radio')
-    assert.deepEqual(radios.map((radio) => radio.textContent), ['Go', 'GOAT', 'Pro', 'Max'])
-    assert.deepEqual(radios.map((radio) => radio.getAttribute('aria-checked')), ['false', 'true', 'false', 'false'])
-    assert.deepEqual(radios.map((radio) => radio.getAttribute('tabindex')), ['-1', '0', '-1', '-1'])
-    radios[1].focus()
+    assert.deepEqual(radios.map((radio) => radio.textContent), ['GOAT', 'Pro', 'Max'])
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('aria-checked')), ['true', 'false', 'false'])
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('tabindex')), ['0', '-1', '-1'])
+    assert.equal(screen.queryByRole('radio', { name: 'Go' }), null, 'the unusable Go tier is not offered')
+    radios[0].focus()
     await user.keyboard('{ArrowRight}')
-    await waitFor(() => assert.equal(within(group).getAllByRole('radio')[2].getAttribute('aria-checked'), 'true'))
-    assert.equal(document.activeElement === within(group).getAllByRole('radio')[2], true)
+    await waitFor(() => assert.equal(within(group).getAllByRole('radio')[1].getAttribute('aria-checked'), 'true'))
+    assert.equal(document.activeElement === within(group).getAllByRole('radio')[1], true)
     assert.match(screen.getByText('Command | pro').closest('.ccg-tier').textContent, /Pro/)
     radios = within(group).getAllByRole('radio')
-    radios[2].focus()
+    radios[1].focus()
     await user.keyboard('{ArrowDown}')
-    await waitFor(() => assert.equal(within(group).getAllByRole('radio')[3].getAttribute('aria-checked'), 'true'))
+    await waitFor(() => assert.equal(within(group).getAllByRole('radio')[2].getAttribute('aria-checked'), 'true'))
     await user.keyboard('{Home}')
     await waitFor(() => assert.equal(within(group).getAllByRole('radio')[0].getAttribute('aria-checked'), 'true'))
     await user.keyboard('{End}')
-    await waitFor(() => assert.equal(within(group).getAllByRole('radio')[3].getAttribute('aria-checked'), 'true'))
+    await waitFor(() => assert.equal(within(group).getAllByRole('radio')[2].getAttribute('aria-checked'), 'true'))
     assert.ok(await screen.findByRole('button', { name: '保存' }), 'staging a tier makes the draft savable')
     await user.click(pageTab('设置'))
-    const toggle = screen.getByRole('switch', { name: '用本账户提供 web_search' })
+    const toggle = screen.getByRole('switch', { name: '用本账户密钥联网搜索' })
     const hint = document.getElementById(toggle.getAttribute('aria-describedby'))
     assert.ok(hint)
-    assert.match(hint.textContent, /联网搜索改走 Command Code/)
+    assert.match(hint.textContent, /^关闭后恢复原搜索供应商。$/)
     await user.click(toggle)
     assert.equal(toggle.getAttribute('aria-checked'), 'true')
   })
@@ -310,16 +313,600 @@ describe('real React DOM: overview, controls and tabs', () => {
     await mountDom({ count: 2 })
     await screen.findAllByText('已获取 43 个模型')
     for (const tab of screen.getAllByRole('tab', { name: '设置' })) await user.click(tab)
-    const advanced = screen.getAllByRole('button', { name: '高级' })
+    const advanced = screen.getAllByRole('button', { name: '高级与诊断' })
     assert.equal(advanced.length, 2)
     await user.click(advanced[0])
-    await user.click(screen.getAllByRole('button', { name: '高级' })[1])
+    await user.click(screen.getAllByRole('button', { name: '高级与诊断' })[1])
+    for (const summary of screen.getAllByText('部署与接口')) await user.click(summary)
     const labels = await screen.findAllByLabelText('模型列表地址')
     assert.equal(labels.length, 2)
     assert.notEqual(labels[0].id, labels[1].id)
     const ids = [...document.querySelectorAll('[id]')].map((element) => element.id)
     assert.equal(new Set(ids).size, ids.length, 'no duplicate ids across simultaneous instances')
     for (const label of document.querySelectorAll('label[for]')) assert.ok(document.getElementById(label.getAttribute('for')))
+  })
+})
+
+describe('real React DOM: public quota surfaces and picker labels', () => {
+  it('renders the sidebar console from the shared controller and refreshes on demand', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { calls } = await mountDom({ seat: 'main' })
+    assert.ok(await screen.findByRole('heading', { name: 'Command Code 控制台' }))
+    assert.ok(screen.getByRole('main').hasAttribute('data-ccg-console'))
+    await screen.findByText('ada')
+    assert.ok(screen.getByRole('progressbar', { name: '5 小时窗口' }))
+    assert.ok(screen.getByRole('progressbar', { name: '月度额度' }))
+    assert.ok(screen.getByText('本期请求'))
+    assert.ok(screen.getByText('本期成本'))
+    const before = calls.filter((call) => call.path === '/usage').length
+    await user.click(screen.getByRole('button', { name: '刷新用量' }))
+    await waitFor(() => assert.equal(calls.filter((call) => call.path === '/usage').length, before + 1))
+  })
+
+  it('registers only the sidebar entry, its workspace, the picker label and the sidebar footer board', async () => {
+    const { exports } = await loadBundle()
+    const context = browserContext()
+    exports.apply(context.ctx)
+    await settle()
+    assert.deepEqual(context.registrations.map((entry) => entry.slot).sort(), [
+      'conversation.composer.dock', 'conversation.input.model.label', 'main', 'sidebar.footer.action', 'sidebar.panellist',
+    ].sort())
+    assert.deepEqual([...context.injectedSlots].sort(), [
+      'conversation.composer.dock', 'conversation.input.model.label', 'main', 'sidebar.footer.action', 'sidebar.panellist',
+    ].sort())
+    assert.equal(context.registrations.some((entry) => entry.options.name === 'conversation.input.model.options'), false)
+    assert.equal(context.registrations.some((entry) => entry.options.name === 'conversation.input.model.pane'), false)
+    assert.equal(context.registrations.some((entry) => entry.options.name === 'settings.section'), false)
+    assert.equal(context.registrations.some((entry) => entry.options.name === 'plugins.bundle.config'), false)
+    assert.equal(context.registrations.some((entry) => entry.options.name === 'plugins.row.config'), false)
+  })
+
+  it('reads usage once for the workspace, then keeps the last good report visible when a manual refresh fails', async () => {
+    let fail = false
+    const { calls } = await mountDom({ handler: (path) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return fail ? refusal('upstream unavailable') : usage()
+      if (path === '/manage') return EMPTY_STATE
+      return {}
+    } })
+    await screen.findByText('ada')
+    await waitFor(() => assert.equal(calls.filter((call) => call.path === '/usage').length, 1))
+    fail = true
+    await userEvent.setup({ document: win.document }).click(screen.getByRole('button', { name: '刷新用量' }))
+    await waitFor(() => assert.ok(screen.getByText(/upstream unavailable/)))
+    assert.ok(screen.getByText('ada'), 'the last successful reading remains visible')
+    assert.ok(screen.getAllByText('数据可能已过期').length >= 1)
+  })
+
+  it('labels only generated Command Code models from their actual catalog fields', async () => {
+    const first = await mountDom({ seat: 'conversation.input.model.label', extra: {
+      provider: { id: 'commandcode-goat-autosync', name: 'Command | goat' },
+      model: { id: 'vendor/vision', name: 'Vision Model · Free', input: ['text', 'image'], reasoningEfforts: { low: 'low', high: 'high' }, contextWindow: 1_000_000 },
+      placement: 'menu', selected: false,
+    } })
+    const label = await screen.findByText('Vision Model')
+    const root = label.parentElement
+    assert.equal(root.hasAttribute('data-ccg-picker-label'), true)
+    assert.match(root.textContent, /FREE[\s\S]*视觉[\s\S]*推理[\s\S]*1M/)
+    assert.equal(screen.queryByText(/▼/), null)
+    first.view.unmount()
+    cleanup()
+    await mountDom({ seat: 'conversation.input.model.label', extra: {
+      provider: { id: 'other-provider', name: 'Other' }, model: { id: 'x', name: 'Plain Name' }, placement: 'trigger', selected: false,
+    } })
+    assert.ok(await screen.findByText('Plain Name'))
+    assert.equal(document.querySelector('[data-ccg-picker-label]'), null)
+  })
+
+  it('shows actual task tokens, branch count, unpriced cost and 7/30/90-day detail in the model-menu pane', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const report = {
+      targetId: 'root', generatedAt: Date.now(),
+      totals: { inputTokens: 177, outputTokens: 43, cacheReadTokens: 10, cacheWriteTokens: 5, reasoningTokens: 4, totalTokens: 235, branches: 1, sessions: 2, samples: 4 },
+      periods: {
+        '7': { inputTokens: 100, outputTokens: 30, cacheReadTokens: 10, cacheWriteTokens: 5, reasoningTokens: 4, totalTokens: 145 },
+        '30': { inputTokens: 100, outputTokens: 30, cacheReadTokens: 10, cacheWriteTokens: 5, reasoningTokens: 4, totalTokens: 145 },
+        '90': { inputTokens: 177, outputTokens: 43, cacheReadTokens: 10, cacheWriteTokens: 5, reasoningTokens: 4, totalTokens: 235 },
+      },
+      byModel: [{ provider: 'commandcode-goat-autosync', model: 'deepseek-v4', totalTokens: 135, share: 135 / 235 }],
+      branches: [
+        { id: 'root', role: 'main', totalTokens: 135, share: 135 / 235, unreportedCalls: 1 },
+        { id: 'child', role: 'subagent', totalTokens: 100, share: 100 / 235, unreportedCalls: 0 },
+      ],
+      byKind: [], coverage: { complete: false }, gaps: [{ code: 'session-read-failed', sessionId: 'gone', role: 'subagent' }],
+      pricing: { status: 'unavailable', complete: false }, privacy: { stored: false }, timeRange: { from: 1, to: 2 },
+    }
+    const { calls } = await mountDom({ seat: 'main', extra: { sessionId: 'root' }, handler: (path) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/session-usage') return report
+      return {}
+    } })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab(/用量与提醒/))
+    await screen.findByText('会话与任务用量')
+    const region = document.querySelector('[data-ccg-session-usage]')
+    assert.ok(region)
+    assert.match(region.textContent, /235/)
+    assert.match(region.textContent, /未估算（缺少逐 Token 定价）/)
+    assert.match(region.textContent, /数据不完整/)
+    assert.match(region.textContent, /有子会话或主会话无法读取，总额不完整/)
+    await user.click(within(region).getByText('明细与时间范围'))
+    const seven = within(region).getByRole('button', { name: '最近 7 天' })
+    assert.equal(seven.getAttribute('aria-pressed'), 'false')
+    await user.click(seven)
+    assert.equal(seven.getAttribute('aria-pressed'), 'true')
+    assert.match(region.textContent, /任务 Token 145/)
+    assert.match(region.textContent, /commandcode-goat-autosync\/deepseek-v4 · 135 · 占比 57%/)
+    assert.match(region.textContent, /子代理 \/ 团队 · child · 100 · 占比 43%/)
+    assert.match(region.textContent, /目录没有提供可靠的逐 Token 美元价格/)
+    assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
+    const before = calls.filter((call) => call.path === '/session-usage').length
+    await user.click(within(region).getByRole('button', { name: '刷新任务用量' }))
+    await waitFor(() => assert.equal(calls.filter((call) => call.path === '/session-usage').length, before + 1))
+  })
+
+  it('docks the detailed rows quota board without a usage-details footer link', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { calls } = await mountDom({ seat: 'sidebar.footer.action', extra: { wide: true } })
+    const board = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="full"]')
+      assert.ok(node)
+      return node
+    })
+    assert.match(board.textContent, /Command Code/)
+    assert.match(board.textContent, /GOAT/)
+    assert.equal(board.getAttribute('data-ccg-sidebar-quota-style'), 'rows')
+    assert.equal(board.querySelector('.ccg-sideQuotaFoot'), null)
+    assert.equal(within(board).queryByRole('button', { name: /用量详情/ }), null)
+    assert.equal(board.textContent.includes('用量详情'), false)
+    const five = within(board).getByRole('progressbar', { name: '5 小时窗口' })
+    const week = within(board).getByRole('progressbar', { name: '每周窗口' })
+    const month = within(board).getByRole('progressbar', { name: '月度额度' })
+    assert.equal(five.getAttribute('aria-valuenow'), '20')
+    assert.equal(week.getAttribute('aria-valuenow'), '10')
+    assert.equal(month.getAttribute('aria-valuenow'), '20')
+    assert.match(board.textContent, /5 小时/)
+    assert.match(board.textContent, /每周/)
+    assert.match(board.textContent, /每月/)
+    assert.equal(within(board).queryByRole('button', { name: '刷新用量' }), null, 'the quota card relies on automatic refresh and has no manual refresh control')
+    assert.equal(within(board).queryByRole('button'), null, 'the header contains only brand and plan, never an icon-only button')
+  })
+
+  it('collapses the sidebar quota contribution to its mark without polling usage on a narrow rail', async () => {
+    const { calls } = await mountDom({ seat: 'sidebar.footer.action', extra: { wide: false, size: 20 } })
+    assert.ok(await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="mini"]')
+      assert.ok(node)
+      return node
+    }))
+    assert.equal(screen.queryByRole('progressbar', { name: '5 小时窗口' }), null)
+    assert.equal(calls.some((call) => call.path === '/usage'), false)
+  })
+
+  it('opens read-only live usage details from the composer mini and never a style picker', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const now = Date.now()
+    const base = now + 90 * 60 * 1000
+    const detailed = usage({
+      credits: {
+        ...usage().credits,
+        fiveHour: { used: 12, cap: 60, usedKnown: true, capKnown: true, exceeded: false, remaining: 48, resetAt: base },
+        weekly: { used: 6, cap: 60, usedKnown: true, capKnown: true, exceeded: false, remaining: 54, resetAt: now + (3 * 24 + 2) * 60 * 60 * 1000 },
+      },
+    })
+    const { calls } = await mountDom({
+      seat: 'conversation.composer.dock',
+      handler: (path, body) => path === '/describe' ? DESCRIBE : path === '/usage' ? detailed : path === '/manage' && body.action === 'state' ? EMPTY_STATE : {},
+    })
+    const pill = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(pill.tagName, 'BUTTON')
+    assert.equal(pill.getAttribute('type'), 'button')
+    assert.equal(pill.querySelectorAll('button').length, 0, 'the trigger contains only the reading, never nested controls')
+    assert.equal(pill.querySelectorAll('svg').length, 1)
+    assert.equal(pill.querySelector('svg').getAttribute('aria-hidden'), 'true')
+    assert.equal(pill.textContent, '5小时 20%·周 10%·月 20%')
+    const full = 'Command Code 用量：5 小时窗口 20%，每周窗口 10%，月度额度 20%'
+    assert.equal(pill.getAttribute('aria-label'), full)
+    assert.equal(pill.getAttribute('title'), full)
+    assert.equal(pill.getAttribute('aria-haspopup'), 'dialog')
+    assert.equal(pill.getAttribute('aria-expanded'), 'false')
+    assert.equal(document.querySelector('[data-ccg-composer-quota-details]'), null, 'the usage details stay closed at rest')
+    assert.ok(calls.some((call) => call.path === '/usage'), 'opening a conversation triggers the shared fresh usage read')
+    await user.click(pill)
+    await waitFor(() => assert.equal(pill.getAttribute('aria-expanded'), 'true'))
+    const dialog = await screen.findByRole('dialog', { name: '用量详情' })
+    assert.equal(pill.getAttribute('title'), null, 'native tooltip is suppressed while details are open')
+    assert.equal(pill.getAttribute('aria-controls'), dialog.id)
+    assert.equal(dialog.getAttribute('popover'), 'auto')
+    assert.equal(dialog.tabIndex, -1)
+    assert.equal(dialog.querySelector('.ccg-dockQuotaDetailsTitle').textContent, '用量详情')
+    assert.equal(dialog.querySelector('.ccg-dockQuotaDetailsPlan').textContent, 'GOAT')
+    assert.deepEqual([...dialog.querySelectorAll('[data-ccg-composer-detail-window]')].map((row) => row.getAttribute('data-ccg-composer-detail-window')), ['fiveHour', 'weekly', 'monthly'])
+    const percent = (key) => dialog.querySelector(`[data-ccg-composer-detail-percent="${key}"]`).textContent
+    const amount = (key) => dialog.querySelector(`[data-ccg-composer-detail-amount="${key}"]`).textContent
+    assert.deepEqual(['fiveHour', 'weekly', 'monthly'].map(percent), ['已用 20%', '已用 10%', '已用 20%'])
+    assert.equal(amount('fiveHour'), '已用 12 积分 / 上限 60 积分')
+    assert.equal(amount('weekly'), '已用 6 积分 / 上限 60 积分')
+    assert.equal(amount('monthly'), '可用 56 积分 · 本期已用 14 积分 · 上限 70 积分')
+    assert.equal(dialog.querySelector('[data-ccg-composer-detail-reset="fiveHour"]').textContent, '1h 30m 后重置')
+    assert.equal(dialog.querySelector('[data-ccg-composer-detail-reset="weekly"]').textContent, '3d 2h 后重置')
+    assert.equal(dialog.querySelector('[data-ccg-composer-detail-reset="monthly"]'), null, 'no reset countdown is invented for an absent month boundary')
+    const bars = within(dialog).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => [bar.getAttribute('aria-label'), bar.getAttribute('aria-valuenow')]), [['5 小时窗口', '20'], ['每周窗口', '10'], ['月度额度', '20']])
+    assert.match(bars[0].getAttribute('aria-valuetext'), /^已用 20% · 已用 12 积分 \/ 上限 60 积分 · 1h 30m 后重置$/)
+    assert.equal(dialog.querySelector('.ccg-dockQuotaDetailsUpdated').getAttribute('data-ccg-composer-detail-updated'), 'fresh')
+    assert.match(dialog.querySelector('.ccg-dockQuotaDetailsUpdated').textContent, /^数据时间 /)
+    assert.deepEqual(within(dialog).getAllByRole('button').map((button) => button.textContent), ['刷新用量'], 'details offer refresh, never a style choice')
+    assert.equal(dialog.querySelectorAll('[role="menu"],[role="menuitemradio"],[role="radio"],[role="radiogroup"],[data-ccg-composer-style-option],.ccg-composerPreviewSample').length, 0)
+    assert.doesNotMatch(dialog.textContent, /显示样式|简洁文字|分段刻度|色点胶囊/)
+    const usageCallsBefore = calls.filter((call) => call.path === '/usage').length
+    await user.click(within(dialog).getByRole('button', { name: '刷新用量' }))
+    await waitFor(() => assert.ok(calls.filter((call) => call.path === '/usage').length > usageCallsBefore))
+    assert.equal(screen.getByRole('dialog', { name: '用量详情' }), dialog, 'refreshing keeps the details open and updates the shared report')
+    await user.keyboard('{Escape}')
+    await waitFor(() => assert.equal(document.querySelector('[data-ccg-composer-quota-details]'), null))
+    assert.equal(pill.getAttribute('aria-expanded'), 'false')
+    assert.equal(document.activeElement === pill, true, 'Escape returns focus to the mini trigger')
+    await user.keyboard('{ArrowDown}')
+    const reopened = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota-details]')
+      assert.ok(node)
+      return node
+    })
+    await waitFor(() => assert.equal(document.activeElement, reopened, 'ArrowDown opens details and moves focus to the dialog for keyboard reading'))
+    assert.equal(reopened.getAttribute('role'), 'dialog')
+    await user.click(document.body)
+    await waitFor(() => assert.equal(document.querySelector('[data-ccg-composer-quota-details]'), null), { timeout: 1500 })
+    assert.equal(pill.getAttribute('aria-expanded'), 'false', 'clicking outside dismisses details')
+  })
+
+  it('shows an em dash for an unknown weekly reading and stays independent from the sidebar card visibility preference', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const base = usage()
+    const partial = { ...base, credits: { ...base.credits, weekly: undefined } }
+    const hiddenSidebar = { value: { showSidebarQuota: false }, user: { showSidebarQuota: false }, base: {}, revision: 1 }
+    await mountDom({
+      seat: 'conversation.composer.dock', scopeValue: hiddenSidebar,
+      handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? partial : EMPTY_STATE,
+    })
+    const pill = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(pill.textContent, '5小时 20%·周 —·月 20%')
+    assert.match(pill.getAttribute('aria-label'), /每周窗口 —/)
+    await user.click(pill)
+    const dialog = await screen.findByRole('dialog', { name: '用量详情' })
+    const weekly = dialog.querySelector('[data-ccg-composer-detail-window="weekly"]')
+    assert.equal(weekly.getAttribute('data-known'), 'false')
+    assert.equal(weekly.querySelector('[data-ccg-composer-detail-percent="weekly"]').textContent, '—')
+    assert.equal(weekly.querySelector('[data-ccg-composer-detail-amount="weekly"]').textContent, '用量与上限暂缺')
+    const weeklyBar = within(weekly).getByRole('progressbar')
+    assert.equal(weeklyBar.getAttribute('aria-valuenow'), null)
+    assert.equal(weeklyBar.getAttribute('aria-valuetext'), '比例未知')
+    assert.equal(weekly.querySelector('.ccg-dockQuotaDetailFill').style.width, '0%', 'an unknown reading never renders as an invented empty quota')
+    assert.equal(dialog.querySelector('[data-ccg-composer-detail-percent="fiveHour"]').textContent, '已用 20%')
+    assert.equal(dialog.querySelector('[data-ccg-composer-detail-percent="monthly"]').textContent, '已用 20%')
+    cleanup()
+    const { calls } = await mountDom({
+      seat: 'conversation.composer.dock',
+      handler: (path) => path === '/describe' ? { ...DESCRIBE, hasKey: false, keySource: 'none' } : {},
+    })
+    await settleAct()
+    assert.equal(Boolean(document.querySelector('[data-ccg-composer-quota]')), false, 'no mini reading without an API key')
+    assert.equal(calls.some((call) => call.path === '/usage'), false)
+  })
+
+  it('toggles only the composer mini usage from Personalization, persists the preference, and skips its requests when hidden', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { exports } = await loadBundle()
+    const context = browserContext({ acceptWrites: true })
+    installFetch((path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      return {}
+    })
+    exports.apply(context.ctx)
+    await settle()
+    const main = context.registrations.find((entry) => entry.slot === 'main')
+    const footer = context.registrations.find((entry) => entry.slot === 'sidebar.footer.action')
+    const dock = context.registrations.find((entry) => entry.slot === 'conversation.composer.dock')
+    render(React.createElement(React.Fragment, null,
+      React.createElement(main.component, main.face),
+      React.createElement(footer.component, { ...footer.face, wide: true }),
+      React.createElement(dock.component, dock.face)))
+    await settleAct()
+    await screen.findByText('ada')
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-composer-quota]')))
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-sidebar-quota="full"]')))
+
+    await user.click(pageTab('个性化'))
+    await screen.findByRole('heading', { name: '底栏 mini 用量' })
+    let control = screen.getByRole('switch', { name: '显示底栏 mini 用量' })
+    assert.equal(control.getAttribute('aria-checked'), 'true')
+    assert.equal(control.classList.contains('ccg-squareSwitch'), true, 'the composer visibility switch shares the rectangular control')
+    assert.equal(document.getElementById(control.getAttribute('aria-describedby')).textContent, '仅控制底栏显示，不影响额度与同步。')
+    await user.click(control)
+    await waitFor(() => assert.equal(context.scopeValue.value.showComposerQuota, false))
+    assert.equal(context.scopeValue.user.showComposerQuota, false)
+    assert.equal(main.face.store.getSnapshot().fields.showComposerQuota, false)
+    await waitFor(() => assert.equal(Boolean(document.querySelector('[data-ccg-composer-quota]')), false))
+    assert.ok(document.querySelector('[data-ccg-sidebar-quota="full"]'), 'the sidebar quota card keeps its own visibility')
+    control = screen.getByRole('switch', { name: '显示底栏 mini 用量' })
+    assert.equal(control.getAttribute('aria-checked'), 'false')
+    await user.click(control)
+    await waitFor(() => assert.equal(context.scopeValue.value.showComposerQuota, true))
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-composer-quota]')))
+    assert.ok(document.querySelector('[data-ccg-sidebar-quota="full"]'))
+    assert.equal(screen.getByRole('switch', { name: '显示底栏 mini 用量' }).getAttribute('aria-checked'), 'true')
+    let styleGroup = screen.getByRole('radiogroup', { name: '显示样式' })
+    let styleOptions = within(styleGroup).getAllByRole('radio')
+    assert.deepEqual(styleOptions.map((option) => option.getAttribute('data-ccg-composer-style-option')), ['inline', 'meters', 'pills'])
+    assert.deepEqual(styleOptions.map((option) => option.getAttribute('aria-checked')), ['true', 'false', 'false'])
+    assert.deepEqual(styleOptions.map((option) => option.getAttribute('tabindex')), ['0', '-1', '-1'])
+    assert.match(styleOptions[0].textContent, /简洁文字[\s\S]*正在使用/)
+    assert.match(styleOptions[1].textContent, /分段刻度/)
+    assert.match(styleOptions[2].textContent, /色点胶囊/)
+    assert.equal(styleOptions[0].querySelector('.ccg-dockQuotaText').textContent, '5小时 62%·周 34%·月 51%', 'settings shows the real inline rendering with illustrative values')
+    assert.equal(styleOptions[1].querySelectorAll('.ccg-dockQuotaMeterItem').length, 3)
+    assert.equal(styleOptions[2].querySelectorAll('.ccg-dockQuotaChip').length, 3)
+    await user.click(styleOptions[1])
+    await waitFor(() => assert.equal(context.scopeValue.value.composerQuotaStyle, 'meters'))
+    let pill = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota]')
+      assert.ok(node?.querySelectorAll('.ccg-dockQuotaMeterItem').length === 3)
+      return node
+    })
+    assert.equal(pill.getAttribute('data-ccg-composer-quota-style'), 'meters')
+    assert.equal(pill.querySelectorAll('.ccg-dockQuotaMeterTrack').length, 3)
+    assert.equal(pill.querySelector('.ccg-dockQuotaMeterFill--five').style.width, '20%')
+    assert.match(pill.textContent, /5小时.*20%.*周.*10%.*月.*20%/)
+    assert.equal(within(styleGroup).getAllByRole('radio')[1].getAttribute('aria-checked'), 'true', 'the settings preview selection follows the persisted style')
+    await user.click(pill)
+    let dialog = await screen.findByRole('dialog', { name: '用量详情' })
+    assert.equal(dialog.getAttribute('data-ccg-composer-quota-details'), 'true')
+    assert.equal(dialog.querySelectorAll('[role="radio"],[role="menuitemradio"],[data-ccg-composer-style-option]').length, 0, 'opening the real dock details does not turn style into a dock choice')
+    assert.equal(dialog.querySelector('[data-ccg-composer-detail-amount="fiveHour"]').textContent, '已用 12 积分 / 上限 60 积分')
+    assert.equal(context.scopeValue.value.composerQuotaStyle, 'meters', 'viewing details writes no style preference')
+    assert.equal(within(styleGroup).getAllByRole('radio')[1].getAttribute('aria-checked'), 'true')
+    await user.keyboard('{Escape}')
+    await waitFor(() => assert.equal(document.querySelector('[data-ccg-composer-quota-details]'), null))
+    await user.click(within(styleGroup).getByRole('radio', { name: '色点胶囊' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.composerQuotaStyle, 'pills'))
+    pill = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota]')
+      assert.ok(node?.querySelectorAll('.ccg-dockQuotaChip').length === 3)
+      return node
+    })
+    assert.equal(pill.getAttribute('data-ccg-composer-quota-style'), 'pills')
+    assert.equal(pill.querySelectorAll('.ccg-dockQuotaChipDot').length, 3)
+    assert.match(pill.getAttribute('aria-label'), /^Command Code 用量：5 小时窗口 20%，每周窗口 10%，月度额度 20%$/)
+    await waitFor(() => assert.equal(within(document.querySelector('[data-ccg-composer-style-chooser]')).getAllByRole('radio')[2].getAttribute('aria-checked'), 'true'))
+    await user.click(within(document.querySelector('[data-ccg-composer-style-chooser]')).getByRole('radio', { name: '简洁文字' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.composerQuotaStyle, 'inline'))
+    assert.equal(document.querySelector('[data-ccg-composer-quota]').getAttribute('data-ccg-composer-quota-style'), 'inline')
+
+    cleanup()
+    for (const effect of [...context.effects].reverse()) { try { effect.dispose?.() } catch { /* disposed */ } }
+    const hidden = { value: { showComposerQuota: false }, user: { showComposerQuota: false }, base: {}, revision: 1 }
+    const { calls } = await mountDom({
+      seat: 'conversation.composer.dock', scopeValue: hidden,
+      handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? usage() : EMPTY_STATE,
+    })
+    await settleAct()
+    assert.equal(Boolean(document.querySelector('[data-ccg-composer-quota]')), false, 'persisted off hides the reading on reload')
+    assert.equal(calls.some((call) => call.path === '/usage'), false, 'a hidden pill initiates no usage reads')
+  })
+
+  it('reverts refused composer-visibility and mini-style writes and explains each failure with an alert', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { store } = await mountDom({ acceptWrites: false })
+    await screen.findByText('ada')
+    await user.click(pageTab('个性化'))
+    const control = screen.getByRole('switch', { name: '显示底栏 mini 用量' })
+    assert.equal(control.getAttribute('aria-checked'), 'true')
+    await user.click(control)
+    const alert = await screen.findByRole('alert')
+    assert.equal(alert.textContent, '未能保存底栏 mini 用量显示设置，已恢复为之前的状态。')
+    assert.equal(control.getAttribute('aria-checked'), 'true')
+    assert.equal(store.getSnapshot().fields.showComposerQuota, true)
+    const styleGroup = screen.getByRole('radiogroup', { name: '显示样式' })
+    await user.click(within(styleGroup).getByRole('radio', { name: '分段刻度' }))
+    const styleAlert = await screen.findByText('未能保存底栏 mini 样式，已恢复为之前的状态。')
+    assert.equal(styleAlert.getAttribute('role'), 'alert')
+    assert.equal(within(styleGroup).getAllByRole('radio')[0].getAttribute('aria-checked'), 'true')
+    assert.equal(store.getSnapshot().fields.composerQuotaStyle, 'inline')
+  })
+
+  it('renders catalog-estimated ≈ cost for task usage and per-model detail instead of claiming no prices exist', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const report = {
+      totals: { inputTokens: 1000, outputTokens: 450, cacheReadTokens: 44000, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 45450, branches: 0, sessions: 1, samples: 1, estimatedCostUsd: 0.1234 },
+      periods: { '7': { inputTokens: 1000, outputTokens: 450, cacheReadTokens: 44000, cacheWriteTokens: 0, totalTokens: 45450, estimatedCostUsd: 0.1234 } },
+      byModel: [{ provider: 'commandcode-goat-autosync', model: 'deepseek-v4', samples: 1, unpricedSamples: 0, totalTokens: 45450, estimatedCostUsd: 0.1234, share: 1 }],
+      branches: [], gaps: [], coverage: { complete: true }, pricing: { status: 'estimated', complete: true, approximate: true, currency: 'USD' },
+    }
+    await mountDom({ seat: 'main', extra: { sessionId: 'root' }, handler: (path) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/session-usage') return report
+      return {}
+    } })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab(/用量与提醒/))
+    const section = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-session-usage]')
+      assert.ok(node)
+      return node
+    })
+    assert.match(section.textContent, /≈ \$0\.1234/)
+    assert.equal(section.textContent.includes('未估算（缺少逐 Token 定价）'), false)
+    await user.click(within(section).getByText('明细与时间范围'))
+    assert.match(section.textContent, /commandcode-goat-autosync\/deepseek-v4 · 45\.[45]k · ≈ \$0\.1234/)
+    assert.match(section.textContent, /≈ 费用按官方目录 Token 单价估算/)
+  })
+})
+
+describe('real React DOM: API key card', () => {
+  it('validates, reveals, saves write-only and clears a stored key without echoing it', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let hasKey = false
+    let source = 'none'
+    let stored = false
+    let masked
+    const status = () => ({
+      ...DESCRIBE, hasKey, keySource: source, keyWritable: true, keyCanClear: stored,
+      ...(masked === undefined ? {} : { keyMasked: masked }),
+    })
+    const { calls } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return status()
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'api-key' && body.op === 'save') {
+          stored = true
+          hasKey = true
+          source = 'credentials'
+          masked = '••••6789'
+          return { configured: true, source: 'credentials', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: true, masked }
+        }
+        if (path === '/manage' && body.action === 'api-key' && body.op === 'clear') {
+          stored = false
+          hasKey = false
+          source = 'none'
+          masked = undefined
+          return { configured: false, source: 'none', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: false }
+        }
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
+    })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('设置'))
+    const card = document.querySelector('[data-ccg-api-key]')
+    assert.ok(card, 'the API key card is rendered on the plugin Settings tab')
+    assert.match(card.textContent, /密钥未配置/)
+    const input = within(card).getByLabelText('API 密钥')
+    assert.equal(input.type, 'password')
+    assert.equal(input.value, '')
+    assert.equal(input.getAttribute('autocomplete'), 'new-password')
+    assert.equal(input.disabled, false)
+    assert.equal(within(card).queryByRole('button', { name: '清除已保存密钥' }), null)
+    const save = within(card).getByRole('button', { name: '保存密钥' })
+    assert.equal(save.disabled, true, 'an empty draft is not savable')
+
+    // Invalid input is rejected in the card before a request is made.
+    await user.type(input, 'sk has spaces')
+    await user.click(save)
+    assert.equal(within(card).getByRole('alert').textContent, 'API 密钥只能包含不含空格的可见 ASCII 字符，最长 16384 个字符。')
+    assert.equal(input.getAttribute('aria-invalid'), 'true')
+    assert.equal(calls.some((call) => call.path === '/manage' && call.body.action === 'api-key'), false)
+    await user.clear(input)
+    await waitFor(() => assert.equal(within(card).queryByRole('alert'), null, 'editing dismisses the old validation error'))
+
+    const SECRET = 'sk-dom-secret-6789'
+    await user.type(input, SECRET)
+    assert.equal(input.type, 'password')
+    await user.click(within(card).getByRole('button', { name: '显示密钥' }))
+    assert.equal(input.type, 'text')
+    assert.equal(within(card).getByRole('button', { name: '隐藏密钥' }).getAttribute('aria-pressed'), 'true')
+    await user.click(within(card).getByRole('button', { name: '保存密钥' }))
+    await waitFor(() => assert.match(card.textContent, /API 密钥已保存，后续请求会立即使用新密钥。/))
+    await waitFor(() => assert.equal(within(card).queryByLabelText('API 密钥'), null, 'the form collapses after a confirmed save'))
+    await waitFor(() => assert.match(card.textContent, /密钥已配置/))
+    assert.match(card.textContent, /••••6789/)
+    assert.equal(document.body.textContent.includes(SECRET), false, 'the saved secret is never rendered back')
+    await user.click(within(card).getByRole('button', { name: '更换密钥' }))
+    const reopened = within(card).getByLabelText('API 密钥')
+    assert.equal(reopened.value, '', 'reopening never reads the saved secret back into the field')
+    assert.equal(reopened.type, 'password')
+    const saveCall = calls.find((call) => call.path === '/manage' && call.body.action === 'api-key' && call.body.op === 'save')
+    assert.equal(saveCall.body.apiKey, SECRET)
+
+    await user.click(within(card).getByRole('button', { name: '取消' }))
+    assert.equal(within(card).queryByLabelText('API 密钥'), null)
+    const clear = await within(card).findByRole('button', { name: '清除已保存密钥' })
+    await user.click(clear)
+    await waitFor(() => assert.match(card.textContent, /已清除保存的 API 密钥。/))
+    await waitFor(() => assert.match(card.textContent, /密钥未配置/))
+    assert.equal(calls.filter((call) => call.path === '/manage' && call.body.action === 'api-key' && call.body.op === 'clear').length, 1)
+    assert.equal(within(card).queryByRole('button', { name: '清除已保存密钥' }), null)
+    assert.equal(document.body.textContent.includes(SECRET), false)
+  })
+
+  it('offers a write-only override of an environment key and hides editing for a read-only store', async () => {
+    const user = userEvent.setup({ document: win.document })
+    await mountDom()
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('设置'))
+    let card = document.querySelector('[data-ccg-api-key]')
+    assert.match(card.textContent, /密钥已配置（环境变量）/)
+    assert.match(card.textContent, /当前使用环境变量 COMMANDCODE_API_KEY 提供密钥/)
+    assert.equal(within(card).queryByLabelText('API 密钥'), null, 'a configured key starts compact')
+    await user.click(within(card).getByRole('button', { name: '更换密钥' }))
+    const input = within(card).getByLabelText('API 密钥')
+    assert.equal(input.placeholder, '输入新密钥可覆盖环境变量值')
+    assert.equal(within(card).queryByRole('button', { name: '清除已保存密钥' }), null, 'there is no stored copy to clear')
+    for (const effect of [...contexts.at(-1).effects].reverse()) { try { effect.dispose?.() } catch { /* ignore */ } }
+    cleanup()
+
+    await mountDom({ handler: (path) => path === '/describe' ? { ...DESCRIBE, keyWritable: false, keyCanClear: false } : path === '/usage' ? usage() : EMPTY_STATE })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('设置'))
+    card = document.querySelector('[data-ccg-api-key]')
+    assert.match(card.textContent, /当前 DSH 凭据存储不可写，无法在此保存或清除密钥。/)
+    assert.equal(within(card).queryByLabelText('API 密钥'), null)
+    assert.equal(within(card).queryByRole('button', { name: '保存密钥' }), null)
+    assert.equal(within(card).getByRole('button', { name: '更换密钥' }).disabled, true)
+  })
+
+  it('starts browser authorization, exposes the official URL, polls sanitized status, reports success and keeps manual entry available', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let attempts = 0
+    let polls = 0
+    const { calls } = await mountDom({ handler: (path, body) => {
+      if (path === '/describe') return { ...DESCRIBE, hasKey: false, keySource: 'none', keyCanClear: false }
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'browser-auth' && body.op === 'start') {
+        attempts += 1
+        return { attemptId: `attempt-${attempts}`, authorizeUrl: `https://commandcode.ai/studio/auth/cli?callback=http%3A%2F%2F127.0.0.1%3A45001%2Fcallback&state=state-${attempts}&mode=redirect`, expiresAt: Date.now() + 300000, status: 'waiting' }
+      }
+      if (path === '/manage' && body.action === 'browser-auth' && body.op === 'status') {
+        if (body.attemptId === 'attempt-1') {
+          polls += 1
+          if (polls < 2) return { status: 'waiting' }
+          if (polls === 2) return { status: 'completing' }
+          return { status: 'succeeded', key: { configured: true, source: 'credentials', envName: 'COMMANDCODE_API_KEY', verifiedAt: 123, verifiedAccount: 'ada', verifiedPlan: 'GOAT' } }
+        }
+        return { status: 'failed', code: 'api-key-rejected' }
+      }
+      if (path === '/manage' && body.action === 'browser-auth' && body.op === 'cancel') return { status: 'cancelled', cancelled: true }
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      return {}
+    } })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('设置'))
+    const card = document.querySelector('[data-ccg-api-key]')
+    assert.ok(within(card).getByLabelText('API 密钥'), 'manual entry remains available beside browser sign-in')
+    await user.click(within(card).getByRole('button', { name: '使用浏览器授权' }))
+    const link = await within(card).findByRole('link', { name: '打开 Command Code 授权页面' })
+    assert.match(link.getAttribute('href'), /^https:\/\/commandcode\.ai\/studio\/auth\/cli\?callback=http%3A%2F%2F127\.0\.0\.1%3A45001/)
+    assert.equal(link.getAttribute('target'), '_blank')
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer')
+    assert.match(card.textContent, /本机一次性回调已就绪/)
+    await waitFor(() => assert.match(card.textContent, /浏览器授权完成，已登录 ada/), { timeout: 3500 })
+    assert.ok(calls.some((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'status' && call.body.attemptId === 'attempt-1'))
+    assert.equal(document.body.textContent.includes('state-1'), false, 'the state token is not rendered')
+    // A rejected authorization is localized and does not remove the manual form.
+    await user.click(within(card).getByRole('button', { name: '使用浏览器授权' }))
+    await waitFor(() => assert.match(card.textContent, /Command Code 拒绝了授权得到的 API Key/), { timeout: 1500 })
+    assert.ok(within(card).getByLabelText('API 密钥'))
   })
 })
 
@@ -339,15 +926,15 @@ describe('real React DOM: usage and quota contract', () => {
     assert.equal(monthlyBar.getAttribute('aria-valuenow'), '20')
     assert.match(monthlyBar.getAttribute('aria-valuetext'), /已用 20%/)
     assert.equal(screen.getByText('已用 20%').textContent, '已用 20%')
-    assert.match(screen.getByText(/可用 56 额度点/).textContent, /可用 56 额度点 · 本期已用 14 额度点 · 上限 70 额度点 · ≈ \$8–\$80/)
-    assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额0 额度点')
-    assert.equal(screen.getByText('赠送余额').parentElement.textContent, '赠送余额0 额度点')
+    assert.match(screen.getByText(/可用 56 积分/).textContent, /可用 56 积分 · 本期已用 14 积分 · 上限 70 积分 · ≈ \$8–\$80/)
+    assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额0 积分')
+    assert.equal(screen.getByText('赠送余额').parentElement.textContent, '赠送余额0 积分')
     assert.equal(screen.getByText('套餐 GOAT').getAttribute('data-tone'), 'info')
     assert.match(screen.getByText(/^数据时间 /).textContent, /^数据时间 /)
     assert.equal(screen.queryByText('数据可能已过期') === null, true)
     assert.equal(screen.queryByText('账户档位未确认') === null, true)
     for (const name of ['5 小时窗口', '每周窗口']) assert.ok(screen.getByRole('progressbar', { name }))
-    assert.match(screen.getByRole('progressbar', { name: '5 小时窗口' }).getAttribute('aria-valuetext'), /^20% · 已用 12 额度点/)
+    assert.match(screen.getByRole('progressbar', { name: '5 小时窗口' }).getAttribute('aria-valuetext'), /^20% · 已用 12 积分/)
   })
 
   it('shows an exhausted monthly pool and still renders known zero balances', async () => {
@@ -363,8 +950,8 @@ describe('real React DOM: usage and quota contract', () => {
     assert.ok(exhaustedTags.length >= 1)
     for (const tag of exhaustedTags) assert.equal(tag.getAttribute('data-tone'), 'danger')
     assert.match(screen.getByText('本月套餐内的月度额度已用尽。').textContent, /已用尽/)
-    assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额0 额度点')
-    assert.equal(screen.getByText('赠送余额').parentElement.textContent, '赠送余额0 额度点')
+    assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额0 积分')
+    assert.equal(screen.getByText('赠送余额').parentElement.textContent, '赠送余额0 积分')
   })
 
   it('leaves unconfirmed account plans untagged, explains ambiguous Max, and surfaces warnings and stale data', async () => {
@@ -425,10 +1012,10 @@ describe('real React DOM: usage and quota contract', () => {
     assert.equal(screen.queryByRole('progressbar', { name: '5 小时窗口' }) === null, true)
     assert.equal(screen.queryByRole('progressbar', { name: '每周窗口' }) === null, true)
     assert.equal(screen.getAllByText('比例未知').length >= 2, true)
-    assert.ok(screen.getByText('已用 12 额度点 · 上限未知'))
-    assert.ok(screen.getByText('已用未知 · 上限 60 额度点'))
+    assert.ok(screen.getByText('已用 12 积分 · 上限未知'))
+    assert.ok(screen.getByText('已用未知 · 上限 60 积分'))
     assert.ok(screen.getByRole('progressbar', { name: '月度额度' }))
-    assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额2 额度点')
+    assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额2 积分')
     assert.equal(screen.queryByText('赠送余额') === null, true, 'missing balance is not turned into zero')
   })
 
@@ -443,8 +1030,555 @@ describe('real React DOM: usage and quota contract', () => {
     await openUsage((path) => path === '/describe' ? DESCRIBE : path === '/usage' ? legacy : EMPTY_STATE)
     assert.equal(screen.getByRole('progressbar', { name: '月度额度' }).getAttribute('aria-valuenow'), '0')
     assert.ok(screen.getByText('已用 0.02%'))
-    assert.match(screen.getByText(/可用 69\.99 额度点/).textContent, /可用 69\.99 额度点 · 本期已用 0\.01 额度点 · ≈ \$10\.00–\$99\.98/)
+    assert.match(screen.getByText(/可用 69\.99 积分/).textContent, /可用 69\.99 积分 · 本期已用 0\.01 积分 · ≈ \$10\.00–\$99\.98/)
     assert.equal(screen.queryByText(/^数据时间 /) === null, true)
+  })
+
+  it('shows only the known token half as a component, never as the period total', async () => {
+    for (const scenario of [
+      { totals: { totalCount: 3, totalTokensIn: 0 }, text: '已知 Token 分项输入 0' },
+      { totals: { totalCount: 3, totalTokensOut: 7 }, text: '已知 Token 分项输出 7' },
+    ]) {
+      const mounted = await mountDom({ handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? usage({ usage: scenario.totals }) : EMPTY_STATE })
+      const user = userEvent.setup({ document: win.document })
+      await user.click(pageTab(/用量与提醒/))
+      await screen.findByText('ada')
+      assert.equal(screen.queryByText('本期 Token') === null, true, 'a lone half is not the period total')
+      assert.equal(screen.getByText('已知 Token 分项').parentElement.textContent, scenario.text)
+      mounted.view.unmount()
+      for (const effect of [...mounted.context.effects].reverse()) { try { effect.dispose?.() } catch { /* disposed */ } }
+      cleanup()
+    }
+  })
+
+  it('keeps a stated zero token total and sums only when both halves are known', async () => {
+    for (const scenario of [
+      { totals: { totalCount: 3, totalTokens: 0, totalTokensIn: 0, totalTokensOut: 0 }, value: '0', detail: '输入 0 · 输出 0' },
+      { totals: { totalCount: 3, totalTokensIn: 1200, totalTokensOut: 300 }, value: '1.5k', detail: '输入 1.2k · 输出 300' },
+    ]) {
+      const mounted = await mountDom({ handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? usage({ usage: scenario.totals }) : EMPTY_STATE })
+      const user = userEvent.setup({ document: win.document })
+      await user.click(pageTab(/用量与提醒/))
+      await screen.findByText('ada')
+      const metric = screen.getByText('本期 Token').parentElement
+      assert.equal(metric.querySelector('.ccg-metricValue').textContent, scenario.value)
+      assert.equal(metric.querySelector('.ccg-metricDetail').textContent, scenario.detail)
+      mounted.view.unmount()
+      for (const effect of [...mounted.context.effects].reverse()) { try { effect.dispose?.() } catch { /* disposed */ } }
+      cleanup()
+    }
+  })
+})
+
+describe('real React DOM: unified workspace and dashboard appearance', () => {
+  it('renders one main workspace with five tabs and unmounts inactive panes', async () => {
+    const user = userEvent.setup({ document: win.document })
+    await mountDom()
+    await screen.findByText('ada')
+    const main = screen.getByRole('main')
+    assert.equal(main.classList.contains('ccg-workspace'), true)
+    assert.equal(main.hasAttribute('data-ccg-console'), true)
+    assert.equal(main.getAttribute('data-ccg-active-view'), 'overview')
+    assert.deepEqual(screen.getAllByRole('tab').map((tab) => tab.textContent), ['概览', '模型', '用量与提醒', '设置', '个性化'])
+    assert.equal(Boolean(document.querySelector('[data-ccg-summary], [data-ccg-quota-menu], .ccg-menuPane')), false)
+    await user.click(pageTab('模型'))
+    await waitFor(() => assert.equal(main.getAttribute('data-ccg-active-view'), 'models'))
+    assert.equal(Boolean(document.querySelector('[data-ccg-dashboard]')), false, 'the overview dashboard is unmounted off its tab')
+    assert.equal(screen.queryByRole('progressbar', { name: '月度额度' }), null)
+    assert.ok(screen.getByText(/已获取 43 个模型/))
+    await user.click(pageTab('设置'))
+    await waitFor(() => assert.equal(main.getAttribute('data-ccg-active-view'), 'settings'))
+    assert.ok(screen.getByRole('button', { name: '高级与诊断' }))
+    const appearance = document.querySelector('[data-ccg-appearance]')
+    assert.ok(appearance)
+    assert.equal(appearance.closest('[data-ccg-section]').hidden, true, 'appearance is only shown on its own tab')
+  })
+
+  it('walks a new user through the four-step quick start, persists skip, and can reopen it from the header', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fresh = {
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
+      user: { onboardingCompleted: false }, base: {}, revision: 1,
+    }
+    const { context } = await mountDom({ acceptWrites: true, scopeValue: fresh })
+    await screen.findByText('ada')
+    let dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
+    assert.equal(document.activeElement === dialog, true, 'the modal takes initial keyboard focus')
+    let progress = within(dialog).getByRole('progressbar', { name: '第 1 / 4 步' })
+    assert.equal(progress.getAttribute('aria-valuenow'), '1')
+    assert.equal(progress.getAttribute('aria-valuemax'), '4')
+    assert.ok(within(dialog).getByRole('heading', { name: '连接 Command Code 账户' }))
+    assert.match(dialog.textContent, /密钥只写入 DSH 凭据库，不会保存到插件配置或导出文件里/)
+    assert.equal(within(dialog).getByRole('button', { name: '上一步' }).disabled, true)
+
+    await user.click(within(dialog).getByRole('button', { name: '跳过教程' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.onboardingCompleted, true))
+    await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
+    assert.equal(context.scopeValue.user.onboardingCompleted, true, 'skipping is persisted so it does not return every load')
+
+    await user.click(screen.getByRole('button', { name: '使用教程' }))
+    dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
+    assert.equal(within(dialog).getByRole('progressbar').getAttribute('aria-valuenow'), '1', 'reopening always restarts at step one')
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), '1'))
+    assert.ok(within(dialog).getByRole('heading', { name: '选择订阅档位' }))
+    assert.match(dialog.textContent, /当前选择：GOAT/)
+    await user.click(within(dialog).getByRole('button', { name: '下一步' }))
+    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '发布模型到 DSH' })))
+    await user.click(within(dialog).getByRole('button', { name: '上一步' }))
+    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '选择订阅档位' })))
+    for (let index = 0; index < 2; index += 1) {
+      await user.click(within(dialog).getByRole('button', { name: '下一步' }))
+    }
+    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '选择模型，开始对话' })))
+    assert.match(dialog.textContent, /底栏 mini 用量、侧栏额度卡和仪表盘外观/)
+    await user.click(within(dialog).getByRole('button', { name: '开始使用' }))
+    await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
+    assert.equal(Boolean(document.querySelector('[data-ccg-onboarding]')), false)
+  })
+
+  it('omits the sync status card in settled idle and successful states', async () => {
+    await mountDom()
+    await screen.findByText('ada')
+    assert.equal(Boolean(document.querySelector('[data-ccg-sync-status]')), false)
+    assert.equal(screen.queryByText('同步状态'), null)
+    assert.equal(screen.queryByText('尚未同步模型'), null)
+    cleanup()
+    const now = Date.now()
+    const succeeded = {
+      phase: 'succeeded', running: false, queued: false, queuedCount: 0, queuedKinds: [], source: 'auto',
+      startedAt: now - 2_000, finishedAt: now - 1_000, lastSuccessAt: now - 1_000, lastError: null,
+      retryAt: null, retryAttempt: 0, autoSyncEnabled: true, nextAutoSyncAt: now + 4 * 3600_000,
+    }
+    await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return { ...DESCRIBE, syncStatus: succeeded }
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, syncStatus: succeeded }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await screen.findByText('已获取 43 个模型')
+    assert.equal(Boolean(document.querySelector('[data-ccg-sync-status]')), false)
+    assert.equal(screen.queryByText('同步状态'), null, 'settled success no longer occupies the overview')
+    assert.equal(Boolean(screen.queryByText(/上次同步成功/)), false)
+    assert.equal(Boolean(screen.queryByText(/下次自动同步/)), false)
+    assert.equal(screen.queryByText('已同步'), null)
+  })
+
+  it('exposes the patient model reconnect preference as a default-on staged option', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { store } = await mountDom({ acceptWrites: true })
+    await screen.findByText('ada')
+    await user.click(pageTab('设置'))
+    const control = screen.getByRole('switch', { name: '网络瞬断自动重试' })
+    assert.equal(control.getAttribute('aria-checked'), 'true')
+    assert.match(document.getElementById(control.getAttribute('aria-describedby')).textContent, /^最多重试 8 次；密钥、余额及请求错误不重试。$/)
+    await user.click(control)
+    await waitFor(() => assert.equal(store.getSnapshot().fields.resilientModelRetries, false))
+    assert.equal(store.getSnapshot().dirty, true)
+  })
+
+  it('keeps only the actionable retry card during a failed sync and renders no empty badge', async () => {
+    const now = Date.now()
+    const retrying = {
+      phase: 'retrying', running: false, queued: false, queuedCount: 0, queuedKinds: [], source: 'auto',
+      startedAt: now - 3_000, finishedAt: now - 2_000, lastSuccessAt: now - 3600_000,
+      lastError: { code: 'temporary', message: 'fixture busy', at: now - 2_000 },
+      retryAt: now + 45_000, retryAttempt: 1, autoSyncEnabled: true, nextAutoSyncAt: now + 3600_000,
+    }
+    await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return { ...DESCRIBE, syncStatus: retrying }
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, syncStatus: retrying }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sync-status]')
+      assert.ok(node)
+      return node
+    })
+    assert.ok(within(card).getByRole('heading', { name: '同步状态' }))
+    assert.match(card.textContent, /上次同步失败[\s\S]*自动重试/)
+    assert.ok(within(card).getByRole('button', { name: '重试同步' }))
+    assert.equal(card.querySelectorAll('.ccg-fbTag').length, 0, 'the alert title carries the state; no redundant or empty badge is drawn')
+    assert.doesNotMatch(card.textContent, /上次同步成功|下次自动同步|已同步/)
+  })
+
+  it('previews three dashboard presets, applies them from the keyboard, and persists each choice', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { context, store } = await mountDom({ acceptWrites: true })
+    await screen.findByText('ada')
+    const overview = () => document.querySelector('[data-ccg-dashboard="ready"]')
+    await waitFor(() => assert.ok(overview()))
+    assert.equal(overview().getAttribute('data-ccg-dashboard-style'), 'terminal')
+    assert.ok(overview().querySelector('.ccg-dashboardTerminal .ccg-quotaIdentity'))
+    assert.equal(store.getSnapshot().fields.dashboardStyle, 'terminal')
+
+    await user.click(pageTab('个性化'))
+    await screen.findByRole('heading', { name: '仪表盘风格' })
+    const group = screen.getByRole('radiogroup', { name: '仪表盘风格' })
+    let radios = within(group).getAllByRole('radio')
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('data-ccg-style-option')), ['terminal', 'segmented', 'gauge'])
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('aria-checked')), ['true', 'false', 'false'])
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('tabindex')), ['0', '-1', '-1'])
+    assert.match(radios[0].textContent, /终端仪表[\s\S]*正在使用/)
+    assert.match(radios[1].textContent, /分段看板[\s\S]*三栏周期卡/)
+    assert.match(radios[2].textContent, /周期仪表[\s\S]*周期环/)
+    assert.equal(radios.every((radio) => radio.querySelector('.ccg-stylePreview[aria-hidden="true"]')), true)
+    assert.equal(radios.every((radio) => radio.querySelector('.ccg-previewTerminal, .ccg-previewSegmented, .ccg-previewGaugeGrid')), true)
+
+    radios[0].focus()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => assert.equal(context.scopeValue.value.dashboardStyle, 'segmented'))
+    assert.equal(context.scopeValue.user.dashboardStyle, 'segmented')
+    assert.equal(within(group).getByRole('radio', { name: /分段看板/ }).getAttribute('aria-checked'), 'true')
+    assert.equal(document.activeElement === within(group).getByRole('radio', { name: /分段看板/ }), true)
+
+    await user.click(pageTab('概览'))
+    await screen.findByText('ada')
+    await waitFor(() => assert.equal(overview()?.getAttribute('data-ccg-dashboard-style'), 'segmented'))
+    const segmented = overview().querySelector('.ccg-dashboardSegmented')
+    assert.ok(segmented)
+    assert.equal(segmented.querySelectorAll('.ccg-windowTile').length, 3)
+    let bars = within(segmented).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', '10', '20'])
+    assert.equal(segmented.querySelectorAll('.ccg-windowFill').length, 3)
+    assert.match(segmented.textContent, /本期请求/)
+
+    await user.click(pageTab('个性化'))
+    await user.click(screen.getByRole('radio', { name: /周期仪表/ }))
+    await waitFor(() => assert.equal(context.scopeValue.value.dashboardStyle, 'gauge'))
+    assert.equal(context.scopeValue.user.dashboardStyle, 'gauge')
+    await user.click(pageTab('概览'))
+    await screen.findByText('ada')
+    await waitFor(() => assert.equal(overview()?.getAttribute('data-ccg-dashboard-style'), 'gauge'))
+    const gauge = overview().querySelector('.ccg-dashboardGauge')
+    assert.ok(gauge)
+    assert.equal(gauge.querySelectorAll('.ccg-gaugeTile').length, 3)
+    assert.equal(gauge.querySelectorAll('.ccg-gaugeArc').length, 3)
+    bars = within(gauge).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', '10', '20'])
+  })
+
+  it('restores the previous dashboard style and explains a refused write', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { context, store } = await mountDom({ acceptWrites: false })
+    await screen.findByText('ada')
+    await user.click(pageTab('个性化'))
+    const group = screen.getByRole('radiogroup', { name: '仪表盘风格' })
+    await user.click(within(group).getByRole('radio', { name: /周期仪表/ }))
+    const alert = await screen.findByRole('alert')
+    assert.match(alert.textContent, /未能保存仪表盘风格，已恢复为之前的样式/)
+    assert.equal(context.scopeValue.value.dashboardStyle, undefined)
+    assert.equal(store.getSnapshot().fields.dashboardStyle, 'terminal')
+    assert.equal(within(group).getByRole('radio', { name: /终端仪表/ }).getAttribute('aria-checked'), 'true')
+    assert.equal(within(group).getByRole('radio', { name: /周期仪表/ }).getAttribute('aria-checked'), 'false')
+  })
+
+  it('turns the personalization page’s sidebar quota switch into immediate hide/show of the shared footer card', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { exports } = await loadBundle()
+    const context = browserContext({ acceptWrites: true })
+    installFetch((path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      return {}
+    })
+    exports.apply(context.ctx)
+    await settle()
+    const main = context.registrations.find((entry) => entry.slot === 'main')
+    const footer = context.registrations.find((entry) => entry.slot === 'sidebar.footer.action')
+    render(React.createElement(React.Fragment, null,
+      React.createElement(main.component, main.face),
+      React.createElement(footer.component, { ...footer.face, wide: true })))
+    await settleAct()
+    await screen.findByText('ada')
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-sidebar-quota="full"]')))
+    await user.click(pageTab('个性化'))
+    await screen.findByRole('heading', { name: '侧栏额度卡' })
+    await screen.findByRole('heading', { name: '仪表盘风格' })
+    let control = screen.getByRole('switch', { name: '显示侧栏额度卡' })
+    assert.equal(control.getAttribute('aria-checked'), 'true')
+    const hint = document.getElementById(control.getAttribute('aria-describedby'))
+    assert.match(hint.textContent, /仅控制侧栏显示，不影响额度、同步或提醒/)
+    await user.click(control)
+    await waitFor(() => assert.equal(context.scopeValue.value.showSidebarQuota, false))
+    assert.equal(context.scopeValue.user.showSidebarQuota, false)
+    assert.equal(main.face.store.getSnapshot().fields.showSidebarQuota, false)
+    await waitFor(() => assert.equal(Boolean(document.querySelector('[data-ccg-sidebar-quota]')), false))
+    control = screen.getByRole('switch', { name: '显示侧栏额度卡' })
+    assert.equal(control.getAttribute('aria-checked'), 'false')
+    await user.click(control)
+    await waitFor(() => assert.equal(context.scopeValue.value.showSidebarQuota, true))
+    assert.equal(main.face.store.getSnapshot().fields.showSidebarQuota, true)
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-sidebar-quota="full"]')))
+    assert.equal(screen.getByRole('switch', { name: '显示侧栏额度卡' }).getAttribute('aria-checked'), 'true')
+  })
+
+  it('keeps both the full and rail quota widgets hidden after reload without requesting usage from them', async () => {
+    for (const extra of [{ wide: true }, { wide: false, size: 20 }]) {
+      const scopeValue = { value: { showSidebarQuota: false }, user: { showSidebarQuota: false }, base: {}, revision: 1 }
+      const { calls } = await mountDom({
+        seat: 'sidebar.footer.action', extra, scopeValue,
+        handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? usage() : EMPTY_STATE,
+      })
+      assert.equal(Boolean(document.querySelector('[data-ccg-sidebar-quota]')), false)
+      assert.equal(calls.some((call) => call.path === '/usage'), false)
+      cleanup()
+    }
+  })
+
+  it('previews and instantly switches the sidebar quota board between rows, mini dials and compact columns', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { exports } = await loadBundle()
+    const context = browserContext({ acceptWrites: true })
+    installFetch((path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      return {}
+    })
+    exports.apply(context.ctx)
+    await settle()
+    const main = context.registrations.find((entry) => entry.slot === 'main')
+    const footer = context.registrations.find((entry) => entry.slot === 'sidebar.footer.action')
+    render(React.createElement(React.Fragment, null,
+      React.createElement(main.component, main.face),
+      React.createElement(footer.component, { ...footer.face, wide: true })))
+    await settleAct()
+    await screen.findByText('ada')
+    const board = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="full"]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(board.getAttribute('data-ccg-sidebar-quota-style'), 'rows')
+    assert.equal(board.querySelector('.ccg-sideQuotaFoot'), null)
+    assert.equal(board.textContent.includes('用量详情'), false)
+
+    await user.click(pageTab('个性化'))
+    const group = screen.getByRole('radiogroup', { name: '卡片样式' })
+    let radios = within(group).getAllByRole('radio')
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('data-ccg-sidebar-style-option')), ['rows', 'rings', 'columns'])
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('aria-checked')), ['true', 'false', 'false'])
+    assert.deepEqual(radios.map((radio) => radio.getAttribute('tabindex')), ['0', '-1', '-1'])
+    assert.match(radios[0].textContent, /明细行[\s\S]*正在使用[\s\S]*三行：标签、分段条、百分比/)
+    assert.match(radios[1].textContent, /迷你仪表[\s\S]*三枚小环/)
+    assert.match(radios[2].textContent, /三栏速览[\s\S]*百分比与细条/)
+    assert.equal(radios.every((radio) => radio.querySelector('.ccg-stylePreview[aria-hidden="true"]')), true)
+    assert.ok(radios[0].querySelector('.ccg-sidePreviewRows'))
+    assert.ok(radios[1].querySelector('.ccg-sidePreviewRings'))
+    assert.ok(radios[2].querySelector('.ccg-sidePreviewColumns'))
+
+    await user.click(within(group).getByRole('radio', { name: /迷你仪表/ }))
+    await waitFor(() => assert.equal(context.scopeValue.value.sidebarQuotaStyle, 'rings'))
+    assert.equal(context.scopeValue.user.sidebarQuotaStyle, 'rings')
+    assert.equal(main.face.store.getSnapshot().fields.sidebarQuotaStyle, 'rings')
+    const rings = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="full"][data-ccg-sidebar-quota-style="rings"]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(rings.classList.contains('ccg-sideQuotaStyled-rings'), true)
+    assert.equal(rings.querySelectorAll('.ccg-sideQuotaRingArc').length, 3)
+    assert.equal(rings.querySelectorAll('.ccg-sideQuotaRows, .ccg-sideQuotaFoot').length, 0)
+    let bars = within(rings).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', '10', '20'])
+
+    radios = within(group).getAllByRole('radio')
+    radios[1].focus()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => assert.equal(context.scopeValue.value.sidebarQuotaStyle, 'columns'))
+    assert.equal(context.scopeValue.user.sidebarQuotaStyle, 'columns')
+    assert.equal(document.activeElement === within(group).getByRole('radio', { name: /三栏速览/ }), true)
+    const columns = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="full"][data-ccg-sidebar-quota-style="columns"]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(columns.querySelectorAll('.ccg-sideQuotaColumn').length, 3)
+    assert.equal(columns.querySelectorAll('.ccg-sideQuotaRows, .ccg-sideQuotaRing, .ccg-sideQuotaFoot').length, 0)
+    bars = within(columns).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', '10', '20'])
+    assert.deepEqual([...columns.querySelectorAll('.ccg-sideQuotaColFill')].map((fill) => fill.getAttribute('style')), ['width: max(20%, 2px);', 'width: max(10%, 2px);', 'width: max(20%, 2px);'])
+  })
+
+  it('persists the saved sidebar layout on reload and falls back to rows for an unknown value', async () => {
+    const first = await mountDom({
+      seat: 'sidebar.footer.action', extra: { wide: true },
+      scopeValue: { value: { sidebarQuotaStyle: 'columns' }, user: { sidebarQuotaStyle: 'columns' }, base: {}, revision: 1 },
+      handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? usage() : EMPTY_STATE,
+    })
+    const columns = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="full"]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(columns.getAttribute('data-ccg-sidebar-quota-style'), 'columns')
+    assert.equal(first.store.getSnapshot().fields.sidebarQuotaStyle, 'columns')
+    assert.equal(columns.querySelectorAll('.ccg-sideQuotaColumn').length, 3)
+    assert.equal(columns.querySelector('.ccg-sideQuotaFoot'), null)
+    cleanup()
+    const second = await mountDom({
+      seat: 'sidebar.footer.action', extra: { wide: true },
+      scopeValue: { value: { sidebarQuotaStyle: 'future-layout' }, user: { sidebarQuotaStyle: 'future-layout' }, base: {}, revision: 1 },
+      handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? usage() : EMPTY_STATE,
+    })
+    const fallback = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-sidebar-quota="full"]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(fallback.getAttribute('data-ccg-sidebar-quota-style'), 'rows')
+    assert.equal(second.store.getSnapshot().fields.sidebarQuotaStyle, 'rows')
+    assert.equal(fallback.querySelectorAll('.ccg-sideQuotaRow').length, 3)
+  })
+
+  it('restores sidebar quota visibility and explains a refused hide request', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { context, store } = await mountDom({ acceptWrites: false })
+    await screen.findByText('ada')
+    await user.click(pageTab('个性化'))
+    await user.click(screen.getByRole('switch', { name: '显示侧栏额度卡' }))
+    const alert = await screen.findByRole('alert')
+    assert.match(alert.textContent, /未能保存侧栏额度卡显示设置，已恢复为之前的状态/)
+    assert.equal(context.scopeValue.value.showSidebarQuota, undefined)
+    assert.equal(store.getSnapshot().fields.showSidebarQuota, true)
+    assert.equal(screen.getByRole('switch', { name: '显示侧栏额度卡' }).getAttribute('aria-checked'), 'true')
+  })
+
+  it('restores the previous sidebar layout and explains a refused style write', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { context, store } = await mountDom({ acceptWrites: false })
+    await screen.findByText('ada')
+    await user.click(pageTab('个性化'))
+    const group = screen.getByRole('radiogroup', { name: '卡片样式' })
+    await user.click(within(group).getByRole('radio', { name: /三栏速览/ }))
+    const alert = await screen.findByRole('alert')
+    assert.match(alert.textContent, /未能保存侧栏额度卡样式，已恢复为之前的样式/)
+    assert.equal(context.scopeValue.value.sidebarQuotaStyle, undefined)
+    assert.equal(store.getSnapshot().fields.sidebarQuotaStyle, 'rows')
+    assert.equal(within(group).getByRole('radio', { name: /明细行/ }).getAttribute('aria-checked'), 'true')
+    assert.equal(within(group).getByRole('radio', { name: /三栏速览/ }).getAttribute('aria-checked'), 'false')
+  })
+
+  it('keeps three cycle tiles with an honest unknown state when the weekly window is absent', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const base = usage()
+    const partial = { ...base, credits: { ...base.credits, weekly: undefined } }
+    await mountDom({
+      acceptWrites: true,
+      handler: (path) => path === '/describe' ? DESCRIBE : path === '/usage' ? partial : EMPTY_STATE,
+    })
+    await screen.findByText('ada')
+    const overview = () => document.querySelector('[data-ccg-dashboard="ready"]')
+    await user.click(pageTab('个性化'))
+    await user.click(screen.getByRole('radio', { name: /分段看板/ }))
+    await user.click(pageTab('概览'))
+    await screen.findByText('ada')
+    await waitFor(() => assert.equal(overview()?.getAttribute('data-ccg-dashboard-style'), 'segmented'))
+    const segmented = overview().querySelector('.ccg-dashboardSegmented')
+    assert.equal(segmented.querySelectorAll('.ccg-windowTile').length, 3)
+    let bars = within(segmented).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', null, '20'])
+    const weeklyTile = segmented.querySelector('[data-ccg-quota-window="weekly"]')
+    assert.match(weeklyTile.textContent, /每周窗口[\s\S]*—/)
+    assert.equal(weeklyTile.querySelector('.ccg-windowFill').getAttribute('style'), 'width: 0%;')
+
+    await user.click(pageTab('个性化'))
+    await user.click(screen.getByRole('radio', { name: /周期仪表/ }))
+    await user.click(pageTab('概览'))
+    await waitFor(() => assert.equal(overview()?.getAttribute('data-ccg-dashboard-style'), 'gauge'))
+    const gauge = overview().querySelector('.ccg-dashboardGauge')
+    assert.equal(gauge.querySelectorAll('.ccg-gaugeTile').length, 3)
+    assert.equal(gauge.querySelectorAll('.ccg-gaugeArc').length, 2, 'unknown weekly window draws no fabricated progress arc')
+    bars = within(gauge).getAllByRole('progressbar')
+    assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', null, '20'])
+  })
+
+  it('disables all appearance choices when the host status is read-only', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { store } = await mountDom({
+      handler: (path, body) => path === '/describe' ? { ...DESCRIBE, writable: false } : path === '/usage' ? usage() : body.action === 'state' ? EMPTY_STATE : {},
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('个性化'))
+    const group = screen.getByRole('radiogroup', { name: '仪表盘风格' })
+    const radios = within(group).getAllByRole('radio')
+    assert.equal(radios.length, 3)
+    assert.equal(radios.every((radio) => radio.disabled), true)
+    assert.equal(store.getSnapshot().fields.dashboardStyle, 'terminal')
+    const quotaSwitch = screen.getByRole('switch', { name: '显示侧栏额度卡' })
+    assert.equal(quotaSwitch.disabled, true)
+    assert.equal(store.getSnapshot().fields.showSidebarQuota, true)
+    const sidebarStyles = within(screen.getByRole('radiogroup', { name: '卡片样式' })).getAllByRole('radio')
+    assert.equal(sidebarStyles.length, 3)
+    assert.equal(sidebarStyles.every((radio) => radio.disabled), true)
+    assert.equal(store.getSnapshot().fields.sidebarQuotaStyle, 'rows')
+  })
+})
+
+describe('real React DOM: latest subscription snapshot', () => {
+  const staleDescribe = {
+    ...DESCRIBE,
+    tiers: DESCRIBE.tiers.map((tier) => tier.plan === 'goat'
+      ? { ...tier, subscribed: true, source: 'organization' }
+      : tier),
+  }
+
+  it('uses the newest usage subscription for the tier badge instead of stale describe flags', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const report = usage({
+      subscription: { plan: 'goat', title: 'GOAT', source: 'personal', activePlanKnown: true, tierKnown: true },
+    })
+    await mountDom({ handler: (path) => path === '/describe' ? staleDescribe : path === '/usage' ? report : EMPTY_STATE })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab(/用量与提醒/))
+    await screen.findByText('ada')
+    // The workspace header follows the latest (personal) subscription on
+    // every tab; the overview tier card is mounted only on its own tab.
+    assert.ok(screen.getByText('GOAT（个人）'))
+    assert.equal(screen.queryByText('GOAT（组织）') === null, true)
+    assert.equal(document.querySelector('.ccg-tier'), null)
+    await user.click(pageTab('概览'))
+    await screen.findByText('已获取 43 个模型')
+    await waitFor(() => assert.ok(document.querySelector('.ccg-tier')))
+    const tier = document.querySelector('.ccg-tier')
+    assert.ok(tier)
+    assert.ok(within(tier).getByText('账户订阅（个人）'))
+    assert.equal(within(tier).queryByText('账户订阅（组织）') === null, true)
+  })
+
+  it('drops the tier subscription badge and shows the mismatch when the newest subscription moved plans', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const report = usage({
+      subscription: { plan: 'pro', title: 'Pro', source: 'personal', activePlanKnown: true, tierKnown: true },
+    })
+    await mountDom({ handler: (path) => path === '/describe' ? staleDescribe : path === '/usage' ? report : EMPTY_STATE })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab(/用量与提醒/))
+    await screen.findByText('ada')
+    assert.ok(screen.getByText('Pro（个人）'))
+    assert.equal(screen.queryByText('GOAT（组织）') === null, true)
+    assert.ok(screen.getByText('账户订阅是 Pro 档，插件当前写的是 GOAT 档。'))
+    assert.ok(screen.getByRole('button', { name: '切回账户订阅的档位' }))
+    await user.click(pageTab('概览'))
+    await waitFor(() => assert.ok(document.querySelector('.ccg-tier')))
+    const tier = document.querySelector('.ccg-tier')
+    assert.ok(tier)
+    assert.equal(within(tier).queryByText('账户订阅（个人）') === null, true)
+    assert.equal(within(tier).queryByText('账户订阅（组织）') === null, true)
   })
 })
 
@@ -506,9 +1640,9 @@ describe('real React DOM: management pages', () => {
     await screen.findByRole('heading', { name: '模型管理' })
     assert.match(screen.getByText(/已发布 2 ·/).textContent, /已发布 2 · 下次同步 2 · 共 3 个 · 显示 3 \/ 3/)
     const region = screen.getByRole('region', { name: '模型列表' })
-    let alphaRow = within(region).getByText('Alpha').closest('tr')
-    const betaRow = within(region).getByText('Beta').closest('tr')
-    let gammaRow = within(region).getByText('Gamma').closest('tr')
+    let alphaRow = within(region).getByText('Alpha').closest('[data-model-row]')
+    const betaRow = within(region).getByText('Beta').closest('[data-model-row]')
+    let gammaRow = within(region).getByText('Gamma').closest('[data-model-row]')
     assert.equal(within(alphaRow).getByText('已发布').getAttribute('data-tone'), 'success')
     assert.equal(within(betaRow).getByText('待同步发布').getAttribute('data-tone'), 'info')
     assert.equal(within(gammaRow).getByText('待同步移除').getAttribute('data-tone'), 'warning')
@@ -525,8 +1659,8 @@ describe('real React DOM: management pages', () => {
     assert.ok(within(region).getByText('Gamma'))
     await user.selectOptions(screen.getByLabelText('模型筛选'), 'all')
     // Filtering unmounted and remounted the rows; query the live table again.
-    alphaRow = within(region).getByText('Alpha').closest('tr')
-    gammaRow = within(region).getByText('Gamma').closest('tr')
+    alphaRow = within(region).getByText('Alpha').closest('[data-model-row]')
+    gammaRow = within(region).getByText('Gamma').closest('[data-model-row]')
     const fav = within(alphaRow).getByLabelText('收藏 Alpha (alpha/model)')
     assert.equal(fav.checked, true)
     await user.click(fav)
@@ -548,6 +1682,8 @@ describe('real React DOM: management pages', () => {
     assert.equal(calls.filter((call) => call.body.action === 'preference').length, prefCallsBefore, 'invalid number never reaches the host')
     await user.clear(contextInput)
     await user.type(contextInput, '4096{Enter}')
+    assert.equal(calls.some((call) => call.body.action === 'preference' && call.body.id === 'gamma/model' && call.body.preference.contextWindow === 4096), false, 'editing stays in the local draft until Save changes')
+    await user.click(within(gammaRow).getByRole('button', { name: '保存更改' }))
     await waitFor(() => assert.equal(calls.some((call) => call.body.action === 'preference' && call.body.id === 'gamma/model' && call.body.preference.contextWindow === 4096), true))
     const mapping = within(gammaRow).getByLabelText('Gamma (gamma/model) 的推理映射 JSON')
     assert.ok(mapping.classList.contains('ccg-textarea'))
@@ -605,7 +1741,7 @@ describe('real React DOM: management pages', () => {
     fixture.recompute()
     const { calls } = await mountDom({
       handler: managementHandler(fixture, {
-        'import-preview': (body) => { previewModes.push(body.mode); return { changes: [{ key: 'plan', op: 'set', value: 'go' }], baseSignature: 'sig-1' } },
+        'import-preview': (body) => { previewModes.push(body.mode); return { changes: [{ key: 'plan', op: 'set', value: 'pro' }], baseSignature: 'sig-1' } },
         'import-apply': (body) => { applied.push(body); return { changed: true } },
       }),
     })
@@ -614,7 +1750,7 @@ describe('real React DOM: management pages', () => {
     const summary = await screen.findByText('配置导出与恢复')
     await user.click(summary)
     const textarea = screen.getByLabelText('配置 JSON')
-    fireEvent.change(textarea, { target: { value: '{"format":"dsh-commandcode-goat/preferences","version":1,"configuration":{"plan":"go"}}' } })
+    fireEvent.change(textarea, { target: { value: '{"format":"dsh-commandcode/preferences","version":1,"configuration":{"plan":"pro"}}' } })
     const mode = screen.getByLabelText('导入方式')
     assert.equal(mode.value, 'merge')
     await user.click(screen.getByRole('button', { name: '预览导入' }))
@@ -628,7 +1764,7 @@ describe('real React DOM: management pages', () => {
     await screen.findByText('将修改：')
     assert.match(screen.getByText(/^导入方式：/).textContent, /导入方式：替换可迁移设置/)
     assert.equal(previewModes.at(-1), 'replace')
-    assert.match(screen.getByText(/^设置 plan/).closest('li').textContent, /设置 plan = "go"/)
+    assert.match(screen.getByText(/^设置 plan/).closest('li').textContent, /设置 plan = "pro"/)
     await user.click(screen.getByRole('button', { name: '确认导入' }))
     await waitFor(() => assert.equal(applied.length, 1))
     assert.equal(applied[0].mode, 'replace')
@@ -753,6 +1889,334 @@ describe('real React DOM: management pages', () => {
     await waitFor(() => assert.equal(screen.queryByText(/刷新失败/) === null, true))
     assert.ok(screen.getByText(/^更新于 /))
   })
+
+  it('rejects integers outside the safe range locally and localizes the error', async () => {
+    for (const scenario of [
+      { locale: 'zh', tab: '模型', ready: '已获取 43 个模型', region: '模型列表', label: 'Gamma (gamma/model) 窗口', edit: '编辑', message: /安全范围/ },
+      { locale: 'en', tab: 'Models', ready: '43 models available', region: 'Model list', label: 'Gamma (gamma/model) Context', edit: 'Edit', message: /safe integer range/ },
+    ]) {
+      const fixture = managementFixture()
+      fixture.recompute()
+      const mounted = await mountDom({ locale: scenario.locale, handler: managementHandler(fixture) })
+      const user = userEvent.setup({ document: win.document })
+      await screen.findByText(scenario.ready)
+      await user.click(pageTab(scenario.tab))
+      const region = await screen.findByRole('region', { name: scenario.region })
+      const gammaRow = within(region).getByText('Gamma').closest('[data-model-row]')
+      await user.click(within(gammaRow).getByText(scenario.edit))
+      const input = within(gammaRow).getByLabelText(scenario.label)
+      const before = mounted.calls.filter((call) => call.body.action === 'preference').length
+      await user.clear(input)
+      await user.type(input, '9007199254740992')
+      await user.tab()
+      const alert = await within(gammaRow).findByRole('alert')
+      assert.match(alert.textContent, scenario.message)
+      assert.equal(input.getAttribute('aria-invalid'), 'true')
+      assert.equal(input.value, '9007199254740992', 'the offending draft stays visible for correction')
+      assert.equal(mounted.calls.filter((call) => call.body.action === 'preference').length, before, 'the unsafe integer never reaches the host')
+      mounted.view.unmount()
+      for (const effect of [...mounted.context.effects].reverse()) { try { effect.dispose?.() } catch { /* disposed */ } }
+      cleanup()
+    }
+  })
+
+  it('keeps the draft and shows a field error when the host refuses a number mutation', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fixture = managementFixture()
+    fixture.recompute()
+    let reject = true
+    const base = managementHandler(fixture)
+    const { calls, management } = await mountDom({
+      handler: (path, body) => path === '/manage' && body.action === 'preference' && reject
+        ? refusal('context window too large')
+        : base(path, body),
+    })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    const region = await screen.findByRole('region', { name: '模型列表' })
+    const gammaRow = within(region).getByText('Gamma').closest('[data-model-row]')
+    await user.click(within(gammaRow).getByText('编辑'))
+    const input = within(gammaRow).getByLabelText('Gamma (gamma/model) 窗口')
+    await user.clear(input)
+    await user.type(input, '8192{Enter}')
+    assert.equal(calls.some((call) => call.body.action === 'preference' && call.body.preference.contextWindow === 8192), false, 'Enter commits the field to the draft, not the host')
+    await user.click(within(gammaRow).getByRole('button', { name: '保存更改' }))
+    const alert = await within(gammaRow).findByText('宿主没有接受这次写入。')
+    assert.equal(alert.getAttribute('role'), 'alert')
+    assert.equal(input.getAttribute('aria-invalid'), 'true')
+    assert.equal(input.value, '8192', 'the refused draft is kept so the reader can retry')
+    assert.equal(management.store.getSnapshot().busy, false)
+    assert.equal(management.store.getSnapshot().error, 'context window too large')
+    assert.ok(calls.some((call) => call.body.action === 'preference' && call.body.preference.contextWindow === 8192))
+    // The Host then accepts the retry: the accepted value replaces the draft
+    // and the field error goes away.
+    reject = false
+    const retry = within(await screen.findByRole('region', { name: '模型列表' })).getByLabelText('Gamma (gamma/model) 窗口')
+    await user.clear(retry)
+    await user.type(retry, '4096{Enter}')
+    await user.click(within(within(screen.getByRole('region', { name: '模型列表' })).getByText('Gamma').closest('[data-model-row]')).getByRole('button', { name: '保存更改' }))
+    await waitFor(() => assert.equal(management.store.getSnapshot().error, null))
+    await waitFor(() => {
+      const current = within(screen.getByRole('region', { name: '模型列表' })).getByLabelText('Gamma (gamma/model) 窗口')
+      assert.equal(current.value, '4096')
+      assert.equal(current.getAttribute('aria-invalid'), null)
+      assert.equal(screen.queryByText('宿主没有接受这次写入。') === null, true)
+    })
+    assert.equal(fixture.state.models.find((model) => model.id === 'gamma/model').preference.contextWindow, 4096)
+  })
+
+  it('names a diagnostic result by its reported route, not the first same-id model', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const state = {
+      ...EMPTY_STATE,
+      models: [
+        { id: 'dual', name: 'OpenAI Dual', route: 'openai', published: true, selected: true, preference: {} },
+        { id: 'dual', name: 'Responses Dual', route: 'responses', published: true, selected: true, preference: {} },
+      ],
+    }
+    let reportRoute = 'responses'
+    let runs = 0
+    const { management } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage') {
+          if (body.action === 'state') return state
+          if (body.action === 'diagnose') {
+            runs += 1
+            return {
+              ok: true, mode: body.mode, model: body.model, status: 200, ms: 42, detail: `run-${runs}`,
+              ...reportRoute === undefined ? {} : { route: reportRoute },
+            }
+          }
+        }
+        return state
+      },
+    })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    const modelSelect = await screen.findByLabelText('诊断模型')
+    await user.selectOptions(modelSelect, 'responses/dual')
+    const runDiagnosis = () => user.click(screen.getByRole('button', { name: '开始诊断' }))
+    const settled = async (detail) => {
+      await waitFor(() => assert.ok(document.querySelector('.ccg-diagnosis')?.textContent.includes(detail)))
+      return document.querySelector('.ccg-diagnosis')
+    }
+    await runDiagnosis()
+    let panel = await settled('run-1')
+    assert.match(panel.textContent, /Responses Dual · HTTP 200 · 42 ms/)
+    assert.equal(panel.textContent.includes('OpenAI Dual'), false)
+    // Older host: the result carries no route. The model captured when the run
+    // started is used, not the openai entry with the same id.
+    reportRoute = undefined
+    await waitFor(() => assert.equal(management.store.getSnapshot().busy, false))
+    await runDiagnosis()
+    panel = await settled('run-2')
+    assert.match(panel.textContent, /Responses Dual · HTTP 200 · 42 ms/)
+    assert.equal(panel.textContent.includes('OpenAI Dual'), false)
+    // A Host that explicitly reports the other route is naming that route's
+    // model: the reported route wins over the captured selection name.
+    reportRoute = 'openai'
+    await waitFor(() => assert.equal(management.store.getSnapshot().busy, false))
+    await runDiagnosis()
+    panel = await settled('run-3')
+    assert.match(panel.textContent, /OpenAI Dual · HTTP 200 · 42 ms/)
+    assert.equal(panel.textContent.includes('Responses Dual'), false)
+  })
+
+  it('shows per-model quota burn rate and priced historical usage, and sorts from cheapest or most used', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fixture = managementFixture()
+    Object.assign(fixture.state.models[0], { quotaRate: { kind: 'paid', multiplier: 0.276, baseMultiplier: 0.276, peakMultiplier: 0.552, isPeak: false, peakKnown: true, monthlyValue: 100 } })
+    Object.assign(fixture.state.models[1], { quotaRate: { kind: 'paid', multiplier: 1.254, baseMultiplier: 1.254, peakMultiplier: undefined, isPeak: false, peakKnown: false, monthlyValue: 10 } })
+    Object.assign(fixture.state.models[2], { quotaRate: { kind: 'paid', multiplier: 0.096, baseMultiplier: 0.096, isPeak: false, peakKnown: false, monthlyValue: 70 } })
+    fixture.recompute()
+    const base = managementHandler(fixture)
+    const { calls } = await mountDom({ handler: (path, body) => path === '/session-usage' ? {
+      totals: { totalTokens: 7_000_000 }, pricing: { status: 'estimated', approximate: true },
+      gaps: [], coverage: { complete: true }, byModel: [
+        { provider: 'commandcode-goat-autosync', model: 'alpha/model', samples: 3, totalTokens: 1_200_000, estimatedCostUsd: 0.4567, unpricedSamples: 0 },
+        { provider: 'commandcode-goat-anthropic', model: 'beta/model', samples: 4, totalTokens: 5_000_000, estimatedCostUsd: 1.2345, unpricedSamples: 0 },
+        { provider: 'commandcode-goat-responses', model: 'gamma/model', samples: 1, totalTokens: 800_000, estimatedCostUsd: 0.0999, unpricedSamples: 0 },
+        { provider: 'other-provider', model: 'beta/model', samples: 99, totalTokens: 999_000_000, estimatedCostUsd: 999, unpricedSamples: 0 },
+      ],
+    } : base(path, body) })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    const region = await screen.findByRole('region', { name: '模型列表' })
+    await waitFor(() => assert.ok(within(region).getByText('0.28×', { selector: '[data-ccg-quota-rate]' })))
+    const alpha = within(region).getByText('Alpha').closest('[data-model-row]')
+    const rate = within(alpha).getByText('0.28×')
+    assert.equal(rate.getAttribute('data-tone'), 'info')
+    assert.match(rate.getAttribute('title'), /额度消耗倍率 0\.28×[\s\S]*月额度折算 \$100\.00[\s\S]*高峰约 0\.55×/)
+    assert.match(within(alpha).getByText('已用 1.2M · ≈ $0.4567').getAttribute('title'), /实际报告的 Token[\s\S]*不是账单实收/)
+    assert.match(within(alpha).getByText(/已用 1\.2M/).textContent, /≈ \$0\.4567$/)
+    const beta = within(region).getByText('Beta').closest('[data-model-row]')
+    assert.ok(within(beta).getByText('1.25×'))
+    assert.ok(within(beta).getByText('已用 5.0M · ≈ $1.23'), 'other providers do not inflate Command Code usage')
+    assert.ok(calls.some((call) => call.path === '/session-usage' && call.body.scope === 'all'))
+    await user.selectOptions(screen.getByLabelText('模型排序'), 'rate')
+    assert.deepEqual([...region.querySelectorAll('[data-model-row]')].map((row) => row.getAttribute('data-model-id')), ['gamma/model', 'alpha/model', 'beta/model'])
+    await user.selectOptions(screen.getByLabelText('模型排序'), 'usage')
+    assert.deepEqual([...region.querySelectorAll('[data-model-row]')].map((row) => row.getAttribute('data-model-id')), ['beta/model', 'alpha/model', 'gamma/model'])
+    await user.selectOptions(screen.getByLabelText('模型排序'), 'cost')
+    assert.deepEqual([...region.querySelectorAll('[data-model-row]')].map((row) => row.getAttribute('data-model-id')), ['beta/model', 'alpha/model', 'gamma/model'])
+  })
+
+  it('keeps model rows off non-model panes, reuses the account scan, and marks a truncated scan as incomplete', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fixture = managementFixture()
+    fixture.recompute()
+    const base = managementHandler(fixture)
+    const report = {
+      totals: { totalTokens: 7_000_000 }, pricing: { status: 'estimated', approximate: true },
+      coverage: { complete: false }, gaps: [{ code: 'session-usage-truncated', reason: 'time-budget', skippedSessions: 12 }],
+      byModel: [{ provider: 'commandcode-goat-autosync', model: 'alpha/model', samples: 3, totalTokens: 1_200_000, estimatedCostUsd: 0.4567, unpricedSamples: 0 }],
+    }
+    const { calls } = await mountDom({ handler: (path, body) => path === '/session-usage' ? report : base(path, body) })
+    await screen.findByText('已获取 43 个模型')
+    const modelRows = () => document.querySelectorAll('[data-ccg-section="models"] [data-model-row]').length
+    assert.equal(modelRows(), 0, 'overview does not build thousands of hidden model nodes')
+    const accountScans = () => calls.filter((call) => call.path === '/session-usage' && call.body.scope === 'all').length
+
+    await user.click(pageTab('模型'))
+    await waitFor(() => assert.equal(modelRows(), 3, 'opening Models mounts the catalog rows'))
+    await waitFor(() => assert.match(document.querySelector('[data-ccg-section="models"]').textContent, /部分会话未计入，模型用量为下限。/))
+    assert.equal(accountScans(), 1)
+    await user.click(pageTab('设置'))
+    await waitFor(() => assert.equal(modelRows(), 0, 'leaving Models unmounts the catalog rows'))
+    await user.click(pageTab('模型'))
+    await waitFor(() => assert.equal(modelRows(), 3))
+    assert.equal(accountScans(), 1, 'returning within the freshness window reuses the scan instead of starting another host fan-out')
+  })
+
+  it('does not render explanatory prose for a self-explanatory switch or an empty console subtitle', async () => {
+    const user = userEvent.setup({ document: win.document })
+    await mountDom()
+    await screen.findByText('ada')
+    const title = document.querySelector('.ccg-consoleTitle')
+    assert.equal(title.textContent, 'Command Code 控制台')
+    assert.equal(title.parentElement.querySelector('.ccg-hint'), null, 'no filler sentence under the console title')
+    await user.click(pageTab('设置'))
+    const control = screen.getByRole('switch', { name: '对话中查询套餐与额度' })
+    assert.equal(control.hasAttribute('aria-describedby'), false, 'a self-explanatory label is not described by an empty paragraph')
+    assert.equal(control.closest('.ccg-switch').querySelector('.ccg-hint'), null)
+  })
+
+  it('shows the spec-v1 empty state with a numbered next-step card, then performs the real catalog refresh', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const { calls } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, models: [] }
+        return {}
+      },
+    })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    await screen.findByRole('heading', { name: '模型管理' })
+    const empty = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-model-empty="no-models"]')
+      assert.ok(node)
+      return node
+    })
+    assert.ok(empty.classList.contains('ccg-emptyState'))
+    assert.equal(empty.getAttribute('aria-live'), 'polite')
+    assert.ok(empty.querySelector('.ccg-emptyIcon svg'))
+    assert.equal(empty.querySelector('.ccg-emptyTitle').textContent, '// 还没有可用模型')
+    assert.equal(empty.querySelector('.ccg-emptyBody').textContent, '刷新模型目录，或等待首次自动同步。')
+    const action = within(empty).getByRole('button', { name: /刷新模型目录/ })
+    assert.ok(action.classList.contains('ccg-actionCard'))
+    assert.equal(action.classList.contains('ccg-fbBtnPrimary'), false, 'an empty-state next step never competes with the toolbar primary')
+    assert.equal(within(action).getByText('[01]').getAttribute('aria-hidden'), 'true')
+    await user.click(action)
+    await waitFor(() => assert.ok(calls.some((call) => call.path === '/manage' && call.body.action === 'models')))
+  })
+
+  it('explains a no-match filter result and restores every model through its own action card', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fixture = managementFixture()
+    fixture.recompute()
+    await mountDom({ handler: managementHandler(fixture) })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    await screen.findByRole('heading', { name: '模型管理' })
+    const search = screen.getByLabelText('搜索模型')
+    await user.type(search, 'zzzz-no-model')
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-model-empty="no-match"]')))
+    const empty = document.querySelector('[data-ccg-model-empty="no-match"]')
+    assert.equal(empty.querySelector('.ccg-emptyTitle').textContent, '// 没有匹配的模型')
+    assert.match(empty.querySelector('.ccg-emptyBody').textContent, /没有匹配的模型，请调整搜索或筛选条件。/)
+    const clear = within(empty).getByRole('button', { name: /清除筛选/ })
+    assert.equal(clear.classList.contains('ccg-fbBtnPrimary'), false)
+    await user.click(clear)
+    await waitFor(() => assert.equal(search.value, ''))
+    await waitFor(() => assert.equal(document.querySelectorAll('[data-model-row]').length, 3))
+    assert.equal(document.querySelector('[data-ccg-model-empty]'), null, 'the empty state disappears as soon as results return')
+  })
+})
+
+describe('real React DOM: spec-v1 loading and empty quota feedback', () => {
+  it('keeps a pending quota read busy with no false empty state, reveals the neutral skeleton, then removes it on success', async () => {
+    let finishUsage
+    const pendingUsage = new Promise((resolve) => { finishUsage = resolve })
+    await mountDom({
+      seat: 'main',
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return pendingUsage
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
+    })
+    await screen.findByRole('heading', { name: 'Command Code 控制台' })
+    await waitFor(() => assert.equal(document.querySelector('.ccg-console')?.getAttribute('aria-busy'), 'true'))
+    assert.equal(document.querySelector('.ccg-dashboardCard .ccg-emptyState'), null, 'the dashboard does not declare no-data while its read is in flight')
+    // jsdom mount can take longer than the 400ms quiet budget on a busy CI
+    // machine, so let the real delay elapse (if it has not already) instead of
+    // asserting wall-clock absence after the fact. The in-flight empty-state
+    // check above and the aria-busy check are the timing-independent claims.
+    let line = document.querySelector('.ccg-console .ccg-skeletonLine')
+    if (!line) {
+      await new Promise((resolve) => setTimeout(resolve, 550))
+      await act(async () => { await settle() })
+      line = document.querySelector('.ccg-console .ccg-skeletonLine')
+    }
+    assert.ok(line, 'the neutral skeleton appears after the quiet loading budget')
+    assert.equal(line.parentElement.classList.contains('ccg-skeleton'), true)
+    assert.equal(line.parentElement.getAttribute('aria-hidden'), 'true')
+    await act(async () => { finishUsage(usage()); await settle() })
+    await waitFor(() => {
+      assert.equal(document.querySelector('.ccg-console .ccg-skeletonLine'), null)
+      assert.ok(screen.getByRole('progressbar', { name: '月度额度' }))
+    })
+  })
+
+  it('shows // title, explanation and an outline retry when the usage read returns no data', async () => {
+    await mountDom({
+      seat: 'main',
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return null
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
+    })
+    const empty = await waitFor(() => {
+      const node = document.querySelector('.ccg-console .ccg-emptyState')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(empty.getAttribute('role'), 'status')
+    assert.equal(empty.querySelector('.ccg-emptyTitle').textContent, '还没有数据。')
+    assert.match(empty.querySelector('.ccg-emptyBody').textContent, /首次成功读取用量后/)
+    const retry = within(empty).getByRole('button', { name: /刷新用量/ })
+    assert.ok(retry.classList.contains('ccg-actionCard'), 'recovery uses the numbered next-step card from the empty-state pattern')
+    assert.equal(retry.classList.contains('ccg-fbBtnPrimary'), false, 'recovery never competes with a filled primary action')
+    assert.equal(within(retry).getByText('[01]').getAttribute('aria-hidden'), 'true')
+    assert.match(retry.textContent, /重新读取账户额度和各周期窗口/)
+  })
 })
 
 describe('real React DOM: lazy, visible-only polling', () => {
@@ -778,10 +2242,11 @@ describe('real React DOM: lazy, visible-only polling', () => {
     const managementInterval = intervals.find((entry) => entry.ms === 30_000)
     assert.ok(usageInterval && managementInterval)
     await waitFor(() => assert.ok(calls.some((call) => call.path === '/manage')))
-    assert.equal(calls.some((call) => call.path === '/usage'), false, 'overview never loads usage')
+    await waitFor(() => assert.ok(calls.some((call) => call.path === '/usage')), 'status-first overview loads the shared account glance')
     const beforeUsage = calls.filter((call) => call.path === '/usage').length
+    assert.equal(beforeUsage, 1)
     await act(async () => { usageInterval.fn(); await settle() })
-    assert.equal(calls.filter((call) => call.path === '/usage').length, beforeUsage, 'hidden usage panel does not poll')
+    assert.equal(calls.filter((call) => call.path === '/usage').length, beforeUsage + 1, 'visible overview dashboard follows the usage cadence')
     await user.click(pageTab(/用量与提醒/))
     await screen.findByText('ada')
     await waitFor(() => assert.ok(calls.filter((call) => call.path === '/usage').length > 0))
@@ -806,7 +2271,8 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.equal(management.store.getSnapshot().data.notifications[0].id, 'u')
   })
 
-  it('loads the plugin-list summary badge on mount, labels it for assistive tech, and polls only while visible', async (t) => {
+  it('keeps the management cadence alive when the first matching node is hidden and a later one is visible', async (t) => {
+    const user = userEvent.setup({ document: win.document })
     const intervals = []
     t.mock.method(globalThis, 'setInterval', (fn, ms) => {
       const entry = { fn, ms, unref() {} }
@@ -815,24 +2281,110 @@ describe('real React DOM: lazy, visible-only polling', () => {
     })
     t.mock.method(globalThis, 'clearInterval', () => {})
     const { calls } = await mountDom({
-      seat: 'plugins.bundle.config', extra: { view: 'summary' },
       handler: (path, body) => {
         if (path === '/describe') return DESCRIBE
         if (path === '/usage') return usage()
-        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, notifications: [{ id: 'u1', read: false }, { id: 'u2', read: false }] }
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
         return {}
       },
     })
-    await waitFor(() => assert.ok(calls.some((call) => call.path === '/manage')))
-    assert.equal(calls.some((call) => call.path === '/usage'), false)
-    assert.ok(await screen.findByLabelText('2 条未读通知'))
-    const managementInterval = intervals.find((entry) => entry.ms === 30_000)
-    const before = calls.filter((call) => call.path === '/manage').length
-    Object.defineProperty(win.document, 'hidden', { configurable: true, value: true })
-    await act(async () => { managementInterval.fn(); await settle() })
-    assert.equal(calls.filter((call) => call.path === '/manage').length, before)
-    Object.defineProperty(win.document, 'hidden', { configurable: true, value: false })
-    await act(async () => { managementInterval.fn(); await settle() })
-    assert.equal(calls.filter((call) => call.path === '/manage').length, before + 1)
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    const interval = intervals.find((entry) => entry.ms === 30_000)
+    const visible = document.querySelector('[data-ccg-management]')
+    assert.ok(visible)
+    const hiddenFirst = document.createElement('div')
+    hiddenFirst.setAttribute('data-ccg-management', '')
+    hiddenFirst.hidden = true
+    document.body.prepend(hiddenFirst)
+    assert.equal(document.querySelector('[data-ccg-management]'), hiddenFirst, 'the hidden node is the first querySelector match')
+    const count = () => calls.filter((call) => call.path === '/manage' && call.body.action === 'state').length
+    const before = count()
+    await act(async () => { interval.fn(); await settle() })
+    assert.equal(count(), before + 1, 'a later visible instance keeps the cadence alive')
+    // Swap which instance is visible: the formerly hidden first node now
+    // answers while the original node is hidden.
+    visible.hidden = true
+    hiddenFirst.hidden = false
+    await act(async () => { interval.fn(); await settle() })
+    assert.equal(count(), before + 2, 'the first node is polled once it becomes visible')
+    hiddenFirst.remove()
   })
+
+  it('checks plugin updates on demand, shows release links, reports network errors and never writes configuration', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const pending = []
+    const { calls, context } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        if (path === '/manage' && body.action === 'check-update') return new Promise((resolve) => { pending.push(resolve) })
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    const before = structuredClone(context.scopeValue)
+    await user.click(pageTab('设置'))
+    await screen.findByRole('heading', { name: '插件更新' })
+    const section = document.querySelector('[data-ccg-section="update"]')
+    assert.ok(section)
+    assert.equal(section.hidden, false)
+    assert.equal(section.querySelector('.ccg-updateVersion').textContent, 'v0.8.3')
+    assert.equal(screen.getByText('从 GitHub Releases 查询最新正式版。只读取版本信息，不会自动安装、覆盖或重启插件。').id, screen.getByRole('button', { name: '检查更新' }).getAttribute('aria-describedby'))
+    const statusBox = section.querySelector('[data-ccg-update-state]')
+    assert.equal(statusBox.getAttribute('data-ccg-update-state'), 'idle')
+    assert.equal(statusBox.getAttribute('aria-live'), 'polite')
+    assert.equal(statusBox.textContent, '')
+
+    await user.click(within(section).getByRole('button', { name: '检查更新' }))
+    await waitFor(() => assert.equal(pending.length, 1))
+    await waitFor(() => assert.equal(statusBox.getAttribute('data-ccg-update-state'), 'loading'))
+    let checkButton = within(section).getByRole('button', { name: '正在检查更新…' })
+    assert.equal(checkButton.disabled, true)
+    assert.equal(checkButton.getAttribute('aria-busy'), 'true')
+    assert.equal(statusBox.textContent, '正在检查更新…')
+    assert.equal(calls.filter((call) => call.path === '/manage' && call.body.action === 'check-update').length, 1, 'one click sends exactly one read-only check')
+    pending[0]({
+      status: 'update-available', currentVersion: '0.8.3', latestVersion: '0.9.0', tag: 'v0.9.0',
+      title: 'Command Code for DSH 0.9.0', releaseUrl: 'https://github.com/Plocr/dsh-commandcode/releases/tag/v0.9.0',
+      assetUrl: 'https://github.com/Plocr/dsh-commandcode/releases/download/v0.9.0/dsh-commandcode-0.9.0.tgz',
+      publishedAt: '2026-12-27T13:00:00.000Z', prerelease: false, checkedAt: new Date().toISOString(),
+    })
+    await waitFor(() => assert.equal(statusBox.getAttribute('data-ccg-update-state'), 'update-available'))
+    assert.equal(within(section).getByText('发现新版本 v0.9.0').classList.contains('ccg-fbTag'), true)
+    assert.equal(within(section).getByText('已安装 v0.8.3 → 最新 v0.9.0。可查看发布说明，或下载发行包手动更新。').className, 'ccg-updateMessage')
+    const notes = within(section).getByRole('link', { name: '查看发布说明' })
+    assert.equal(notes.getAttribute('href'), 'https://github.com/Plocr/dsh-commandcode/releases/tag/v0.9.0')
+    assert.equal(notes.getAttribute('target'), '_blank')
+    assert.match(notes.getAttribute('rel'), /noopener/)
+    assert.equal(within(section).getByRole('link', { name: '下载发行包' }).getAttribute('href'), 'https://github.com/Plocr/dsh-commandcode/releases/download/v0.9.0/dsh-commandcode-0.9.0.tgz')
+    assert.match(section.textContent, /检查于 \d{2}:\d{2}/)
+    checkButton = within(section).getByRole('button', { name: '检查更新' })
+    assert.equal(checkButton.disabled, false)
+    assert.equal(checkButton.getAttribute('aria-busy'), null)
+
+    await user.click(checkButton)
+    await waitFor(() => assert.equal(pending.length, 2))
+    await waitFor(() => assert.equal(statusBox.getAttribute('data-ccg-update-state'), 'loading'))
+    pending[1]({ status: 'error', code: 'network', currentVersion: '0.8.3' })
+    await waitFor(() => assert.equal(statusBox.getAttribute('data-ccg-update-state'), 'error'))
+    let alert = within(section).getByRole('alert')
+    assert.equal(alert.textContent, '无法连接 GitHub Releases，请检查网络或代理后重试。')
+    assert.equal(alert.getAttribute('data-ccg-update-error'), 'network')
+    assert.equal(section.querySelectorAll('[data-ccg-update-release],[data-ccg-update-download]').length, 0, 'a failed check never leaves a stale release link behind')
+
+    await user.click(within(section).getByRole('button', { name: '检查更新' }))
+    await waitFor(() => assert.equal(pending.length, 3))
+    pending[2]({ status: 'up-to-date', currentVersion: '0.8.3', latestVersion: '0.8.3', tag: 'v0.8.3', releaseUrl: 'https://github.com/Plocr/dsh-commandcode/releases/tag/v0.8.3', checkedAt: new Date().toISOString() })
+    await waitFor(() => assert.equal(statusBox.getAttribute('data-ccg-update-state'), 'up-to-date'))
+    assert.equal(within(section).getByText('已是最新版本 v0.8.3').classList.contains('ccg-fbTag'), true)
+    assert.equal(within(section).queryAllByRole('alert').length, 0, 'a later success clears the earlier network error')
+
+    assert.equal(calls.filter((call) => call.path === '/manage' && call.body.action === 'check-update').length, 3)
+    assert.equal(calls.some((call) => call.path === '/manage' && !['state', 'check-update'].includes(call.body.action)), false, 'checking for updates never writes preferences or installs a package')
+    assert.deepEqual(context.scopeValue.value, before.value)
+    assert.equal(context.scopeValue.revision, before.revision)
+  })
+
 })

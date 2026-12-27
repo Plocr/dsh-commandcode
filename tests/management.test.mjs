@@ -7,6 +7,23 @@ import { exportConfiguration, previewConfigurationImport, CONFIGURATION_FORMAT }
 const routes = { openai: [{ id: 'a', name: 'A', input: ['text'], contextWindow: 100000, reasoningEfforts: { medium: 'medium' } },
   { id: 'b', input: ['text', 'image'] }], anthropic: [], responses: [] }
 describe('model selection and explicit policies', () => {
+  it('keeps unseen models off when auto-enable is disabled, admits only an explicit manual opt-in, and preserves known models', () => {
+    const before = [{
+      openai: [{ id: 'known', name: 'Known' }, { id: 'unseen', name: 'Unseen' }, { id: 'manual', name: 'Manual' }],
+      anthropic: [{ id: 'known', name: 'Known on another route' }], responses: [],
+    }]
+    const none = applyModelPreferences(routes, { autoEnableNewModels: false, knownModelIds: ['a'] })
+    assert.deepEqual(none.openai.map((model) => model.id), ['a'], 'only the known model survives')
+    const manual = applyModelPreferences(routes, { autoEnableNewModels: false, knownModelIds: ['a'], preferences: { b: { hidden: false } } })
+    assert.deepEqual(manual.openai.map((model) => model.id), ['a', 'b'], 'hidden:false is the durable manual opt-in')
+    const explicitHide = applyModelPreferences(routes, { autoEnableNewModels: false, knownModelIds: ['a', 'b'], preferences: { b: { hidden: true } } })
+    assert.deepEqual(explicitHide.openai.map((model) => model.id), ['a'], 'manual hiding always wins')
+    const on = applyModelPreferences(routes, { autoEnableNewModels: true, knownModelIds: [] })
+    assert.deepEqual(on.openai.map((model) => model.id), ['a', 'b'], 'auto-enable needs no snapshot')
+    const legacy = applyModelPreferences(before[0], { autoEnableNewModels: false, knownModelIds: ['known'] })
+    assert.deepEqual(legacy.openai.map((model) => model.id), ['known'])
+    assert.deepEqual(legacy.anthropic.map((model) => model.id), ['known'])
+  })
   it('filters favorites and hidden models, and applies reasoning/cap preferences', () => {
     const next = applyModelPreferences(routes, { onlyFavorites: true, maxContextWindow: 16000,
       preferences: { a: { favorite: true, reasoningPreset: 'deep', maxTokens: 2048 }, b: { favorite: true, hidden: true } } })
@@ -15,6 +32,18 @@ describe('model selection and explicit policies', () => {
     assert.equal(next.openai[0].contextWindow, 16000)
     assert.equal(next.openai[0].maxTokens, 2048)
     assert.equal(routes.openai[0].contextWindow, 100000)
+  })
+  it('keeps the Max slot in the Deep preset, using native max where advertised and High as the safe fallback', () => {
+    const generated = {
+      openai: [{ id: 'deepseek', reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', max: 'high' } }],
+      anthropic: [{ id: 'claude', reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', max: 'max' } }], responses: [],
+    }
+    const next = applyModelPreferences(generated, { preferences: {
+      deepseek: { reasoningPreset: 'deep' }, claude: { reasoningPreset: 'deep' },
+    } })
+    assert.deepEqual(next.openai[0].reasoningEfforts, { off: null, high: 'high', max: 'high' })
+    assert.deepEqual(next.anthropic[0].reasoningEfforts, { off: null, high: 'high', max: 'max' })
+    assert.equal(next.openai[0].reasoningEfforts.max, 'high', 'unsupported native Max degrades to High instead of an invalid wire request')
   })
   it('rejects invalid mappings, bad caps and unsafe ids', () => {
     for (const preference of [{ contextWindow: 1.5 }, { maxTokens: -1 }, { reasoningPreset: 'custom' },

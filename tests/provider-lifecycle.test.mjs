@@ -87,6 +87,21 @@ describe('generated provider lifecycle', () => {
     })
     assert.deepEqual(service.value.providers, {})
   })
+  it('skips asynchronous cleanup when the host has already deactivated its config editor, but surfaces real settings errors', async () => {
+    const service = settings({ [key]: profile })
+    const lifecycle = providerLifecycle(service)
+    await lifecycle.ready
+    const describe = service.describe
+    service.describe = () => { throw new Error('cannot get required service "configEditor" in inactive context') }
+    await lifecycle.stop()
+    assert.deepEqual(service.value.providers[key], profile, 'nothing is mutated or rejected during a true host shutdown')
+
+    const broken = settings({ [key]: profile })
+    const second = providerLifecycle(broken)
+    await second.ready
+    broken.describe = () => { throw new Error('unexpected settings transport failure') }
+    await assert.rejects(second.stop(), /unexpected settings transport failure/)
+  })
 
   it('consumes a restored backup so a later deliberate deletion stays deleted', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'goat-consume-'))
@@ -103,7 +118,7 @@ describe('generated provider lifecycle', () => {
       assert.equal(service.value.providers[key], undefined)
       const restarted = providerLifecycle(settings({}, path))
       await restarted.ready
-      assert.deepEqual(JSON.parse(await readFile(`${path}.commandcode-goat-backup.json`, 'utf8')), {})
+      assert.deepEqual(JSON.parse(await readFile(`${path}.commandcode-backup.json`, 'utf8')), {})
       await next.stop()
       await restarted.stop()
     } finally { await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 }) }
@@ -120,6 +135,24 @@ describe('generated provider lifecycle', () => {
     assert.deepEqual(service.value.providers[other], profile)
     await second.stop()
     assert.deepEqual(service.value.providers, {})
+  })
+
+  it('releases protection for a historical plan after the owner switches tiers', async () => {
+    const current = 'commandcode-goat-autosync'
+    const max = 'commandcode-max-autosync'
+    const service = settings({ [current]: profile, [max]: profile })
+    const multi = providerLifecycle(service, { keys: [max] })
+    const maxOwner = providerLifecycle(service, { keys: [max] })
+    await Promise.all([multi.ready, maxOwner.ready])
+    // The multi-plan row switched to Goat. It still owns the old Max routes
+    // for cleanup, but it must not protect the Max row's live route anymore.
+    multi.claim([current])
+    multi.protect([current])
+    await maxOwner.stop()
+    assert.equal(service.value.providers[max], undefined)
+    assert.deepEqual(service.value.providers[current], profile)
+    await multi.stop()
+    assert.equal(service.value.providers[current], undefined)
   })
 
   it('restores after the provider section becomes available later', async () => {
@@ -156,7 +189,7 @@ describe('generated provider lifecycle', () => {
       const first = providerLifecycle(settings({ [key]: profile }, path))
       await first.ready
       await first.stop()
-      assert.deepEqual(JSON.parse(await readFile(`${path}.commandcode-goat-backup.json`, 'utf8')), { [key]: profile })
+      assert.deepEqual(JSON.parse(await readFile(`${path}.commandcode-backup.json`, 'utf8')), { [key]: profile })
       const service = settings({}, path)
       const next = providerLifecycle(service)
       await next.ready

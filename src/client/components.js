@@ -30,11 +30,13 @@
     }
 
     /**
-     * The plugin's own mark: a terminal prompt — a chevron and a caret — drawn
-     * here from two strokes rather than borrowed from the vendor, so it is
-     * unambiguously this project's to license while still reading as "command
-     * line" at the 18px the header renders it at. The tile behind it comes from
-     * the header, which supplies the colour.
+     * The plugin's own relay mark: a command prompt driving three ascending
+     * quota rails. The chevron says "terminal / command", while the stepped
+     * rails stand for the subscription tiers, model routing and measured
+     * usage this plugin brings into DSH. It is drawn here, not borrowed from
+     * the vendor, and inherits `currentColor` so the same silhouette works in
+     * headers, empty states, the sidebar board and the composer dock. The
+     * full-colour midnight tile lives in assets/logo-native.svg / .png.
      */
     function CommandCodeMark(props) {
       const size = props?.size ?? 18
@@ -44,14 +46,16 @@
         viewBox: '0 0 24 24',
         fill: 'none',
         stroke: 'currentColor',
-        strokeWidth: 2.2,
+        strokeWidth: 2.25,
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
         'aria-hidden': 'true',
         focusable: 'false',
       },
-      h('path', { d: 'M6 7.5 10.5 12 6 16.5' }),
-      h('path', { d: 'M12.5 16.5H18' }))
+      h('path', { d: 'M5.16 8.25 8.34 12l-3.18 3.75' }),
+      h('rect', { x: 10.97, y: 7.31, width: 8.81, height: 2.25, rx: 1.125, fill: 'currentColor', stroke: 'none' }),
+      h('rect', { x: 10.97, y: 10.875, width: 6.84, height: 2.25, rx: 1.125, fill: 'currentColor', stroke: 'none' }),
+      h('rect', { x: 10.97, y: 14.44, width: 4.97, height: 2.25, rx: 1.125, fill: 'currentColor', stroke: 'none' }))
     }
 
     /**
@@ -114,11 +118,20 @@
     function MeterRow(props) {
       const percent = props.percent
       const known = Number.isFinite(percent)
+      const percentLabel = known
+        ? (props.percentUsed ? props.t.usagePercentUsed(formatPercent(percent)) : formatPercent(percent))
+        : undefined
+      // The bar's spoken value names the same facts as the row, including the
+      // exceeded state that is already printed as a text tag beside it.
+      const valueText = known
+        ? [percentLabel, props.detail, props.exceeded === true ? props.t.usageExceeded : undefined]
+          .filter((part) => typeof part === 'string' && part !== '').join(' · ')
+        : undefined
       return h('div', { className: 'ccg-meter' },
         h('div', { className: 'ccg-meterHead' },
           h('span', { className: 'ccg-meterLabel' }, props.label),
           known
-            ? h('span', { className: 'ccg-percent' }, props.percentUsed ? props.t.usagePercentUsed(formatPercent(percent)) : formatPercent(percent))
+            ? h('span', { className: 'ccg-percent' }, percentLabel)
             : h('span', { className: 'ccg-percent ccg-muted' }, props.t.usagePercentUnknown),
           props.exceeded === true ? h(Tag, { tone: 'danger' }, props.t.usageExceeded) : null,
           props.resetText === undefined ? null : h('span', { className: 'ccg-muted' }, props.resetText)),
@@ -130,13 +143,49 @@
           'aria-valuemin': 0,
           'aria-valuemax': 100,
           'aria-valuenow': Math.round(percent),
-          'aria-valuetext': `${props.percentUsed ? props.t.usagePercentUsed(formatPercent(percent)) : formatPercent(percent)}${props.detail === undefined ? '' : ` · ${props.detail}`}`,
+          'aria-valuetext': valueText,
         },
           h('div', {
             className: `ccg-barFill${percent >= 100 ? ' ccg-barFull' : ''}`,
-            style: { width: `${percent}%` },
+            style: { width: percent <= 0 ? '0%' : `max(${percent}%, 4px)` },
             'aria-hidden': 'true',
           })) : null)
+    }
+
+    /** Neutral skeleton lines, revealed only after the loading delay elapses. */
+    function LoadingSkeleton(props) {
+      const widths = props.widths ?? ['38%', '100%', '72%', '100%', '64%']
+      const count = Number.isFinite(props.lines) ? Math.max(1, Math.min(props.lines, widths.length)) : widths.length
+      return h('div', { className: `ccg-skeleton${props.className ? ` ${props.className}` : ''}`, 'aria-hidden': 'true' },
+        ...Array.from({ length: count }, (_, index) => h('span', {
+          key: index,
+          className: 'ccg-skeletonLine',
+          style: { width: widths[index] },
+        })))
+    }
+
+    /** Honest value explanation for an absent quota report; never invents figures. */
+    const quotaEmptyHint = (t) => t.lang === 'en'
+      ? 'Quota windows appear here after a successful usage read. Refresh to try again; if it still fails, check the API key.'
+      : '首次成功读取用量后，这里会显示各额度窗口。可以刷新重试；仍失败时请检查 API 密钥。'
+
+    /** Standard empty state for quota surfaces: line icon → // title → why → next step. */
+    function QuotaEmptyState(props) {
+      const t = props.t
+      return h('div', { className: `ccg-emptyState${props.className ? ` ${props.className}` : ''}`, role: 'status' },
+        h('span', { className: 'ccg-emptyIcon', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 18 })),
+        h('div', { className: 'ccg-emptyHeading' },
+          h('span', { className: 'ccg-emptySlash', 'aria-hidden': 'true' }, '//'),
+          h('p', { className: 'ccg-emptyTitle' }, t.usageEmpty)),
+        h('p', { className: 'ccg-emptyBody' }, props.hint ?? quotaEmptyHint(t)),
+        typeof props.onRetry === 'function'
+          ? h('div', { className: 'ccg-actionList', 'data-ccg-empty-actions': true },
+            h('button', { type: 'button', className: 'ccg-actionCard', onClick: props.onRetry },
+              h('span', { className: 'ccg-actionIndex', 'aria-hidden': 'true' }, '[01]'),
+              h('span', { className: 'ccg-actionTitle' }, t.usageRefresh),
+              h('span', { className: 'ccg-actionHint' },
+                t.lang === 'en' ? 'Read the account quota and rolling windows again.' : '重新读取账户额度和各周期窗口。')))
+          : null)
     }
 
     /** The account panel: identity, plan, windows, credits and period totals. */
@@ -145,6 +194,7 @@
       const usage = props.usage
       const report = usage.report !== null && typeof usage.report === 'object' ? usage.report : undefined
       const busy = usage.phase === 'loading'
+      const delayed = useDelayedBusy(busy && report === undefined, 400)
       /**
        * One figure. The optional third line exists because a bare `a / b` makes
        * the reader guess what `b` is — an input/output split, a share of a
@@ -258,7 +308,10 @@
       const fetchedLabel = fetchedKnown
         ? new Date(fetchedMs).toLocaleString(t.lang === 'en' ? 'en-US' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
         : ''
-      return h('section', { className: 'ccg-card', 'data-ccg-usage': true },
+      return h('section', {
+        className: 'ccg-card', 'data-ccg-usage': true,
+        'aria-busy': busy ? 'true' : undefined,
+      },
         h('div', { className: 'ccg-cardHead' },
           h('h4', { className: 'ccg-cardTitle' }, t.usage),
           fetchedKnown ? h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)) : null,
@@ -272,13 +325,18 @@
             'aria-busy': busy ? 'true' : undefined,
             onClick: props.onRefresh,
           }, busy ? t.usageLoading : t.usageRefresh)),
-        // `role="status"` so a failure that arrives while the reader is looking
+        // `role="alert"` so a failure that arrives while the reader is looking
         // somewhere else is announced rather than only painted.
         usage.error === undefined || usage.error === null
           ? null
-          : h('p', { className: 'ccg-error', role: 'status' }, `${t.usageFailed}: ${usage.error}`),
+          : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${usage.error}`),
         report === undefined
-          ? (busy ? null : h('p', { className: 'ccg-hint' }, t.usageEmpty))
+          ? (busy
+            ? (delayed ? h(LoadingSkeleton, { lines: 4 }) : null)
+            : h(QuotaEmptyState, {
+              t,
+              onRetry: typeof props.onRefresh === 'function' ? props.onRefresh : undefined,
+            }))
           : h('div', { className: 'ccg-cardBody' },
             h('div', { className: 'ccg-row' },
               h('span', { className: 'ccg-strong' },
@@ -328,17 +386,23 @@
               usageTotals === undefined || !Number.isFinite(usageTotals.totalCost)
                 ? null
                 : metric(t.usageCost, formatMoney(usageTotals.totalCost)),
-              // A missing usage field is unknown, not zero. Prefer the stated
-              // total, otherwise sum only halves the host actually measured.
+              // A missing usage field is unknown, not zero. A stated total is
+              // the report's own answer; without one, only the sum of *both*
+              // measured halves is a total. A lone known half is a component:
+              // printing it under "this period's tokens" understates usage.
               (() => {
                 if (usageTotals === undefined) return null
                 const totalKnown = Number.isFinite(usageTotals.totalTokens)
                 const inKnown = Number.isFinite(usageTotals.totalTokensIn)
                 const outKnown = Number.isFinite(usageTotals.totalTokensOut)
                 if (!totalKnown && !inKnown && !outKnown) return null
-                const total = totalKnown ? usageTotals.totalTokens : (inKnown ? usageTotals.totalTokensIn : 0) + (outKnown ? usageTotals.totalTokensOut : 0)
                 const detail = inKnown && outKnown ? t.usageTokenSplit(formatCount(usageTotals.totalTokensIn), formatCount(usageTotals.totalTokensOut)) : undefined
-                return metric(t.usageTokens, formatCount(total), detail)
+                if (totalKnown) return metric(t.usageTokens, formatCount(usageTotals.totalTokens), detail)
+                if (inKnown && outKnown) return metric(t.usageTokens, formatCount(usageTotals.totalTokensIn + usageTotals.totalTokensOut), detail)
+                const part = inKnown
+                  ? t.usageTokenInput(formatCount(usageTotals.totalTokensIn))
+                  : t.usageTokenOutput(formatCount(usageTotals.totalTokensOut))
+                return metric(t.usageTokensPartial, part)
               })()),
             Array.isArray(report.failures) && report.failures.length > 0
               ? h('p', { className: 'ccg-hint' }, report.failures.join(' · '))
@@ -355,19 +419,124 @@
     }
 
     /** The full page behind one Plugins-page card. */
+    /**
+     * Single-account browser sign-in. The host owns the loopback listener and
+     * credential storage; this view only asks for an attempt, exposes its
+     * official authorization URL, polls sanitized status and offers cancel.
+     */
+    function BrowserAuthControl(props) {
+      const t = props.t
+      const [auth, setAuth] = React.useState({ phase: 'idle', attemptId: null, url: null, expiresAt: null, errorCode: null, account: null })
+      const alive = React.useRef(true)
+      const attemptRef = React.useRef(null)
+      const onAuthorized = React.useRef(props.onAuthorized)
+      onAuthorized.current = props.onAuthorized
+      React.useEffect(() => {
+        alive.current = true
+        return () => {
+          alive.current = false
+          const attemptId = attemptRef.current
+          attemptRef.current = null
+          if (attemptId) void callBridge('/manage', { action: 'browser-auth', op: 'cancel', attemptId }).catch(() => {})
+        }
+      }, [])
+      React.useEffect(() => {
+        if (!['waiting', 'completing'].includes(auth.phase) || !auth.attemptId) return undefined
+        let stopped = false
+        let busy = false
+        const tick = async () => {
+          if (busy || stopped) return
+          busy = true
+          try {
+            const status = await callBridge('/manage', { action: 'browser-auth', op: 'status', attemptId: auth.attemptId })
+            if (stopped || !alive.current) return
+            if (status?.status === 'waiting') return
+            if (status?.status === 'completing') {
+              setAuth((previous) => previous.phase === 'completing' ? previous : { ...previous, phase: 'completing' })
+              return
+            }
+            stopped = true
+            attemptRef.current = null
+            if (status?.status === 'succeeded') {
+              setAuth((previous) => ({ ...previous, phase: 'succeeded', account: status.key?.verifiedAccount ?? status.key?.keyVerifiedAccount ?? status.accountName ?? null }))
+              void Promise.resolve(onAuthorized.current?.()).catch(() => {})
+            } else setAuth((previous) => ({ ...previous, phase: 'failed', errorCode: status?.code ?? status?.status ?? 'auth-completion-failed' }))
+          } catch {
+            if (!stopped && alive.current) {
+              stopped = true
+              attemptRef.current = null
+              setAuth((previous) => ({ ...previous, phase: 'failed', errorCode: 'status-unreachable' }))
+            }
+          } finally { busy = false }
+        }
+        const timer = setInterval(() => { void tick() }, 800)
+        void tick()
+        return () => { stopped = true; clearInterval(timer) }
+      }, [auth.phase, auth.attemptId])
+      const begin = async () => {
+        if (props.disabled === true || auth.phase === 'starting' || auth.phase === 'waiting' || auth.phase === 'completing') return
+        setAuth({ phase: 'starting', attemptId: null, url: null, expiresAt: null, errorCode: null, account: null })
+        try {
+          const started = await callBridge('/manage', { action: 'browser-auth', op: 'start' })
+          if (!alive.current) {
+            void callBridge('/manage', { action: 'browser-auth', op: 'cancel', attemptId: started?.attemptId }).catch(() => {})
+            return
+          }
+          attemptRef.current = started?.attemptId ?? null
+          setAuth({ phase: 'waiting', attemptId: started?.attemptId ?? null, url: started?.authorizeUrl ?? null, expiresAt: started?.expiresAt ?? null, errorCode: null, account: null })
+        } catch (error) {
+          setAuth({ phase: 'failed', attemptId: null, url: null, expiresAt: null, errorCode: typeof error?.code === 'string' ? error.code : 'auth-completion-failed', account: null })
+        }
+      }
+      const cancel = async () => {
+        const attemptId = auth.attemptId ?? attemptRef.current
+        attemptRef.current = null
+        setAuth((previous) => ({ ...previous, phase: 'idle', attemptId: null, url: null, errorCode: null }))
+        if (attemptId) await callBridge('/manage', { action: 'browser-auth', op: 'cancel', attemptId }).catch(() => {})
+      }
+      const active = auth.phase === 'starting' || auth.phase === 'waiting' || auth.phase === 'completing'
+      return h('div', { className: 'ccg-browserAuth', 'data-ccg-browser-auth': auth.phase },
+        h('div', { className: 'ccg-row' },
+          h('strong', null, t.browserLogin),
+          h('span', { className: 'ccg-spacer' }),
+          auth.phase === 'waiting' || auth.phase === 'completing'
+            ? h(Button, { variant: 'outline', size: 'sm', disabled: auth.phase === 'completing', onClick: () => { void cancel() } }, t.browserLoginCancel)
+            : h(Button, { variant: 'outline', size: 'sm', disabled: props.disabled === true || auth.phase === 'starting', 'aria-busy': auth.phase === 'starting' ? 'true' : undefined, onClick: () => { void begin() } },
+              auth.phase === 'starting' ? t.browserLoginStarting : t.browserLoginStart)),
+        h('p', { className: 'ccg-hint' }, t.browserLoginHint),
+        auth.phase === 'waiting'
+          ? h('div', { className: 'ccg-row' },
+            auth.url === null ? null : h('a', { className: 'ccg-authLink', href: auth.url, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-browser-open': true }, t.browserLoginOpen),
+            h('span', { className: 'ccg-muted', role: 'status', 'aria-live': 'polite' }, t.browserLoginWaiting))
+          : null,
+        auth.phase === 'completing' ? h('p', { className: 'ccg-ok', role: 'status', 'aria-live': 'polite' }, t.browserLoginCompleting) : null,
+        auth.phase === 'succeeded' ? h('p', { className: 'ccg-ok', role: 'status', 'aria-live': 'polite' }, t.browserLoginSuccess(auth.account)) : null,
+        auth.phase === 'failed' ? h('p', { className: 'ccg-error', role: 'alert' }, t.browserAuthFailure(auth.errorCode)) : null)
+    }
+
     function CommandCodeCard(props) {
       const t = props.t
-      const surface = (view, node) => h('div', { className: 'ccg-surface',
-        hidden: props.pageView !== undefined && props.pageView !== view }, node)
+      // The single workspace shows one tab at a time; older embedded seats
+      // kept every pane mounted and merely hid the inactive ones. For the
+      // workspace, unmounting inactive panes avoids duplicate account values
+      // and stale assistive text while the shared controller retains state.
+      const surface = (view, node) => props.workspace === true
+        ? (props.pageView === view ? h('div', { className: 'ccg-surface' }, node) : null)
+        : h('div', { className: 'ccg-surface',
+          hidden: props.pageView !== undefined && props.pageView !== view }, node)
       const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
       const [advanced, setAdvanced] = React.useState(false)
-      const [providersOpen, setProvidersOpen] = React.useState(false)
       /**
        * Which protocol's panel the merged provider card shows. Null means "the
        * first tab the host described", so a describe that renames its slots
        * still opens on a real one rather than on a slot that is gone.
        */
       const [providerTab, setProviderTab] = React.useState(null)
+      // The API key draft lives only in this mounted card and is cleared after
+      // a successful save. The saved secret is never read back into it.
+      const [keyDraft, setKeyDraft] = React.useState('')
+      const [keyReveal, setKeyReveal] = React.useState(false)
+      const [keyEditing, setKeyEditing] = React.useState(false)
       const uid = domUid(React.useId())
       const actions = props.actions
       const management = props.management
@@ -380,7 +549,7 @@
         if (typeof actions.refreshStatus === 'function') void actions.refreshStatus()
       }, [actions])
       React.useEffect(() => {
-        if (props.pageView === 'account' && typeof actions.refreshUsage === 'function') void actions.refreshUsage()
+        if ((props.pageView === 'account' || props.pageView === 'overview') && typeof actions.refreshUsage === 'function') void actions.refreshUsage({ ifFresh: true })
       }, [props.pageView, actions])
       const status = state.status
       const fields = state.fields
@@ -417,6 +586,18 @@
       const modelsFound = Object.values(status?.targets ?? {})
         .filter((target) => target !== null && typeof target === 'object' && target.created === true)
         .reduce((total, target) => total + (Number.isFinite(target.models) ? target.models : 0), 0)
+      const keyState = state.key ?? { phase: 'idle', error: null, notice: null }
+      const keyBusy = keyState.phase === 'saving' || keyState.phase === 'clearing' || keyState.phase === 'verifying'
+      const keyWritable = status?.keyWritable === true
+      const keyCanClear = status?.keyCanClear === true
+      const apiKeyEnv = status?.apiKeyEnv ?? DEFAULT_API_KEY_ENV
+      const keyValue = keyDraft.trim()
+      // The main describe and the 30-second management refresh can arrive in a
+      // different order; the one with the later finishedAt describes the run.
+      const hostSync = [status?.syncStatus, managementState?.data?.syncStatus]
+        .filter((entry) => entry !== undefined && entry !== null && typeof entry === 'object')
+        .sort((left, right) => (right.finishedAt ?? right.startedAt ?? 0) - (left.finishedAt ?? left.startedAt ?? 0))[0] ?? null
+      const syncPhase = state.sync.phase === 'running' ? 'running' : (hostSync?.phase ?? (state.sync.error ? 'error' : 'idle'))
 
       const textRow = (spec) => h(Row, {
         key: spec.key,
@@ -437,7 +618,7 @@
       }))
 
       /**
-       * The tier picker: one value out of four. It is a real radio group with
+       * The tier picker: one value out of three. It is a real radio group with
        * roving focus and the arrow/Home/End walk, styled with the same token
        * geometry as the shell's segmented controls without importing them.
        */
@@ -482,17 +663,237 @@
       const toggle = (key) => {
         const copy = BOOL_COPY[key] ?? key
         const hintId = `${uid}-hint-${key}`
+        const hint = t[`${copy}Hint`]
+        const hasHint = typeof hint === 'string' && hint.trim() !== ''
         return h('div', { className: 'ccg-switch', key },
           h('div', { className: 'ccg-switchText' },
             h('span', { className: 'ccg-switchTitle' }, t[copy]),
-            h('p', { className: 'ccg-hint', id: hintId }, t[`${copy}Hint`] ?? '')),
+            hasHint ? h('p', { className: 'ccg-hint', id: hintId }, hint) : null),
           h(Switch, {
             checked: fields[key] === true,
             label: t[copy],
-            describedBy: hintId,
+            describedBy: hasHint ? hintId : undefined,
             disabled: locked,
             onChange: (next) => actions.edit(key, next),
           }))
+      }
+
+      /** Save the write-only draft through the host bridge, then forget it locally. */
+      const submitApiKey = async () => {
+        if (keyBusy || saving || keyValue === '' || !keyWritable) return
+        const saved = await actions.saveKey(keyDraft)
+        if (saved === true) {
+          setKeyDraft('')
+          setKeyReveal(false)
+          setKeyEditing(false)
+        }
+      }
+
+      /** Remove only the stored copy; an environment fallback stays in effect. */
+      const clearStoredApiKey = async () => {
+        if (keyBusy || saving || !keyCanClear) return
+        const cleared = await actions.clearKey()
+        if (cleared === true) {
+          setKeyDraft('')
+          setKeyReveal(false)
+          setKeyEditing(false)
+        }
+      }
+
+      /** Validate the saved or environment key; no model inference is sent. */
+      const verifyStoredKey = async () => {
+        if (keyBusy || saving || status?.hasKey !== true) return
+        await actions.verifyKey()
+      }
+
+      /**
+       * One place that says what the sync engine is doing. It replaces raw
+       * English errors with a short localized status, an action when the user
+       * can help, and an optional collapsed technical detail.
+       */
+      const syncStatusCard = () => {
+        const sync = hostSync
+        const localErrorAt = state.sync.errorAt ?? 0
+        const localErrorCurrent = state.sync.error !== null && state.sync.error !== undefined
+          && localErrorAt >= (sync?.finishedAt ?? 0)
+        let phase = syncPhase
+        if (localErrorCurrent && phase !== 'running' && phase !== 'queued') phase = 'error'
+        // Settled success/idle is already evident from the working provider
+        // and quota dashboard. A standalone card repeating last-success time
+        // and a countdown just consumes the first screen. Keep the overview
+        // clean and reserve this card for states that need attention or a retry.
+        if (phase !== 'running' && phase !== 'queued' && phase !== 'retrying' && phase !== 'error') return null
+        const relative = (ms) => {
+          const seconds = Math.max(0, Math.ceil((ms - Date.now()) / 1000))
+          return formatDuration(seconds)
+        }
+        let title = t.syncStatusError
+        if (phase === 'running') title = t.syncStatusRunning
+        else if (phase === 'queued') title = t.syncStatusQueued(sync?.queuedCount ?? 1)
+        else if (phase === 'retrying') title = t.syncStatusRetrying(relative(sync?.retryAt ?? Date.now()))
+        else if (phase === 'error') title = t.syncStatusError
+        let syncError = null
+        if (phase === 'error' || phase === 'retrying') {
+          if (localErrorCurrent) syncError = { message: state.sync.error, detail: state.sync.errorDetail ?? null }
+          else if (sync?.lastError !== null && sync?.lastError !== undefined) {
+            syncError = localizeError(Object.assign(new Error(sync.lastError.message), { code: sync.lastError.code }), () => t)
+          }
+        }
+        const retry = (phase === 'error' || phase === 'retrying') && writable
+        const runNow = () => props.management ? props.management.actions.preview() : actions.sync()
+        return h('section', { className: 'ccg-card ccg-syncCard', 'data-ccg-sync-status': true },
+          h('div', { className: 'ccg-cardHead' },
+            h('h4', { className: 'ccg-cardTitle' }, t.syncStatusTitle),
+            h('span', { className: 'ccg-spacer' }),
+            retry
+              ? h(Button, {
+                variant: 'outline', size: 'sm', disabled: actionBusy || !writable,
+                onClick: () => { void runNow() },
+              }, t.syncRetry)
+              : null),
+          h('div', { className: 'ccg-cardBody' },
+            h('p', { className: 'ccg-hint', role: 'status', 'aria-live': 'polite' }, title),
+            syncError === null ? null : h('div', { className: 'ccg-syncError' },
+              h('p', { className: 'ccg-error', role: 'alert' }, syncError.message),
+              syncError.detail === null || syncError.detail === undefined
+                ? null
+                : h('details', { className: 'ccg-rowDetails' },
+                  h('summary', null, t.syncErrorDetails),
+                  h('pre', { className: 'ccg-errorDetail' }, syncError.detail)))))
+      }
+
+      /**
+       * API key settings in the plugin's own Settings tab. The input is
+       * write-only: `describe` reports whether a key exists, where it comes
+       * from, whether it can be changed and optionally a masked preview. No
+       * code path copies the saved value back into the field or into state.
+       */
+      const apiKeyCard = () => {
+        const hintId = `${uid}-api-key-hint`
+        const errorId = `${uid}-api-key-error`
+        const knownStatus = status !== undefined && status !== null
+        const english = t.lang === 'en'
+        const verifiedAt = Number.isFinite(status?.keyVerifiedAt) ? status.keyVerifiedAt : null
+        return h('section', { className: 'ccg-card', 'data-ccg-api-key': true },
+          h('div', { className: 'ccg-cardHead' },
+            h('h4', { className: 'ccg-cardTitle' }, t.apiKey),
+            h('span', { className: 'ccg-spacer' }),
+            knownStatus
+              ? status.hasKey === true
+                ? h(Tag, { tone: 'success' }, status.keySource === 'environment' ? t.keyReadyEnv : t.keyReady)
+                : h(Tag, { tone: 'danger' }, t.keyMissing)
+              : null,
+            verifiedAt === null ? null : h(Tag, { tone: 'info' }, t.apiKeyVerified)),
+          h('div', { className: 'ccg-cardBody' },
+            h('p', { className: 'ccg-hint', id: hintId }, t.apiKeyHint(apiKeyEnv)),
+            verifiedAt === null
+              ? null
+              : h('p', { className: 'ccg-ok', role: 'status' }, t.apiKeyVerifiedAt(
+                formatClockTime(verifiedAt, english), status.keyVerifiedPlan, status.keyVerifiedAccount)),
+            knownStatus && status.hasKey === true && status.keySource === 'environment'
+              ? h('p', { className: 'ccg-hint' }, t.apiKeyEnvironmentActive(apiKeyEnv))
+              : null,
+            knownStatus && status.hasKey === true && status.keySource !== 'environment' && typeof status.keyMasked === 'string' && status.keyMasked !== ''
+              ? h('div', { className: 'ccg-row ccg-apiKeyRow' },
+                h('span', { className: 'ccg-muted' }, t.apiKeyStoredPreview),
+                h('code', { className: 'ccg-mono ccg-apiKeyMask' }, status.keyMasked))
+              : null,
+            !knownStatus
+              ? h('p', { className: 'ccg-hint' }, state.statusError ?? t.apiKeyLoading)
+              : h(React.Fragment, null,
+                keyWritable !== true ? h('p', { className: 'ccg-hint' }, t.apiKeyUnavailable) : null,
+                status.hasKey === true && keyEditing !== true
+                  ? h('div', { className: 'ccg-row' },
+                    h(Button, {
+                      variant: 'outline', size: 'sm', disabled: keyBusy || saving || keyWritable !== true,
+                      onClick: () => setKeyEditing(true),
+                    }, t.apiKeyChange),
+                    h(Button, {
+                      variant: 'outline', size: 'sm',
+                      disabled: keyBusy || saving,
+                      'aria-busy': keyState.phase === 'verifying' ? 'true' : undefined,
+                      onClick: () => { void verifyStoredKey() },
+                    }, keyState.phase === 'verifying' ? t.apiKeyVerifying : t.apiKeyVerify),
+                    keyCanClear
+                      ? h(Button, {
+                        variant: 'danger', size: 'sm',
+                        disabled: keyBusy || saving,
+                        'aria-busy': keyState.phase === 'clearing' ? 'true' : undefined,
+                        onClick: () => { void clearStoredApiKey() },
+                      }, keyState.phase === 'clearing' ? t.apiKeyClearing : t.apiKeyClear)
+                      : null)
+                  : keyWritable === true ? h(React.Fragment, null,
+                h('div', { className: 'ccg-row' },
+                  h(Input, {
+                    id: fieldId('apiKey'),
+                    name: 'commandcode-api-key',
+                    type: keyReveal ? 'text' : 'password',
+                    value: keyDraft,
+                    placeholder: status.hasKey !== true
+                      ? t.apiKeyPlaceholder
+                      : status.keySource === 'environment' ? t.apiKeyPlaceholderEnv : t.apiKeyPlaceholderSaved,
+                    autoComplete: 'new-password',
+                    autoCapitalize: 'off',
+                    autoCorrect: 'off',
+                    spellCheck: false,
+                    'aria-label': t.apiKey,
+                    'aria-describedby': keyState.error === null || keyState.error === undefined ? hintId : `${hintId} ${errorId}`,
+                    'aria-invalid': keyState.error === null || keyState.error === undefined ? undefined : 'true',
+                    disabled: keyBusy || saving,
+                    onChange: (event) => {
+                      const next = event.target.value
+                      setKeyDraft(next)
+                      if (next === '') setKeyReveal(false)
+                      if (typeof actions.clearKeyFeedback === 'function') actions.clearKeyFeedback()
+                    },
+                    onKeyDown: (event) => {
+                      if (event.key !== 'Enter' || event.nativeEvent?.isComposing === true) return
+                      event.preventDefault()
+                      void submitApiKey()
+                    },
+                  }),
+                  keyDraft === ''
+                    ? null
+                    : h(Button, {
+                      variant: 'ghost', size: 'sm',
+                      'aria-label': keyReveal ? t.apiKeyHide : t.apiKeyShow,
+                      'aria-pressed': keyReveal ? 'true' : 'false',
+                      disabled: keyBusy || saving,
+                      onClick: () => setKeyReveal(!keyReveal),
+                    }, keyReveal ? t.apiKeyHide : t.apiKeyShow)),
+                h('div', { className: 'ccg-row' },
+                  h(Button, {
+                    variant: 'primary', size: 'sm',
+                    disabled: keyBusy || saving || keyValue === '',
+                    'aria-busy': keyState.phase === 'saving' ? 'true' : undefined,
+                    onClick: () => { void submitApiKey() },
+                  }, keyState.phase === 'saving' ? t.apiKeySaving : t.apiKeySave),
+                  status.hasKey === true
+                    ? h(Button, {
+                      variant: 'ghost', size: 'sm',
+                      disabled: keyBusy || saving,
+                      onClick: () => {
+                        setKeyDraft('')
+                        setKeyReveal(false)
+                        setKeyEditing(false)
+                        if (typeof actions.clearKeyFeedback === 'function') actions.clearKeyFeedback()
+                      },
+                    }, t.apiKeyCancel)
+                    : null))
+                  : null,
+                keyState.error === null || keyState.error === undefined
+                  ? null
+                  : h('p', { className: 'ccg-error', id: errorId, role: 'alert' }, keyState.error),
+                keyState.notice === null || keyState.notice === undefined
+                  ? null
+                  : h('p', { className: 'ccg-ok', role: 'status', 'aria-live': 'polite' }, keyState.notice)),
+            knownStatus && keyWritable === true
+              ? h(BrowserAuthControl, { t, disabled: keyBusy || saving, onAuthorized: async () => {
+                if (typeof actions.refreshStatus === 'function') await actions.refreshStatus()
+                if (typeof actions.refreshUsage === 'function') await actions.refreshUsage({ ifFresh: true })
+              } })
+              : null)
+        )
       }
 
       /** A failure the reader can act on, in the one place the card keeps them. */
@@ -667,9 +1068,10 @@
                 h('span', { className: 'ccg-staleTitle' }, t.stale),
                 h('span', { className: 'ccg-spacer' }),
                 h(Button, {
-                  variant: 'outline',
+                  variant: 'danger',
                   size: 'sm',
                   disabled: state.prune.phase === 'running',
+                  busy: state.prune.phase === 'running',
                   onClick: () => actions.prune(),
                 }, state.prune.phase === 'running' ? t.pruning : t.prune)),
               h('p', { className: 'ccg-hint' }, t.staleHint),
@@ -694,12 +1096,17 @@
        *
        * Only the selected tier is ever drawn, so the card never carries a
        * "switch to this tier" button: the picker beside it is that control, and
-       * four cards that each restate a tier nobody chose is most of why this
+       * three cards that each restate a tier nobody chose is most of why this
        * section read as a wall of text.
        */
       const tierCard = (tier) => {
         const selected = tier.selected === true
-        const subscribed = tier.subscribed === true
+        // The subscription fact must come from the same latest snapshot the
+        // header and the mismatch notice read (`usage.subscription` overrides
+        // the older describe). Trusting `tier.subscribed` here left the tier
+        // badge describing a different account state than the header beside it.
+        const subscribed = subscriptionPlan(subscription) === tier.plan
+        const subscriptionFrom = subscriptionSource(subscription)
         const models = tierModelLine(tier, t)
         // A host that states an empty string stated nothing; the card would
         // otherwise render a blank heading where the tier's name belongs.
@@ -718,9 +1125,9 @@
             // about the same tier and wears `info`.
             selected ? h(Tag, { tone: 'solid' }, t.tierSelected) : null,
             subscribed
-              ? h(Tag, { tone: 'info' }, tier.source === 'organization'
+              ? h(Tag, { tone: 'info' }, subscriptionFrom === 'organization'
                 ? t.subscribedOrganization
-                : tier.source === 'personal'
+                : subscriptionFrom === 'personal'
                   ? t.subscribedPersonal
                   : t.subscribedUnknown)
               : null),
@@ -779,8 +1186,8 @@
        * immediately; the "current tier" tag stays keyed to what the host has
        * actually written, which is why it can be absent for a moment.
        *
-       * The other three tiers are what the picker is for. A card each meant the
-       * page printed four blocks of near-identical prose, three of which the
+       * The other two tiers are what the picker is for. A card each meant the
+       * page printed three blocks of near-identical prose, two of which the
        * reader had already decided against — and the one they chose was buried
        * among them.
        *
@@ -792,6 +1199,54 @@
       const selectedTierCard = () => {
         const tier = tierList(status).find((entry) => entry.plan === fields.plan)
         return h('div', { className: 'ccg-tiers' }, tierCard(tier ?? { plan: fields.plan }))
+      }
+
+      /** Status-first overview: onboarding before a key exists, account glance after. */
+      const overviewDashboard = () => {
+        if (props.pageView !== 'overview' || status === undefined || status === null) return null
+        if (status.hasKey !== true) {
+          return h('section', { className: 'ccg-card', 'data-ccg-dashboard': 'onboarding' },
+            h('div', { className: 'ccg-cardHead' }, h('h4', { className: 'ccg-cardTitle' }, t.setupTitle)),
+            h('div', { className: 'ccg-cardBody' },
+              h('ol', { className: 'ccg-onboardingSteps' },
+                h('li', null, t.setupStep1), h('li', null, t.setupStep2), h('li', null, t.setupStep3)),
+              h(Button, { variant: 'primary', size: 'sm', onClick: () => management?.actions?.navigate?.('settings') }, t.setupAction)))
+        }
+        const go = (view) => management?.actions?.navigate?.(view)
+        const dashboardStyle = resolveDashboardStyle(fields.dashboardStyle ?? props.dashboardStyle)
+        const report = state.usage.report !== undefined && state.usage.report !== null && typeof state.usage.report === 'object'
+          ? state.usage.report : undefined
+        const fetchedMs = typeof report?.fetchedAt === 'string' ? Date.parse(report.fetchedAt) : NaN
+        const fetchedLabel = Number.isFinite(fetchedMs)
+          ? new Date(fetchedMs).toLocaleString(t.lang === 'en' ? 'en-US' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null
+        const fetchedStale = Number.isFinite(fetchedMs)
+          && (state.usage.phase === 'error' || Date.now() - fetchedMs > USAGE_REFRESH_MS * 2)
+        return h('section', {
+          className: 'ccg-card ccg-consoleCard ccg-dashboardCard', 'data-ccg-dashboard': 'ready',
+          'data-ccg-dashboard-style': dashboardStyle,
+        },
+          h('div', { className: 'ccg-cardHead' },
+            h('h4', { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
+            fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
+            fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
+            h('span', { className: 'ccg-spacer' }),
+            Number.isFinite(status.keyVerifiedAt) ? h(Tag, { tone: 'success' }, t.apiKeyVerified) : null),
+          h('div', { className: 'ccg-cardBody ccg-dashboardBody' },
+            h(QuotaGlance, {
+              t,
+              report: state.usage.report,
+              loading: state.usage.phase === 'loading',
+              style: dashboardStyle,
+              onRetry: () => { if (typeof actions.refreshUsage === 'function') void actions.refreshUsage() },
+            }),
+            props.workspace || state.usage.error === undefined || state.usage.error === null ? null
+              : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${state.usage.error}`),
+            h('div', { className: 'ccg-dashboardActions' },
+              h('h5', { className: 'ccg-dashboardSubTitle' }, t.dashboardQuick),
+              h(Button, { variant: 'outline', size: 'sm', onClick: () => go('models') }, t.dashboardModels),
+              h(Button, { variant: 'outline', size: 'sm', onClick: () => go('account') }, t.dashboardUsage),
+              h(Button, { variant: 'outline', size: 'sm', onClick: () => go('settings') }, t.dashboardSettings),
+              h(Button, { variant: 'outline', size: 'sm', onClick: () => go('appearance') }, t.appearanceTitle))))
       }
 
       return h('div', { className: 'ccg-root' },
@@ -812,19 +1267,42 @@
           ? h('header', { className: 'ccg-head' },
             h('span', { className: 'ccg-headIcon' }, h(CommandCodeMark, { size: 18 })),
             h('div', { className: 'ccg-headText' },
-              h('h3', { className: 'ccg-headTitle' }, t.title),
+              h('h3', { className: 'ccg-headTitle' }, (() => {
+                // Keep the product name and the task label as two unbreakable
+                // phrases. The only legal break is between them: after "｜"
+                // for the Chinese header, or before "for DSH" in English.
+                const title = t.headerTitle ?? t.title
+                const comment = h('span', { className: 'ccg-titleComment', 'aria-hidden': 'true' }, '//')
+                const separator = title.indexOf('｜')
+                const english = separator < 0 ? title.indexOf(' for ') : -1
+                if (separator > 0) {
+                  return [
+                    h('span', { className: 'ccg-titlePart', key: 'brand' }, comment, title.slice(0, separator + 1)),
+                    h('wbr', { key: 'title-break' }),
+                    h('span', { className: 'ccg-titlePart', key: 'task' }, title.slice(separator + 1)),
+                  ]
+                }
+                if (english > 0) {
+                  return [
+                    h('span', { className: 'ccg-titlePart', key: 'brand' }, comment, title.slice(0, english)),
+                    h('wbr', { key: 'title-break' }),
+                    h('span', { className: 'ccg-titlePart', key: 'task' }, title.slice(english)),
+                  ]
+                }
+                return [comment, title]
+              })()),
               h('p', { className: 'ccg-headIntro' }, t.intro)),
             h('div', { className: 'ccg-headEnd ccg-headInline' },
               subscriptionTag === null ? null : h(Tag, { tone: 'neutral' }, subscriptionTag),
               h('span', { className: 'ccg-muted' }, `v${version ?? '?'}`)))
-          : h('div', { className: 'ccg-headEnd' },
+          : props.workspace ? null : h('div', { className: 'ccg-headEnd' },
             subscriptionTag === null ? null : h(Tag, { tone: 'neutral' }, subscriptionTag),
             h('span', { className: 'ccg-muted' }, `v${version ?? '?'}`)),
 
         // The one line worth reading: what the tier produced, and whether its
         // key is there. Everything else about the generated providers is
         // detail, and detail lives behind the disclosure below.
-        h('div', { className: 'ccg-row' },
+        props.workspace ? null : h('div', { className: 'ccg-row' },
           modelsFound > 0
             ? h(Tag, { tone: 'success', className: 'ccg-tagIcon' }, [
               IconCheck === undefined ? null : h(IconCheck, { key: 'icon', size: 14 }),
@@ -884,10 +1362,12 @@
           ? null
           : problem(`${t.error}: ${state.statusError}`),
         state.error === undefined || state.error === null ? null : problem(`${t.error}: ${state.error}`),
-        state.sync.error === undefined || state.sync.error === null ? null : problem(`${t.error}: ${state.sync.error}`),
         state.prune.error === undefined || state.prune.error === null ? null : problem(`${t.error}: ${state.prune.error}`),
 
         // ── tier and the two actions that act on it ────────────────────────
+        surface('overview', overviewDashboard()),
+        surface('overview', syncStatusCard()),
+
         surface('overview', h('section', { className: 'ccg-card' },
           h('div', { className: 'ccg-cardHead' },
             h('h4', { className: 'ccg-cardTitle' }, t.plan),
@@ -923,12 +1403,17 @@
 
         surface('account', h(UsagePanel, { t, usage: state.usage, onRefresh: () => actions.refreshUsage() })),
 
+        // ── API key: write-only input backed by DSH's credential store ──────
+        surface('settings', apiKeyCard()),
+
         // ── the switches ───────────────────────────────────────────────────
         surface('settings', h('section', { className: 'ccg-card' },
           h('div', { className: 'ccg-cardHead' }, h('h4', { className: 'ccg-cardTitle' }, t.options)),
           h('div', { className: 'ccg-cardBody' },
             toggle('webSearch'),
             toggle('autoSync'),
+            toggle('autoEnableNewModels'),
+            toggle('resilientModelRetries'),
             fields.autoSync === true
               ? h(Row, {
                 id: fieldId('autoSyncIntervalMs'),
@@ -945,41 +1430,50 @@
                 onChange: (event) => actions.edit('autoSyncIntervalMs', Number(event.target.value)),
               }, intervalChoices(fields.autoSyncIntervalMs)))
               : null,
+            h(Row, {
+              id: fieldId('defaultReasoningEffort'),
+              label: t.defaultReasoningEffort,
+              hint: t.defaultReasoningEffortHint,
+              t,
+              overridden: state.overrides.defaultReasoningEffort === true,
+              disabled: locked,
+              onReset: () => actions.reset('defaultReasoningEffort'),
+            }, h('select', {
+              id: fieldId('defaultReasoningEffort'),
+              className: 'ccg-select',
+              value: fields.defaultReasoningEffort ?? 'medium',
+              disabled: locked,
+              onChange: (event) => actions.edit('defaultReasoningEffort', event.target.value),
+            }, ...[['auto', t.effortAuto], ['off', t.effortOff], ['low', t.effortLow], ['medium', t.effortMedium], ['high', t.effortHigh], ['max', t.effortMax]]
+              .map(([value, label]) => h('option', { key: value, value }, label)))),
             h('details', { className: 'ccg-fold' }, h('summary', null, t.lang === 'en' ? 'More options' : '更多选项'),
               h('div', { className: 'ccg-cardBody' }, toggle('pruneOtherPlans'), toggle('includeReasoningEfforts'), toggle('enableUsageTool')))))),
-
-        // ── the generated providers, folded away ───────────────────────────
-        // Their names are only interesting when something is wrong with them;
-        // the line under the header already answers "did it work", and the tier
-        // the reader chose already stated its own figures beside the control
-        // that chose it. What is left here is whatever another tier left behind
-        // and the one merged provider card.
-        surface('settings', h(Disclosure, { title: t.targets, open: providersOpen, onToggle: () => setProvidersOpen(!providersOpen) },
-          h('div', { className: 'ccg-card' },
-            h('div', { className: 'ccg-cardBody' },
-              status === undefined || status === null
-                ? h('p', { className: 'ccg-hint' }, state.statusError ?? t.summaryPending)
-                : staleBlock(),
-              status === undefined || status === null ? null : providerCard())))),
 
         surface('settings', h(Disclosure, { title: t.advanced, open: advanced, onToggle: () => setAdvanced(!advanced) },
           h('div', { className: 'ccg-card' },
             h('div', { className: 'ccg-cardBody' },
-              // Each field carries its own hint now. The extra-ids sentence used
-              // to sit here, under all six fields, where it read as a footnote to
-              // the section rather than as the explanation of the one text box it
-              // describes.
-              h('div', { className: 'ccg-fields' }, TEXT_FIELDS.map(textRow)),
-              h('p', { className: 'ccg-muted' }, `dsh-commandcode-goat v${version ?? '?'}`))))),
+              // Provider routes and deployment-only URLs live together behind
+              // one disclosure instead of competing with everyday settings.
+              h('details', { className: 'ccg-fold', 'data-ccg-provider-details': true },
+                h('summary', null, t.targets),
+                h('div', { className: 'ccg-cardBody' },
+                  status === undefined || status === null
+                    ? h('p', { className: 'ccg-hint' }, state.statusError ?? t.summaryPending)
+                    : staleBlock(),
+                  status === undefined || status === null ? null : providerCard())),
+              h('details', { className: 'ccg-fold' },
+                h('summary', null, t.lang === 'en' ? 'Deployment endpoints' : '部署与接口'),
+                h('div', { className: 'ccg-cardBody' }, h('div', { className: 'ccg-fields' }, TEXT_FIELDS.map(textRow)))),
+              h('p', { className: 'ccg-muted' }, `dsh-commandcode v${version ?? '?'}`))))),
 
         state.dirty === true
           ? h('div', { className: 'ccg-foot' },
             h(Button, { variant: 'primary', size: 'sm', disabled: saving || !writable, 'aria-busy': saving ? 'true' : undefined, onClick: () => actions.save() },
-              saving ? t.saving : t.save),
+            t.save),
             // Discarding while a save is in flight would be undone by the write
             // already on its way: the repaint lands first, the host's answer
             // second, and the card ends up showing the value it just dropped.
-            h(Button, { variant: 'outline', size: 'sm', disabled: saving, onClick: () => actions.discard() }, t.discard))
+            h(Button, { variant: 'ghost', size: 'sm', disabled: saving, onClick: () => actions.discard() }, t.discard))
           : null)
     }
 
@@ -1007,3 +1501,1272 @@
       return h('span', { className: 'ccg-summary', 'data-ccg-summary': true }, t.summaryReady(plan, models), badge)
     }
 
+    /**
+     * A compact, read-only quota overview shared by the standalone console and
+     * the composer model-menu pane. Figures come from the same usage report as
+     * the settings tab; unknown values stay unknown instead of becoming zero.
+     */
+    function QuotaGlance(props) {
+      const t = props.t
+      const report = props.report
+      const loading = props.loading === true
+      const delayed = useDelayedBusy(loading, 400)
+      if (report === undefined || report === null || typeof report !== 'object') {
+        const glanceClass = `ccg-quotaGlance${props.compact === true ? ' ccg-quotaGlanceCompact' : ''}`
+        if (loading) {
+          return h('div', {
+            className: glanceClass, 'data-ccg-quota-glance': true, 'data-ccg-usage': true,
+            role: 'status', 'aria-busy': 'true', 'aria-live': 'polite',
+          }, delayed ? h(LoadingSkeleton, { lines: 3 }) : null)
+        }
+        return h('div', { className: glanceClass, 'data-ccg-quota-glance': true, 'data-ccg-usage': true },
+          h(QuotaEmptyState, { t, onRetry: typeof props.onRetry === 'function' ? props.onRetry : undefined }))
+      }
+      const credits = report.credits !== null && typeof report.credits === 'object' ? report.credits : undefined
+      const totals = report.usage !== null && typeof report.usage === 'object' ? report.usage : undefined
+      const plan = report.plan !== null && typeof report.plan === 'object' ? report.plan : undefined
+      const account = report.account !== null && typeof report.account === 'object' ? report.account : undefined
+      const monthly = report.monthly !== null && typeof report.monthly === 'object' ? report.monthly : undefined
+      const windowHasData = (window) => window !== null && typeof window === 'object'
+        && (Number.isFinite(window.used) || Number.isFinite(window.cap) || Number.isFinite(window.resetAt) || window.exceeded === true)
+      const windowDetail = (window) => {
+        if (!windowHasData(window)) return t.usageWindowUnknown
+        const used = window.usedKnown === true || (window.usedKnown === undefined && Number.isFinite(window.used))
+        const cap = window.capKnown === true || (window.capKnown === undefined && Number.isFinite(window.cap))
+        if (used && cap) return t.usageWindowDetail(t.credits(formatCredits(window.used)), t.credits(formatCredits(window.cap)))
+        if (used) return t.usageWindowUsedOnly(t.credits(formatCredits(window.used)))
+        if (cap) return t.usageWindowCapOnly(t.credits(formatCredits(window.cap)))
+        return t.usageWindowUnknown
+      }
+      const windowEntries = [
+        { key: 'fiveHour', label: t.usageFiveHour, window: credits?.fiveHour },
+        { key: 'weekly', label: t.usageWeekly, window: credits?.weekly },
+      ]
+      const windows = windowEntries.filter((entry) => windowHasData(entry.window))
+      const stat = (label, value) => value === undefined ? null : h('div', { className: 'ccg-stat', key: label },
+        h('span', { className: 'ccg-statLabel' }, label), h('span', { className: 'ccg-statValue' }, value))
+      const remaining = monthly?.known === true && Number.isFinite(monthly.remaining)
+        ? t.credits(formatCredits(monthly.remaining)) : undefined
+      if (props.compact === true) {
+        const compactRow = (key, label, percent, resetText, detail) => {
+          const known = Number.isFinite(percent)
+          const clamped = known ? Math.min(Math.max(percent, 0), 100) : 0
+          const title = [detail, resetText].filter((value) => typeof value === 'string' && value !== '').join(' · ')
+          return h('div', { className: 'ccg-paneQuotaRow', key, title: title === '' ? undefined : title },
+            h('div', { className: 'ccg-paneQuotaTop' },
+              h('span', { className: 'ccg-paneQuotaLabel' }, label),
+              resetText === undefined ? null : h('span', { className: 'ccg-paneQuotaReset' }, resetText),
+              h('span', { className: `ccg-paneQuotaPct${known ? '' : ' ccg-muted'}` }, known ? formatPercent(clamped) : t.usagePercentUnknown)),
+            h('div', { className: `ccg-paneQuotaTrack${known ? '' : ' ccg-paneQuotaUnknown'}`, role: 'progressbar', 'aria-label': label,
+              'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': known ? Math.round(clamped) : undefined,
+              'aria-valuetext': known ? formatPercent(clamped) : t.usagePercentUnknown },
+            h('span', { className: `ccg-paneQuotaFill${percent >= 100 ? ' ccg-paneQuotaFull' : ''}`, style: { width: known && clamped > 0 ? `max(${clamped}%, 4px)` : '0%' }, 'aria-hidden': 'true' })))
+        }
+        return h('div', {
+          className: 'ccg-quotaGlance ccg-quotaGlanceCompact', 'data-ccg-quota-glance': true, 'data-ccg-usage': true,
+          'aria-busy': loading ? 'true' : undefined,
+        },
+          h('div', { className: 'ccg-row ccg-quotaIdentity ccg-paneIdentity' },
+            h('span', { className: 'ccg-strong' }, account?.userName || account?.name || account?.id || t.consoleTitle),
+            plan?.name ? h(Tag, { tone: 'info' }, `${t.usagePlan} ${plan.name}`) : null),
+          ...windows.map(({ key, label, window }) => {
+            const remainingSeconds = secondsUntil(window.resetAt)
+            return compactRow(key, label, percentOf(window),
+              remainingSeconds === undefined ? undefined : t.usageResets(formatDuration(remainingSeconds)), windowDetail(window))
+          }),
+          monthly === undefined ? null : monthly.known === true && Number.isFinite(monthly.usedPercent)
+            ? compactRow('monthly', t.usageCreditsMonthly, monthly.usedPercent, undefined,
+              Number.isFinite(monthly.remaining) && Number.isFinite(monthly.used)
+                ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined)
+            : h('p', { className: 'ccg-hint ccg-paneQuotaWarn' }, monthlyUnknownLabel(t, monthly)),
+          h('div', { className: 'ccg-statGrid ccg-statGridCompact' },
+            stat(t.usageRequests, Number.isFinite(totals?.totalCount) ? formatCount(totals.totalCount) : undefined),
+            stat(t.usageCost, Number.isFinite(totals?.totalCost) ? formatMoney(totals.totalCost) : undefined),
+            stat(t.usageCreditsMonthly, monthly?.known === true && Number.isFinite(monthly.remaining) ? formatCredits(monthly.remaining) : undefined)))
+      }
+      const style = props.style === 'segmented' || props.style === 'gauge' ? props.style : 'terminal'
+      const statNodes = h('div', { className: `ccg-statGrid${style === 'terminal' ? '' : ' ccg-dashboardStats'}` },
+        stat(t.usageRequests, Number.isFinite(totals?.totalCount) ? formatCount(totals.totalCount) : undefined),
+        stat(t.usageCost, Number.isFinite(totals?.totalCost) ? formatMoney(totals.totalCost) : undefined),
+        stat(t.usageCreditsMonthly, remaining))
+      const identityNode = h('div', { className: 'ccg-row ccg-quotaIdentity' },
+        h('span', { className: 'ccg-strong' }, account?.userName || account?.name || account?.id || t.consoleTitle),
+        plan?.name ? h(Tag, { tone: 'info' }, `${t.usagePlan} ${plan.name}`) : null)
+      if (style !== 'terminal') {
+        // The two alternate presets are cycle boards: keep one card per
+        // period so a missing upstream window is shown as unknown ("—")
+        // instead of collapsing the three-column layout into an accidental
+        // two-card grid. Its known figures still drive the terminal rows.
+        const tiles = windowEntries.map(({ key, label, window }) => {
+          const raw = percentOf(window)
+          const known = Number.isFinite(raw)
+          const clamped = known ? Math.min(Math.max(raw, 0), 100) : 0
+          const resetSeconds = secondsUntil(window?.resetAt)
+          return {
+            key, label, known, clamped,
+            exceeded: window?.exceeded === true || (Number.isFinite(raw) && raw >= 100),
+            detail: windowDetail(window),
+            resetText: resetSeconds === undefined ? undefined : t.usageResets(formatDuration(resetSeconds)),
+            display: known ? formatPercent(clamped) : '—',
+          }
+        })
+        const monthlyKnown = monthly?.known === true && Number.isFinite(monthly.usedPercent)
+        if (monthlyKnown) {
+          const resetSeconds = secondsUntil(monthly.resetAt)
+          const raw = monthly.usedPercent
+          tiles.push({
+            key: 'monthly', label: t.usageCreditsMonthly, known: true,
+            clamped: Math.min(Math.max(raw, 0), 100), exceeded: raw >= 100,
+            detail: Number.isFinite(monthly.remaining) && Number.isFinite(monthly.used)
+              ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined,
+            resetText: resetSeconds === undefined ? undefined : t.usageResets(formatDuration(resetSeconds)),
+            display: formatPercent(Math.min(Math.max(raw, 0), 100)),
+          })
+        } else tiles.push({
+          key: 'monthly', label: t.usageCreditsMonthly, known: false, clamped: 0, exceeded: false,
+          detail: monthly === undefined ? t.usageWindowUnknown : monthlyUnknownLabel(t, monthly),
+          resetText: undefined, display: '—',
+        })
+        const monthlyNote = monthly === undefined || monthlyKnown ? null
+          : h('p', { className: 'ccg-hint ccg-dashboardHint' }, monthlyUnknownLabel(t, monthly))
+        const baseAttrs = {
+          className: `ccg-quotaGlance ccg-dashboardVariant ccg-dashboard${style === 'segmented' ? 'Segmented' : 'Gauge'}`,
+          'data-ccg-quota-glance': true, 'data-ccg-usage': true,
+          'data-ccg-dashboard-style': style,
+          'aria-busy': loading ? 'true' : undefined,
+        }
+        if (style === 'segmented') {
+          return h('div', baseAttrs,
+            identityNode,
+            h('div', { className: 'ccg-windowGrid' }, ...tiles.map((item) => h('article', {
+                key: item.key, className: `ccg-windowTile${item.exceeded ? ' ccg-windowTileOver' : ''}`,
+                'data-ccg-quota-window': item.key, role: 'group', 'aria-label': item.label,
+              },
+              h('div', { className: 'ccg-windowHead' },
+                h('span', { className: 'ccg-windowLabel' }, item.label),
+                item.exceeded ? h(Tag, { tone: 'danger' }, t.usageExceeded) : null),
+              h('span', { className: 'ccg-windowValue' }, item.display),
+              h('div', {
+                className: 'ccg-windowTrack', role: 'progressbar', 'aria-label': item.label,
+                'aria-valuemin': 0, 'aria-valuemax': 100,
+                'aria-valuenow': item.known ? Math.round(item.clamped) : undefined,
+                'aria-valuetext': item.known ? [item.display, item.detail].filter(Boolean).join(' · ') : t.usagePercentUnknown,
+              }, h('span', {
+                className: `ccg-windowFill${item.exceeded ? ' ccg-windowFillOver' : ''}`,
+                'aria-hidden': 'true', style: { width: item.known && item.clamped > 0 ? `max(${item.clamped}%, 4px)` : '0%' },
+              })),
+              item.detail === undefined ? null : h('p', { className: 'ccg-windowDetail' }, item.detail),
+              item.resetText === undefined ? null : h('p', { className: 'ccg-windowReset' }, item.resetText)))),
+            monthlyNote,
+            statNodes)
+        }
+        const circumference = 2 * Math.PI * 38
+        return h('div', baseAttrs,
+          identityNode,
+          h('div', { className: 'ccg-gaugeGrid' }, ...tiles.map((item) => h('article', {
+              key: item.key, className: `ccg-gaugeTile${item.exceeded ? ' ccg-gaugeTileOver' : ''}`,
+              'data-ccg-quota-window': item.key, role: 'group', 'aria-label': item.label,
+            },
+            h('div', {
+              className: `ccg-gaugeDial${item.known ? '' : ' ccg-gaugeDialUnknown'}`,
+              role: 'progressbar', 'aria-label': item.label,
+              'aria-valuemin': 0, 'aria-valuemax': 100,
+              'aria-valuenow': item.known ? Math.round(item.clamped) : undefined,
+              'aria-valuetext': item.known ? [item.display, item.detail].filter(Boolean).join(' · ') : t.usagePercentUnknown,
+            },
+              h('svg', { viewBox: '0 0 96 96', width: 96, height: 96, 'aria-hidden': 'true', focusable: 'false' },
+                h('circle', { className: 'ccg-gaugeTrack', cx: 48, cy: 48, r: 38, fill: 'none' }),
+                item.known ? h('circle', {
+                  className: 'ccg-gaugeArc', cx: 48, cy: 48, r: 38, fill: 'none',
+                  transform: 'rotate(-90 48 48)',
+                  style: { strokeDasharray: `${circumference} ${circumference}`, strokeDashoffset: `${circumference * (1 - item.clamped / 100)}` },
+                }) : null),
+              h('span', { className: 'ccg-gaugeValue' }, item.display)),
+            h('span', { className: 'ccg-gaugeLabel' }, item.label),
+            item.detail === undefined ? null : h('p', { className: 'ccg-gaugeDetail' }, item.detail),
+            item.resetText === undefined ? null : h('p', { className: 'ccg-gaugeReset' }, item.resetText)))),
+          monthlyNote,
+          statNodes)
+      }
+      return h('div', {
+        className: 'ccg-quotaGlance ccg-dashboardTerminal', 'data-ccg-quota-glance': true, 'data-ccg-usage': true,
+        'data-ccg-dashboard-style': 'terminal',
+        'aria-busy': loading ? 'true' : undefined,
+      },
+        h('div', { className: 'ccg-row ccg-quotaIdentity' },
+          h('span', { className: 'ccg-strong' }, account?.userName || account?.name || account?.id || t.consoleTitle),
+          plan?.name ? h(Tag, { tone: 'info' }, `${t.usagePlan} ${plan.name}`) : null),
+        ...windows.map(({ key, label, window }) => {
+          const remainingSeconds = secondsUntil(window.resetAt)
+          return h(MeterRow, {
+            key,
+            label,
+            percent: percentOf(window),
+            detail: windowDetail(window),
+            exceeded: window.exceeded === true,
+            resetText: remainingSeconds === undefined ? undefined : t.usageResets(formatDuration(remainingSeconds)),
+            t,
+          })
+        }),
+        monthly === undefined ? null : monthly.known === true && Number.isFinite(monthly.usedPercent)
+          ? h(MeterRow, {
+            key: 'monthly',
+            label: t.usageCreditsMonthly,
+            percent: Math.min(Math.max(monthly.usedPercent, 0), 100),
+            percentUsed: true,
+            detail: Number.isFinite(monthly.remaining) && Number.isFinite(monthly.used)
+              ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined,
+            exceeded: monthly.usedPercent >= 100,
+            t,
+          })
+          : h('p', { className: 'ccg-hint' }, monthlyUnknownLabel(t, monthly)),
+        h('div', { className: 'ccg-statGrid' },
+          stat(t.usageRequests, Number.isFinite(totals?.totalCount) ? formatCount(totals.totalCount) : undefined),
+          stat(t.usageCost, Number.isFinite(totals?.totalCost) ? formatMoney(totals.totalCost) : undefined),
+          stat(t.usageCreditsMonthly, remaining))
+      )
+    }
+
+    /**
+     * Dashboard appearance chooser (inspired by the Appearance page in
+     * dsh-opencode-go): three selectable presets with immediate persistence,
+     * roving radio-group keyboard support, and an honest live preview of the
+     * actual Overview card. Preview numerals are decorative samples only.
+     */
+    /**
+     * Immediate personalization preference for the sidebar footer quota board.
+     * The footer widget subscribes to the same main store, so toggling this
+     * switch hides or restores it without a save round-trip to the bridge.
+     */
+    function SidebarQuotaPreference(props) {
+      const t = props.t
+      const value = props.value !== false
+      const [pending, setPending] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const hintId = `${domUid(React.useId())}-sidebar-quota-hint`
+      const change = async (next) => {
+        if (props.disabled === true || pending || next === value) return
+        setPending(true)
+        setError(null)
+        try {
+          const accepted = await props.onChange?.(next)
+          if (accepted === false) setError(t.sidebarCardApplyFailed)
+        } catch {
+          setError(t.sidebarCardApplyFailed)
+        } finally {
+          setPending(false)
+        }
+      }
+      return h('div', {
+        className: 'ccg-sideQuotaPreference', 'data-ccg-sidebar-quota-pref': true,
+        'aria-busy': pending ? 'true' : undefined,
+      },
+        h('div', { className: 'ccg-switch' },
+          h('div', { className: 'ccg-switchText' },
+            h('span', { className: 'ccg-switchTitle' }, t.sidebarCardShow),
+            h('p', { className: 'ccg-hint', id: hintId }, t.sidebarCardHint)),
+          h(Switch, {
+            checked: value,
+            label: t.sidebarCardShow,
+            describedBy: hintId,
+            disabled: props.disabled === true || pending,
+            className: 'ccg-squareSwitch',
+            onChange: (next) => { void change(next) },
+          })),
+        error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error))
+    }
+
+    /**
+     * Immediate visibility preference for the composer-dock usage reading.
+     * It shares the main store with the pill, so no second polling owner or
+     * remount is needed: off removes only this ambient reading, and on restores
+     * it in place. A refused write reverts to the previous visibility.
+     */
+    function ComposerQuotaPreference(props) {
+      const t = props.t
+      const value = props.value !== false
+      const [pending, setPending] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const hintId = `${domUid(React.useId())}-composer-quota-hint`
+      const change = async (next) => {
+        if (props.disabled === true || pending || next === value) return
+        setPending(true)
+        setError(null)
+        try {
+          const accepted = await props.onChange?.(next)
+          if (accepted === false) setError(t.composerCardApplyFailed)
+        } catch {
+          setError(t.composerCardApplyFailed)
+        } finally {
+          setPending(false)
+        }
+      }
+      return h('div', {
+        className: 'ccg-sideQuotaPreference', 'data-ccg-composer-quota-pref': true,
+        'aria-busy': pending ? 'true' : undefined,
+      },
+        h('div', { className: 'ccg-switch' },
+          h('div', { className: 'ccg-switchText' },
+            h('span', { className: 'ccg-switchTitle' }, t.composerCardShow),
+            h('p', { className: 'ccg-hint', id: hintId }, t.composerCardHint)),
+          h(Switch, {
+            checked: value,
+            label: t.composerCardShow,
+            describedBy: hintId,
+            disabled: props.disabled === true || pending,
+            className: 'ccg-squareSwitch',
+            onChange: (next) => { void change(next) },
+          })),
+        error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error))
+    }
+
+    /**
+     * The three visual grammars of the ambient usage reading, shared by the
+     * real composer dock and the settings-page preview cards. Keeping one
+     * renderer prevents a preview from promising a look the dock cannot make.
+     */
+    function ComposerQuotaReading(props) {
+      const t = props.t
+      const style = resolveComposerQuotaStyle(props.style)
+      const shown = (value) => Number.isFinite(value) ? formatPercent(value) : '—'
+      const parts = [
+        ['five', t.dockFiveHourShort, props.five],
+        ['week', t.dockWeeklyShort, props.week],
+        ['month', t.dockMonthlyShort, props.month],
+      ]
+      const reading = (key, label, value) => h('span', { key, className: 'ccg-dockQuotaSegment' },
+        `${label} `, h('span', { className: 'ccg-dockQuotaValue' }, shown(value)))
+      const inline = h('span', { className: 'ccg-dockQuotaText' },
+        ...parts.flatMap(([key, label, value], index) => index === 0 ? [reading(key, label, value)] : [
+          h('span', { key: `${key}-sep`, className: 'ccg-dockQuotaSep', 'aria-hidden': 'true' }, '·'),
+          reading(key, label, value),
+        ]))
+      const meters = h('span', { className: 'ccg-dockQuotaMeterList' },
+        ...parts.map(([key, label, value]) => h('span', { key, className: 'ccg-dockQuotaMeterItem' },
+          h('span', { className: 'ccg-dockQuotaMeterLabel' }, label),
+          h('span', { className: 'ccg-dockQuotaMeterTrack', 'aria-hidden': 'true' },
+            h('span', {
+              className: `ccg-dockQuotaMeterFill ccg-dockQuotaMeterFill--${key}`,
+              style: { width: Number.isFinite(value) ? `${Math.min(Math.max(value, 0), 100)}%` : '0%' },
+            })),
+          h('span', { className: 'ccg-dockQuotaValue' }, shown(value)))))
+      const pills = h('span', { className: 'ccg-dockQuotaPills' },
+        ...parts.map(([key, label, value]) => h('span', { key, className: `ccg-dockQuotaChip ccg-dockQuotaChip--${key}` },
+          h('span', { className: 'ccg-dockQuotaChipDot', 'aria-hidden': 'true' }),
+          h('span', { className: 'ccg-dockQuotaChipLabel' }, label),
+          h('span', { className: 'ccg-dockQuotaValue' }, shown(value)))))
+      return [
+        h('span', { key: 'mark', className: 'ccg-dockQuotaMark' }, h(CommandCodeMark, { size: props.markSize ?? 14 })),
+        style === 'meters' ? meters : style === 'pills' ? pills : inline,
+      ]
+    }
+
+    /**
+     * Settings-page secondary options with a true visual preview of each mini
+     * preset. Each sample uses the same renderer and classes as the real dock;
+     * only the data is illustrative. Writes immediately; refusal reverts.
+     */
+    function ComposerQuotaStyleChooser(props) {
+      const t = props.t
+      const value = resolveComposerQuotaStyle(props.value)
+      const [pending, setPending] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const names = {
+        inline: t.composerStyleInline,
+        meters: t.composerStyleMeters,
+        pills: t.composerStylePills,
+      }
+      const choose = async (next) => {
+        if (props.disabled === true || pending !== null || next === value) return
+        setPending(next)
+        setError(null)
+        try {
+          const accepted = await props.onSelect?.(next)
+          if (accepted === false) setError(t.composerStyleApplyFailed)
+        } catch {
+          setError(t.composerStyleApplyFailed)
+        } finally {
+          setPending(null)
+        }
+      }
+      const move = (event, index) => {
+        let next
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % COMPOSER_QUOTA_STYLES.length
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + COMPOSER_QUOTA_STYLES.length) % COMPOSER_QUOTA_STYLES.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = COMPOSER_QUOTA_STYLES.length - 1
+        else return
+        event.preventDefault()
+        const id = COMPOSER_QUOTA_STYLES[next]
+        event.currentTarget.parentElement?.querySelectorAll?.('[data-ccg-composer-style-option]')?.[next]?.focus?.()
+        if (pending === null && id !== value) void choose(id)
+      }
+      return h('div', { className: 'ccg-composerStyleChooser', 'data-ccg-composer-style-chooser': true },
+        h('strong', { className: 'ccg-composerStyleTitle' }, t.composerStyleTitle),
+        error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error),
+        h('div', { className: 'ccg-composerStyleGrid', role: 'radiogroup', 'aria-label': t.composerStyleTitle },
+          ...COMPOSER_QUOTA_STYLES.map((id, index) => {
+            const selected = value === id
+            return h('button', {
+              key: id, type: 'button', role: 'radio', 'aria-checked': selected,
+              'data-ccg-composer-style-option': id, tabIndex: selected ? 0 : -1,
+              disabled: props.disabled === true || pending !== null, 'aria-busy': pending === id ? 'true' : undefined,
+              className: `ccg-composerStyleOption${selected ? ' ccg-composerStyleOptionActive' : ''}`,
+              onClick: () => { void choose(id) }, onKeyDown: (event) => move(event, index),
+            },
+              h('span', { className: 'ccg-composerStyleStage', 'aria-hidden': 'true' },
+                h('span', { className: `ccg-composerPreviewSample ccg-dockQuota ccg-dockQuota--${id}` },
+                  ...ComposerQuotaReading({ t, style: id, five: 62, week: 34, month: 51, markSize: 13 }))),
+              h('span', { className: 'ccg-composerStyleMeta' },
+                h('span', { className: 'ccg-composerStyleName' }, names[id]),
+                selected ? h('span', { className: 'ccg-composerStyleActive' }, t.appearanceActive) : null))
+          })))
+    }
+
+    /**
+     * Three layouts for the narrow docked quota board. Each option renders a
+     * small representative preview at sidebar scale, not a full-width card.
+     */
+    function SidebarQuotaStyleChooser(props) {
+      const t = props.t
+      const value = resolveSidebarQuotaStyle(props.value)
+      const [pending, setPending] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const choose = async (id) => {
+        if (props.disabled === true || pending !== null || id === value) return
+        setPending(id)
+        setError(null)
+        try {
+          const accepted = await props.onSelect?.(id)
+          if (accepted === false) setError(t.sidebarCardStyleApplyFailed)
+        } catch {
+          setError(t.sidebarCardStyleApplyFailed)
+        } finally {
+          setPending(null)
+        }
+      }
+      const move = (event, index) => {
+        let next
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % SIDEBAR_QUOTA_STYLES.length
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + SIDEBAR_QUOTA_STYLES.length) % SIDEBAR_QUOTA_STYLES.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = SIDEBAR_QUOTA_STYLES.length - 1
+        else return
+        event.preventDefault()
+        const id = SIDEBAR_QUOTA_STYLES[next]
+        const buttons = event.currentTarget.parentElement?.querySelectorAll?.('[data-ccg-sidebar-style-option]')
+        buttons?.[next]?.focus?.()
+        if (pending === null && id !== value) void choose(id)
+      }
+      const previewHead = () => h('span', { className: 'ccg-sidePreviewHead' },
+        h('span', { className: 'ccg-sidePreviewMark' }),
+        h('span', { className: 'ccg-sidePreviewBrand' }),
+        h('span', { className: 'ccg-sidePreviewPlan' }),
+        h('span', { className: 'ccg-sidePreviewRefresh' }))
+      const previewTrack = (pct) => h('span', { className: 'ccg-sidePreviewTrack' },
+        h('span', { className: 'ccg-sidePreviewFill', style: { width: `${pct}%` } }))
+      const preview = (style) => {
+        if (style === 'rings') {
+          const circumference = 2 * Math.PI * 18
+          return h('span', { className: 'ccg-sidePreviewCard ccg-sidePreviewRings' },
+            previewHead(),
+            h('span', { className: 'ccg-sidePreviewRingGrid' },
+              ...[62, 34, 51].map((pct) => h('span', { className: 'ccg-sidePreviewRingItem', key: pct },
+                h('span', { className: 'ccg-sidePreviewRing' },
+                  h('svg', { viewBox: '0 0 44 44', width: 34, height: 34, 'aria-hidden': 'true', focusable: 'false' },
+                    h('circle', { className: 'ccg-sidePreviewRingTrack', cx: 22, cy: 22, r: 18, fill: 'none' }),
+                    h('circle', {
+                      className: 'ccg-sidePreviewRingArc', cx: 22, cy: 22, r: 18, fill: 'none',
+                      transform: 'rotate(-90 22 22)',
+                      style: { strokeDasharray: `${circumference} ${circumference}`, strokeDashoffset: `${circumference * (1 - pct / 100)}` },
+                    })),
+                  h('span', { className: 'ccg-sidePreviewRingText' }, `${pct}%`)),
+                h('span', { className: 'ccg-sidePreviewRingLabel' })))))
+        }
+        if (style === 'columns') {
+          return h('span', { className: 'ccg-sidePreviewCard ccg-sidePreviewColumns' },
+            previewHead(),
+            h('span', { className: 'ccg-sidePreviewColGrid' },
+              ...[62, 34, 51].map((pct) => h('span', { className: 'ccg-sidePreviewCol', key: pct },
+                h('span', { className: 'ccg-sidePreviewColLabel' }),
+                h('span', { className: 'ccg-sidePreviewColValue' }, `${pct}%`),
+                previewTrack(pct)))))
+        }
+        return h('span', { className: 'ccg-sidePreviewCard ccg-sidePreviewRows' },
+          previewHead(),
+          h('span', { className: 'ccg-sidePreviewRowsBody' },
+            ...[62, 34, 51].map((pct) => h('span', { className: 'ccg-sidePreviewRow', key: pct },
+              h('span', { className: 'ccg-sidePreviewLabel' }),
+              previewTrack(pct),
+              h('span', { className: 'ccg-sidePreviewValue' }, `${pct}%`)))))
+      }
+      const nameKeys = {
+        rows: 'sidebarCardStyleRows', rings: 'sidebarCardStyleRings', columns: 'sidebarCardStyleColumns',
+      }
+      const tagKeys = {
+        rows: 'sidebarCardStyleRowsTag', rings: 'sidebarCardStyleRingsTag', columns: 'sidebarCardStyleColumnsTag',
+      }
+      return h('div', { className: 'ccg-sidebarStyleChooser', 'data-ccg-sidebar-style-chooser': true },
+        h('strong', { className: 'ccg-sidebarStyleTitle' }, t.sidebarCardStyleTitle),
+        h('p', { className: 'ccg-hint ccg-sidebarStyleHint' }, t.sidebarCardStyleHint),
+        error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error),
+        h('div', { className: 'ccg-styleGrid', role: 'radiogroup', 'aria-label': t.sidebarCardStyleTitle },
+          ...SIDEBAR_QUOTA_STYLES.map((id, index) => {
+            const selected = value === id
+            return h('button', {
+              key: id, type: 'button', role: 'radio', 'aria-checked': selected,
+              'data-ccg-sidebar-style-option': id, tabIndex: selected ? 0 : -1,
+              disabled: props.disabled === true || pending !== null, 'aria-busy': pending === id ? 'true' : undefined,
+              className: `ccg-styleOption${selected ? ' ccg-styleOptionActive' : ''}`,
+              onClick: () => { void choose(id) }, onKeyDown: (event) => move(event, index),
+            },
+            h('span', { className: 'ccg-stylePreview', 'aria-hidden': 'true' }, preview(id)),
+            h('span', { className: 'ccg-styleMeta' },
+              h('span', { className: 'ccg-styleName' }, t[nameKeys[id]]),
+              selected ? h('span', { className: 'ccg-styleActive' }, t.appearanceActive) : null),
+            srOnly(t[tagKeys[id]]),
+            pending === id ? h('span', { className: 'ccg-stylePending', 'aria-hidden': 'true' }, h('span', { className: 'ccg-spinner' })) : null)
+          })),
+        h('p', { className: 'ccg-hint ccg-appearanceNote' }, t.appearancePreview))
+    }
+
+    function DashboardStyleChooser(props) {
+      const t = props.t
+      const value = resolveDashboardStyle(props.value)
+      const [pending, setPending] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const choose = async (id) => {
+        if (props.disabled === true || pending !== null || id === value) return
+        setPending(id)
+        setError(null)
+        try {
+          const accepted = await props.onSelect?.(id)
+          if (accepted === false) setError(t.appearanceApplyFailed)
+        } catch {
+          setError(t.appearanceApplyFailed)
+        } finally {
+          setPending(null)
+        }
+      }
+      const move = (event, index) => {
+        let next
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % DASHBOARD_STYLES.length
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + DASHBOARD_STYLES.length) % DASHBOARD_STYLES.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = DASHBOARD_STYLES.length - 1
+        else return
+        event.preventDefault()
+        const id = DASHBOARD_STYLES[next]
+        const buttons = event.currentTarget.parentElement?.querySelectorAll?.('[data-ccg-style-option]')
+        buttons?.[next]?.focus?.()
+        if (pending === null && id !== value) void choose(id)
+      }
+      const miniTrack = (pct, over = false) => h('span', { className: 'ccg-previewTrack' },
+        h('span', { className: `ccg-previewFill${over ? ' ccg-previewFillOver' : ''}`, style: { width: `${pct}%` } }))
+      const preview = (style) => {
+        if (style === 'segmented') {
+          return h('span', { className: 'ccg-previewSegmented' },
+            ...[62, 34, 51].map((pct) => h('span', { className: 'ccg-previewWindow', key: pct },
+              h('span', { className: 'ccg-previewMiniLabel' }),
+              h('strong', { className: 'ccg-previewBigValue' }, `${pct}%`),
+              miniTrack(pct),
+              h('span', { className: 'ccg-previewMiniLine', style: { width: '66%' } }))),
+            h('span', { className: 'ccg-previewKpis ccg-previewBottom' },
+              h('span', { className: 'ccg-previewKpi' }), h('span', { className: 'ccg-previewKpi' }), h('span', { className: 'ccg-previewKpi' })))
+        }
+        if (style === 'gauge') {
+          const circumference = 2 * Math.PI * 15
+          return h('span', { className: 'ccg-previewGaugeGrid' },
+            ...[62, 34, 51].map((pct) => h('span', { className: 'ccg-previewGauge', key: pct },
+              h('span', { className: 'ccg-previewGaugeDial' },
+                h('svg', { viewBox: '0 0 40 40', width: 40, height: 40, 'aria-hidden': 'true', focusable: 'false' },
+                  h('circle', { className: 'ccg-previewRingTrack', cx: 20, cy: 20, r: 15, fill: 'none' }),
+                  h('circle', {
+                    className: 'ccg-previewRingArc', cx: 20, cy: 20, r: 15, fill: 'none', transform: 'rotate(-90 20 20)',
+                    style: { strokeDasharray: `${circumference} ${circumference}`, strokeDashoffset: `${circumference * (1 - pct / 100)}` },
+                  })),
+                h('span', { className: 'ccg-previewGaugeValue' }, `${pct}%`)),
+              h('span', { className: 'ccg-previewMiniLine', style: { width: '72%' } }),
+              h('span', { className: 'ccg-previewMiniLine', style: { width: '48%' } })))
+          )
+        }
+        return h('span', { className: 'ccg-previewTerminal' },
+          h('span', { className: 'ccg-previewRows' },
+            ...[62, 34, 51].map((pct) => h('span', { className: 'ccg-previewRow', key: pct },
+              h('span', { className: 'ccg-previewMiniLabel' }), miniTrack(pct)))),
+          h('span', { className: 'ccg-previewKpis ccg-previewBottom' },
+            h('span', { className: 'ccg-previewKpi' }), h('span', { className: 'ccg-previewKpi' }), h('span', { className: 'ccg-previewKpi' })))
+      }
+      const nameKeys = { terminal: 'appearanceStyleTerminal', segmented: 'appearanceStyleSegmented', gauge: 'appearanceStyleGauge' }
+      const tagKeys = { terminal: 'appearanceStyleTerminalTag', segmented: 'appearanceStyleSegmentedTag', gauge: 'appearanceStyleGaugeTag' }
+      return h('div', { className: 'ccg-appearance', 'data-ccg-appearance': true },
+        h('p', { className: 'ccg-hint ccg-appearanceHint' }, t.appearanceHint),
+        error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error),
+        h('div', { className: 'ccg-styleGrid', role: 'radiogroup', 'aria-label': t.appearanceTitle },
+          ...DASHBOARD_STYLES.map((id, index) => {
+            const selected = value === id
+            return h('button', {
+              key: id, type: 'button', role: 'radio', 'aria-checked': selected,
+              'data-ccg-style-option': id, tabIndex: selected ? 0 : -1,
+              disabled: props.disabled === true || pending !== null, 'aria-busy': pending === id ? 'true' : undefined,
+              className: `ccg-styleOption${selected ? ' ccg-styleOptionActive' : ''}`,
+              onClick: () => { void choose(id) }, onKeyDown: (event) => move(event, index),
+            },
+            h('span', { className: 'ccg-stylePreview', 'aria-hidden': 'true' }, preview(id)),
+            h('span', { className: 'ccg-styleMeta' },
+              h('span', { className: 'ccg-styleName' }, t[nameKeys[id]]),
+              selected ? h('span', { className: 'ccg-styleActive' }, t.appearanceActive) : null),
+            srOnly(t[tagKeys[id]]),
+            pending === id ? h('span', { className: 'ccg-stylePending', 'aria-hidden': 'true' }, h('span', { className: 'ccg-spinner' })) : null)
+          })))
+    }
+
+    /** Standalone main-column console opened from the sidebar panel entry. */
+    function CommandCodeConsole(props) {
+      const t = props.t
+      const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      React.useSyncExternalStore(props.management.store.subscribe, props.management.store.getSnapshot)
+      React.useEffect(() => {
+        if (typeof props.actions.refreshStatus === 'function') void props.actions.refreshStatus()
+        if (typeof props.actions.refreshUsage === 'function') void props.actions.refreshUsage({ ifFresh: true })
+        if (typeof props.management.actions.refresh === 'function') void props.management.actions.refresh()
+      }, [props.actions, props.management])
+      const status = state.status
+      const usage = state.usage
+      const report = usage.report !== undefined && usage.report !== null && typeof usage.report === 'object' ? usage.report : undefined
+      const fetchedMs = typeof report?.fetchedAt === 'string' ? Date.parse(report.fetchedAt) : NaN
+      const fetchedLabel = Number.isFinite(fetchedMs)
+        ? new Date(fetchedMs).toLocaleString(t.lang === 'en' ? 'en-US' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null
+      const fetchedStale = Number.isFinite(fetchedMs)
+        && (usage.phase === 'error' || Date.now() - fetchedMs > USAGE_REFRESH_MS * 2)
+      const busy = usage.phase === 'loading'
+      return h('main', {
+        className: 'ccg-console', 'data-ccg-console': true, 'data-ccg-usage': true, 'data-ccg-management': true,
+        'aria-busy': busy ? 'true' : undefined,
+      },
+        h('header', { className: 'ccg-consoleHead' },
+          h('div', { className: 'ccg-consoleTitleWrap' },
+            h('span', { className: 'ccg-consoleMark' }, h(CommandCodeMark, { size: 22 })),
+            h('div', null,
+              h('h2', { className: 'ccg-consoleTitle' }, t.consoleTitle),
+              typeof t.consoleSubtitle === 'string' && t.consoleSubtitle.trim() !== ''
+                ? h('p', { className: 'ccg-hint' }, t.consoleSubtitle)
+                : null)),
+          h('div', { className: 'ccg-row ccg-consoleActions' },
+            status?.plan ? h(Tag, { tone: 'info' }, status.plan.toUpperCase()) : null,
+            status?.hasKey === true
+              ? h(Tag, { tone: 'success' }, status.keySource === 'environment' ? t.keyReadyEnv : t.keyReady)
+              : h(Tag, { tone: 'danger' }, t.keyMissing),
+            h(Button, {
+              variant: 'outline', size: 'sm',
+              icon: IconRefresh === undefined ? null : h(IconRefresh, null),
+              disabled: busy,
+              'aria-busy': busy ? 'true' : undefined,
+              onClick: () => { void props.actions.refreshUsage() },
+            }, busy ? t.usageLoading : t.usageRefresh))),
+        status?.hasKey !== true
+          ? h('p', { className: 'ccg-hint' }, t.keyMissingHint(status?.apiKeyEnv ?? DEFAULT_API_KEY_ENV))
+          : null,
+        usage.error === undefined || usage.error === null
+          ? null
+          : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${usage.error}`),
+        h('section', { className: 'ccg-card ccg-consoleCard' },
+          h('div', { className: 'ccg-cardHead' },
+            h('h3', { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
+            fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
+            fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
+            h('span', { className: 'ccg-spacer' })),
+          h('div', { className: 'ccg-cardBody' }, h(QuotaGlance, {
+            t, report, loading: busy,
+            onRetry: () => { void props.actions.refreshUsage() },
+          }))),
+        h('p', { className: 'ccg-hint ccg-consoleFoot' }, t.consoleOpenSettingsHint)
+      )
+    }
+
+    /**
+     * One-time, skippable four-step walkthrough for Command Code for DSH.
+     * It is a real modal dialog with keyboard controls and progress semantics,
+     * not a marketing carousel: every step points to an actual host surface or
+     * action. The header's Quick start button can reopen it at any time.
+     */
+    function OnboardingGuide(props) {
+      const t = props.t
+      const [step, setStep] = React.useState(0)
+      const dialogRef = React.useRef(null)
+      const titleId = `${domUid(React.useId())}-onboarding-title`
+      React.useEffect(() => { dialogRef.current?.focus?.() }, [])
+      const plan = typeof props.plan === 'string' && props.plan !== '' ? props.plan.toUpperCase() : 'GOAT'
+      const models = Number.isFinite(props.modelsFound) ? props.modelsFound : 0
+      const steps = [
+        {
+          title: t.onboardingStep1Title, body: t.onboardingStep1Body,
+          tip: props.hasKey === true ? t.onboardingStep1Ready : t.onboardingStep1Todo,
+          tone: props.hasKey === true ? 'ready' : 'info',
+        },
+        {
+          title: t.onboardingStep2Title, body: t.onboardingStep2Body,
+          tip: t.onboardingStep2Tip(plan), tone: 'info',
+        },
+        {
+          title: t.onboardingStep3Title, body: t.onboardingStep3Body,
+          tip: models > 0 ? t.onboardingStep3Ready(models) : t.onboardingStep3Todo,
+          tone: models > 0 ? 'ready' : 'info',
+        },
+        {
+          title: t.onboardingStep4Title, body: t.onboardingStep4Body,
+          tip: t.onboardingStep4Tip, tone: 'info',
+        },
+      ]
+      const current = steps[step]
+      const last = step === steps.length - 1
+      const finish = () => { if (typeof props.onFinish === 'function') props.onFinish() }
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); finish(); return }
+        if (event.key === 'ArrowRight' && !last) { event.preventDefault(); setStep((value) => value + 1); return }
+        if (event.key === 'ArrowLeft' && step > 0) { event.preventDefault(); setStep((value) => value - 1) }
+      }
+      return h('div', { className: 'ccg-onboardingBackdrop', 'data-ccg-onboarding': true, 'data-ccg-onboarding-step': step },
+        h('section', {
+          className: 'ccg-onboardingDialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId,
+          tabIndex: -1, ref: dialogRef, onKeyDown,
+        },
+          h('header', { className: 'ccg-onboardingHead' },
+            h('span', { className: 'ccg-onboardingMark', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 22 })),
+            h('div', { className: 'ccg-onboardingBrand' },
+              h('span', { className: 'ccg-onboardingKicker' }, 'COMMAND CODE FOR DSH'),
+              h('h2', { id: titleId, className: 'ccg-onboardingTitle' }, t.onboardingTitle)),
+            h('button', { type: 'button', className: 'ccg-onboardingSkip', onClick: finish }, t.onboardingSkip)),
+          h('p', { className: 'ccg-onboardingIntro' }, t.onboardingIntro),
+          h('div', {
+            className: 'ccg-onboardingProgress', role: 'progressbar', 'aria-label': t.onboardingProgress(step + 1, steps.length),
+            'aria-valuemin': 1, 'aria-valuemax': steps.length, 'aria-valuenow': step + 1,
+          }, ...steps.map((_, index) => h('span', {
+            key: index, 'aria-hidden': 'true',
+            className: `ccg-onboardingPip${index === step ? ' ccg-onboardingPipActive' : ''}${index < step ? ' ccg-onboardingPipDone' : ''}`,
+          }))),
+          h('div', { className: 'ccg-onboardingStep', key: step },
+            h('span', { className: 'ccg-onboardingCount' }, t.onboardingProgress(step + 1, steps.length)),
+            h('h3', { className: 'ccg-onboardingStepTitle' }, current.title),
+            h('p', { className: 'ccg-onboardingBody' }, current.body),
+            h('p', { className: `ccg-onboardingTip ccg-onboardingTip-${current.tone}`, role: 'status' },
+              h('span', { className: 'ccg-onboardingTipDot', 'aria-hidden': 'true' }), current.tip)),
+          h('footer', { className: 'ccg-onboardingFoot' },
+            h(Button, {
+              variant: 'ghost', disabled: step === 0, onClick: () => setStep((value) => Math.max(0, value - 1)),
+            }, t.onboardingBack),
+            h('span', { className: 'ccg-spacer' }),
+            last
+              ? h(Button, { variant: 'primary', autoFocus: true, onClick: finish }, t.onboardingDone)
+              : h(Button, { variant: 'primary', onClick: () => setStep((value) => Math.min(steps.length - 1, value + 1)) }, t.onboardingNext))))
+    }
+
+    /**
+     * Docked sidebar quota card modelled after the reference provider's
+     * compact footer board: one header and three labelled tracks. It reads the
+     * same controller snapshot as Settings and the full console, and relies on
+     * the shared automatic refresh cadence (no manual refresh button).
+     */
+    /**
+     * Ambient usage pill in DSH's public composer dock. The resting pill is a
+     * quiet one-line reading; clicking opens a read-only usage-detail dialog in
+     * the browser top layer (native Popover API). It answers "how much is used,
+     * out of what, and when does it reset" from the same live report as the
+     * other quota surfaces. It is not a style picker: style belongs solely to
+     * Personalization. Unknown periods stay an em dash, never a fabricated
+     * zero. While hidden the pill renders nothing and initiates no requests.
+     */
+    function ComposerQuotaPill(props) {
+      const t = props.t
+      const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      const status = state.status
+      const actions = props.actions
+      const visible = state.fields?.showComposerQuota !== false
+      const [open, setOpen] = React.useState(false)
+      const rootRef = React.useRef(null)
+      const triggerRef = React.useRef(null)
+      const panelRef = React.useRef(null)
+      const idBase = domUid(React.useId())
+      const panelId = `${idBase}-composer-quota-details`
+      const titleId = `${idBase}-composer-quota-title`
+      React.useEffect(() => {
+        if (visible && typeof actions.refreshStatus === 'function') void actions.refreshStatus()
+      }, [visible, actions])
+      React.useEffect(() => {
+        if (visible && status?.hasKey === true && typeof actions.refreshUsage === 'function') void actions.refreshUsage({ ifFresh: true })
+      }, [visible, status?.hasKey, actions])
+      React.useEffect(() => {
+        if (!visible && open) setOpen(false)
+      }, [visible, open])
+      React.useEffect(() => {
+        if (!open || !visible) return undefined
+        const panel = panelRef.current
+        if (panel === null) return undefined
+        if (typeof panel.showPopover === 'function' && !panel.matches?.(':popover-open')) {
+          try { panel.showPopover() } catch { /* Chromium without popovers keeps the inline fallback */ }
+        }
+        const place = () => {
+          const trigger = triggerRef.current
+          const surface = panelRef.current
+          if (!trigger || !surface) return
+          const rect = trigger.getBoundingClientRect()
+          const viewportWidth = Number.isFinite(window?.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1280
+          const viewportHeight = Number.isFinite(window?.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 800
+          const width = surface.offsetWidth > 0 ? surface.offsetWidth : 360
+          const height = surface.offsetHeight > 0 ? surface.offsetHeight : 300
+          const gap = 8
+          const inset = 12
+          const above = Math.max(rect.top - gap - inset, 0)
+          const below = Math.max(viewportHeight - rect.bottom - gap - inset, 0)
+          surface.style.left = `${Math.max(inset, Math.min(rect.left, viewportWidth - width - inset))}px`
+          surface.style.right = 'auto'
+          if (height <= above || above >= below) {
+            surface.style.top = 'auto'
+            surface.style.bottom = `${Math.max(inset, viewportHeight - rect.top + gap)}px`
+            surface.style.maxHeight = `${Math.max(above, 160)}px`
+          } else {
+            surface.style.bottom = 'auto'
+            surface.style.top = `${Math.max(inset, Math.min(rect.bottom + gap, viewportHeight - height - inset))}px`
+            surface.style.maxHeight = `${Math.max(below, 160)}px`
+          }
+        }
+        place()
+        const onPointerDown = (event) => {
+          if (rootRef.current?.contains(event.target) || panelRef.current?.contains(event.target)) return
+          setOpen(false)
+        }
+        const onClick = (event) => {
+          if (rootRef.current?.contains(event.target) || panelRef.current?.contains(event.target)) return
+          setOpen(false)
+        }
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault()
+          setOpen(false)
+          triggerRef.current?.focus?.()
+        }
+        document.addEventListener('pointerdown', onPointerDown, true)
+        document.addEventListener('click', onClick, true)
+        document.addEventListener('keydown', onKeyDown)
+        window?.addEventListener?.('resize', place)
+        window?.addEventListener?.('scroll', place, true)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown, true)
+          document.removeEventListener('click', onClick, true)
+          document.removeEventListener('keydown', onKeyDown)
+          window?.removeEventListener?.('resize', place)
+          window?.removeEventListener?.('scroll', place, true)
+          if (typeof panel.hidePopover === 'function' && panel.matches?.(':popover-open')) {
+            try { panel.hidePopover() } catch { /* already dismissed by the browser */ }
+          }
+        }
+      }, [open, visible])
+      const report = state.usage.report !== undefined && state.usage.report !== null && typeof state.usage.report === 'object' ? state.usage.report : undefined
+      if (!visible || status === undefined || status === null || status.hasKey !== true || report === undefined) return null
+      const credits = report.credits !== null && typeof report.credits === 'object' ? report.credits : undefined
+      const monthly = report.monthly !== null && typeof report.monthly === 'object' ? report.monthly : undefined
+      const five = percentOf(credits?.fiveHour)
+      const week = percentOf(credits?.weekly)
+      const month = monthly?.known === true && Number.isFinite(monthly.usedPercent) ? monthly.usedPercent : undefined
+      const shown = (value) => Number.isFinite(value) ? formatPercent(value) : '—'
+      const full = t.dockUsageAria(shown(five), shown(week), shown(month))
+      const style = resolveComposerQuotaStyle(state.fields?.composerQuotaStyle)
+      const onTriggerKeyDown = (event) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        if (open) panelRef.current?.focus?.()
+        else {
+          setOpen(true)
+          setTimeout(() => panelRef.current?.focus?.(), 0)
+        }
+      }
+      const windowHasData = (window) => window !== null && typeof window === 'object'
+        && (Number.isFinite(window.used) || Number.isFinite(window.cap) || Number.isFinite(window.resetAt) || window.exceeded === true)
+      const windowDetail = (window) => {
+        if (!windowHasData(window)) return t.usageWindowUnknown
+        const usedKnown = window.usedKnown === true || (window.usedKnown === undefined && Number.isFinite(window.used))
+        const capKnown = window.capKnown === true || (window.capKnown === undefined && Number.isFinite(window.cap))
+        if (usedKnown && capKnown) return t.usageWindowDetail(t.credits(formatCredits(window.used)), t.credits(formatCredits(window.cap)))
+        if (usedKnown) return t.usageWindowUsedOnly(t.credits(formatCredits(window.used)))
+        if (capKnown) return t.usageWindowCapOnly(t.credits(formatCredits(window.cap)))
+        return t.usageWindowUnknown
+      }
+      const monthlyKnown = monthly?.known === true && Number.isFinite(monthly.usedPercent)
+      const monthlyParts = monthlyKnown
+        ? [
+            Number.isFinite(monthly.remaining) && Number.isFinite(monthly.used)
+              ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined,
+            Number.isFinite(monthly.cap) ? t.usageMonthlyCap(t.credits(formatCredits(monthly.cap))) : undefined,
+          ].filter((part) => typeof part === 'string' && part !== '') : []
+      const monthlyDetail = monthlyKnown ? monthlyParts.join(' · ') : monthly === undefined ? t.usageMonthlyUnknown : monthlyUnknownLabel(t, monthly)
+      const detailItems = [
+        ...['fiveHour', 'weekly'].map((key, index) => {
+          const window = credits?.[key]
+          return {
+            key,
+            label: index === 0 ? t.usageFiveHour : t.usageWeekly,
+            percent: percentOf(window), window, detail: windowDetail(window),
+          }
+        }),
+        {
+          key: 'monthly', label: t.usageCreditsMonthly,
+          percent: monthlyKnown ? monthly.usedPercent : undefined, window: monthly, detail: monthlyDetail,
+        },
+      ].map((item) => {
+        const known = Number.isFinite(item.percent)
+        const clamped = known ? Math.min(Math.max(item.percent, 0), 100) : 0
+        const exceeded = item.window?.exceeded === true || (known && item.percent >= 100)
+        const resetSeconds = known ? secondsUntil(item.window?.resetAt) : undefined
+        return {
+          ...item, known, clamped, exceeded,
+          display: known ? t.usagePercentUsed(formatPercent(clamped)) : '—',
+          resetText: resetSeconds === undefined ? undefined : t.usageResets(formatDuration(resetSeconds)),
+        }
+      })
+      const fetchedMs = typeof report?.fetchedAt === 'string' ? Date.parse(report.fetchedAt) : NaN
+      const fetchedKnown = Number.isFinite(fetchedMs)
+      const fetchedLabel = fetchedKnown
+        ? new Date(fetchedMs).toLocaleString(t.lang === 'en' ? 'en-US' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : null
+      const fetchedStale = fetchedKnown && (state.usage.phase === 'error' || Date.now() - fetchedMs > USAGE_REFRESH_MS * 2)
+      const busy = state.usage.phase === 'loading'
+      const plan = report.plan !== undefined && report.plan !== null && typeof report.plan === 'object' ? report.plan : undefined
+      const planConfirmed = plan !== undefined && plan.activePlanKnown !== false && plan.tierKnown !== false && plan.source !== 'credits'
+      const refreshUsage = () => { if (!busy && typeof actions.refreshUsage === 'function') void actions.refreshUsage() }
+      const detailRow = (item) => h('div', {
+        key: item.key, className: 'ccg-dockQuotaDetail', role: 'group', 'aria-label': item.label,
+        'data-ccg-composer-detail-window': item.key, 'data-known': item.known,
+      },
+        h('div', { className: 'ccg-dockQuotaDetailTop' },
+          h('span', { className: 'ccg-dockQuotaDetailLabel' },
+            h('span', { className: `ccg-dockQuotaDetailDot ccg-dockQuotaDetailDot--${item.key}`, 'aria-hidden': 'true' }),
+            item.label),
+          h('span', {
+            className: `ccg-dockQuotaDetailPercent${item.known ? '' : ' ccg-dockQuotaDetailPercentUnknown'}${item.exceeded ? ' ccg-dockQuotaDetailPercentOver' : ''}`,
+            'data-ccg-composer-detail-percent': item.key,
+          }, item.display, item.exceeded ? ` · ${t.usageExceeded}` : null)),
+        h('div', {
+          className: 'ccg-dockQuotaDetailTrack', role: 'progressbar', 'aria-label': item.label,
+          'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': item.known ? Math.round(item.clamped) : undefined,
+          'aria-valuetext': item.known
+            ? [item.display, item.detail, item.resetText, item.exceeded ? t.usageExceeded : undefined].filter(Boolean).join(' · ')
+            : t.usagePercentUnknown,
+        }, h('span', {
+          className: `ccg-dockQuotaDetailFill ccg-dockQuotaDetailFill--${item.key}${item.exceeded ? ' ccg-dockQuotaDetailFillOver' : ''}`,
+          style: { width: item.known && item.clamped > 0 ? `max(${item.clamped}%, 4px)` : '0%' }, 'aria-hidden': 'true',
+        })),
+        h('div', { className: 'ccg-dockQuotaDetailMeta' },
+          h('span', { className: 'ccg-dockQuotaDetailAmount', 'data-ccg-composer-detail-amount': item.key }, item.detail),
+          item.resetText === undefined ? null : h('span', { className: 'ccg-dockQuotaDetailReset', 'data-ccg-composer-detail-reset': item.key }, item.resetText)))
+      return h('span', { className: 'ccg-dockQuotaRoot', ref: rootRef, 'data-ccg-composer-quota-root': true },
+        h('button', {
+          type: 'button', ref: triggerRef,
+          className: `ccg-dockQuota ccg-dockQuota--${style}`, 'data-ccg-composer-quota': true, 'data-ccg-composer-quota-style': style,
+          title: open ? undefined : full, 'aria-label': full,
+          'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': open ? panelId : undefined,
+          onClick: () => { setOpen((value) => !value) },
+          onKeyDown: onTriggerKeyDown,
+        }, ...ComposerQuotaReading({ t, style, five, week, month })),
+        open ? h('div', {
+          ref: panelRef, id: panelId, role: 'dialog', 'aria-labelledby': titleId, tabIndex: -1,
+          className: 'ccg-dockQuotaDetails', popover: 'auto', 'data-open': 'true', 'data-ccg-composer-quota-details': true,
+        },
+          h('div', { className: 'ccg-dockQuotaDetailsHead' },
+            h('span', { className: 'ccg-dockQuotaDetailsMark', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 18 })),
+            h('div', { className: 'ccg-dockQuotaDetailsHeading' },
+              h('strong', { className: 'ccg-dockQuotaDetailsTitle', id: titleId }, t.composerDetailsTitle),
+              planConfirmed && typeof plan.name === 'string' && plan.name !== ''
+                ? h('span', { className: 'ccg-dockQuotaDetailsPlan' }, plan.name) : null),
+            h('button', {
+              type: 'button', className: 'ccg-dockQuotaDetailsRefresh', disabled: busy,
+              'aria-busy': busy ? 'true' : undefined, onClick: refreshUsage,
+            }, busy ? t.usageLoading : t.usageRefresh)),
+          state.usage.error === undefined || state.usage.error === null
+            ? null : h('p', { className: 'ccg-dockQuotaDetailsError', role: 'alert' }, `${t.usageFailed}: ${state.usage.error}`),
+          h('div', { className: 'ccg-dockQuotaDetailsList', 'aria-busy': busy ? 'true' : undefined },
+            ...detailItems.map(detailRow)),
+          fetchedLabel === null ? null : h('p', { className: 'ccg-dockQuotaDetailsUpdated', 'data-ccg-composer-detail-updated': fetchedStale ? 'stale' : 'fresh' },
+            t.usageUpdatedAt(fetchedLabel), fetchedStale ? ` · ${t.usageStale}` : null))
+        : null)
+    }
+
+    function SidebarQuotaWidget(props) {
+      const t = props.t
+      const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      const status = state.status
+      const actions = props.actions
+      const visible = state.fields?.showSidebarQuota !== false
+      React.useEffect(() => {
+        if (visible && typeof actions.refreshStatus === 'function') void actions.refreshStatus()
+      }, [visible, actions])
+      React.useEffect(() => {
+        if (visible && props.wide === true && status?.hasKey === true && typeof actions.refreshUsage === 'function') void actions.refreshUsage({ ifFresh: true })
+      }, [visible, props.wide, status?.hasKey, actions])
+      const report = state.usage.report !== undefined && state.usage.report !== null && typeof state.usage.report === 'object' ? state.usage.report : undefined
+      const busy = state.usage.phase === 'loading'
+      const delayed = useDelayedBusy(props.wide === true && busy && report === undefined, 400)
+      if (!visible) return null
+      if (props.wide !== true) {
+        return h('span', { className: 'ccg-sideQuotaMini', 'data-ccg-sidebar-quota': 'mini', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: props.size ?? 18 }))
+      }
+      if (status === undefined || status === null || status.hasKey !== true) return null
+      const credits = report?.credits !== null && typeof report?.credits === 'object' ? report.credits : undefined
+      const monthly = report?.monthly !== null && typeof report?.monthly === 'object' ? report.monthly : undefined
+      const percentText = (percent) => Number.isFinite(percent) ? formatPercent(percent) : '—'
+      const row = (key, label, ariaLabel, percent, title) => h('div', { className: 'ccg-sideQuotaRow', key, title: title ?? ariaLabel },
+        h('span', { className: 'ccg-sideQuotaLabel' }, label),
+        h('span', { className: 'ccg-sideQuotaTrack', role: 'progressbar', 'aria-label': ariaLabel, 'aria-valuemin': 0, 'aria-valuemax': 100,
+          'aria-valuenow': Number.isFinite(percent) ? Math.round(percent) : undefined,
+          'aria-valuetext': Number.isFinite(percent) ? percentText(percent) : t.usagePercentUnknown },
+        h('span', { className: 'ccg-sideQuotaFill', style: { width: Number.isFinite(percent) ? `max(${Math.min(Math.max(percent, 0), 100)}%, 3px)` : '0%' }, 'aria-hidden': 'true' })),
+        h('span', { className: 'ccg-sideQuotaPercent' }, busy && report === undefined ? '…' : percentText(percent)))
+      const rowDetail = (win) => {
+        if (win === null || typeof win !== 'object') return undefined
+        const seconds = secondsUntil(win.resetAt)
+        return seconds === undefined ? undefined : t.usageResets(formatDuration(seconds))
+      }
+      const monthlyPercent = monthly?.known === true && Number.isFinite(monthly.usedPercent) ? Math.min(Math.max(monthly.usedPercent, 0), 100) : undefined
+      const plan = report?.plan?.name ?? report?.subscription?.title ?? (typeof status.plan === 'string' ? status.plan.toUpperCase() : '')
+      const style = resolveSidebarQuotaStyle(state.fields?.sidebarQuotaStyle)
+      const shownPercent = (percent) => busy && report === undefined ? '…' : percentText(percent)
+      const clampedPercent = (percent) => Number.isFinite(percent) ? Math.min(Math.max(percent, 0), 100) : 0
+      const items = [
+        { key: 'fiveHour', label: t.sidebarFiveHour, ariaLabel: t.usageFiveHour, percent: percentOf(credits?.fiveHour), title: rowDetail(credits?.fiveHour) },
+        { key: 'weekly', label: t.sidebarWeekly, ariaLabel: t.usageWeekly, percent: percentOf(credits?.weekly), title: rowDetail(credits?.weekly) },
+        {
+          key: 'monthly', label: t.sidebarMonthly, ariaLabel: t.usageCreditsMonthly, percent: monthlyPercent,
+          title: monthly?.known === true && Number.isFinite(monthly.remaining)
+            ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined,
+        },
+      ]
+      const progressAttrs = (item) => ({
+        role: 'progressbar', 'aria-label': item.ariaLabel, 'aria-valuemin': 0, 'aria-valuemax': 100,
+        'aria-valuenow': Number.isFinite(item.percent) ? Math.round(item.percent) : undefined,
+        'aria-valuetext': Number.isFinite(item.percent) ? percentText(item.percent) : t.usagePercentUnknown,
+      })
+      const ringCircumference = 2 * Math.PI * 18
+      const body = style === 'rings'
+        ? h('div', { className: 'ccg-sideQuotaRings' },
+          ...items.map((item) => {
+            const known = Number.isFinite(item.percent)
+            const percent = clampedPercent(item.percent)
+            return h('div', { key: item.key, className: 'ccg-sideQuotaRing', title: item.title ?? item.ariaLabel },
+              h('div', { className: `ccg-sideQuotaRingDial${known ? '' : ' ccg-sideQuotaRingUnknown'}`, ...progressAttrs(item) },
+                h('svg', { viewBox: '0 0 44 44', width: 44, height: 44, 'aria-hidden': 'true', focusable: 'false' },
+                  h('circle', { className: 'ccg-sideQuotaRingTrack', cx: 22, cy: 22, r: 18, fill: 'none' }),
+                  known ? h('circle', {
+                    className: 'ccg-sideQuotaRingArc', cx: 22, cy: 22, r: 18, fill: 'none', transform: 'rotate(-90 22 22)',
+                    style: { strokeDasharray: `${ringCircumference} ${ringCircumference}`, strokeDashoffset: `${ringCircumference * (1 - percent / 100)}` },
+                  }) : null),
+                h('span', { className: 'ccg-sideQuotaRingValue' }, shownPercent(item.percent))),
+              h('span', { className: 'ccg-sideQuotaRingLabel' }, item.label))
+          }))
+        : style === 'columns'
+          ? h('div', { className: 'ccg-sideQuotaColumns' },
+            ...items.map((item) => {
+              const known = Number.isFinite(item.percent)
+              const percent = clampedPercent(item.percent)
+              return h('div', { key: item.key, className: 'ccg-sideQuotaColumn', title: item.title ?? item.ariaLabel },
+                h('span', { className: 'ccg-sideQuotaColLabel' }, item.label),
+                h('span', { className: 'ccg-sideQuotaColValue' }, shownPercent(item.percent)),
+                h('span', { className: 'ccg-sideQuotaColTrack', ...progressAttrs(item) },
+                  h('span', {
+                    className: 'ccg-sideQuotaColFill', 'aria-hidden': 'true',
+                    style: { width: known && percent > 0 ? `max(${percent}%, 2px)` : '0%' },
+                  })))
+            }))
+          : h('div', { className: 'ccg-sideQuotaRows' },
+            row('fiveHour', t.sidebarFiveHour, t.usageFiveHour, percentOf(credits?.fiveHour), rowDetail(credits?.fiveHour)),
+            row('weekly', t.sidebarWeekly, t.usageWeekly, percentOf(credits?.weekly), rowDetail(credits?.weekly)),
+            row('monthly', t.sidebarMonthly, t.usageCreditsMonthly, monthlyPercent,
+              monthly?.known === true && Number.isFinite(monthly.remaining) ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined))
+      return h('section', {
+        className: `ccg-sideQuota ccg-sideQuotaStyled-${style}`, 'data-ccg-sidebar-quota': 'full',
+        'data-ccg-sidebar-quota-style': style, 'aria-label': t.quotaGlanceTitle,
+        'aria-busy': busy ? 'true' : undefined,
+      },
+        h('header', { className: 'ccg-sideQuotaHead' },
+          h('span', { className: 'ccg-sideQuotaBrand' }, h(CommandCodeMark, { size: 17 }), h('strong', null, 'Command Code')),
+          plan === '' ? null : h('span', { className: 'ccg-sideQuotaPlan' }, plan)),
+        report === undefined
+          ? (busy
+            ? (delayed
+              ? h('div', { className: 'ccg-sideQuotaSkeleton', 'aria-hidden': 'true' }, h('span', null), h('span', null), h('span', null))
+              : null)
+            : h(QuotaEmptyState, { t, onRetry: () => { void actions.refreshUsage() } }))
+          : body,
+        state.usage.error === undefined || state.usage.error === null ? null : h('p', { className: 'ccg-sideQuotaError', role: 'alert', title: state.usage.error }, t.usageFailed))
+    }
+
+    /** Entry appended to the composer model menu; opens the quota pane above. */
+    function ModelQuotaMenuButton(props) {
+      const t = props.t
+      const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      if (state.status?.hasKey !== true) return null
+      return h('button', {
+        type: 'button', role: 'menuitem', className: 'ccg-menuItem',
+        'data-ccg-quota-menu': true,
+        'data-model-menu-pane': props.paneKey,
+        disabled: props.locked === true,
+        onClick: () => { if (typeof props.openPane === 'function') props.openPane({ key: props.paneKey, title: t.quotaPaneTitle }) },
+      },
+        h('span', { className: 'ccg-menuItemIcon', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 16 })),
+        h('span', null, t.quotaMenuEntry))
+    }
+
+    /** Read-only quota summary shown inside the composer model menu. */
+    function ModelQuotaPane(props) {
+      const t = props.t
+      const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      React.useEffect(() => { if (typeof props.actions.refreshUsage === 'function') void props.actions.refreshUsage({ ifFresh: true }) }, [props.actions])
+      const usage = state.usage
+      const report = usage.report !== undefined && usage.report !== null && typeof usage.report === 'object' ? usage.report : undefined
+      const busy = usage.phase === 'loading'
+      return h('div', {
+        className: 'ccg-menuPane', 'data-ccg-quota-pane': true,
+        'aria-busy': busy ? 'true' : undefined,
+      },
+        h('div', { className: 'ccg-row' },
+          h('strong', null, t.quotaPaneTitle),
+          h('span', { className: 'ccg-spacer' }),
+          h(Button, {
+            variant: 'outline', size: 'sm', autoFocus: true,
+            disabled: busy, 'aria-busy': busy ? 'true' : undefined,
+            onClick: () => { void props.actions.refreshUsage() },
+          }, busy ? t.usageLoading : t.usageRefresh)),
+        h('p', { className: 'ccg-hint' }, t.quotaPaneHint),
+        usage.error === undefined || usage.error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${usage.error}`),
+        Number.isFinite(Date.parse(report?.fetchedAt)) && Date.now() - Date.parse(report.fetchedAt) > USAGE_REFRESH_MS * 2
+          ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
+        h(QuotaGlance, {
+          t, report, loading: busy, compact: true,
+          onRetry: () => { void props.actions.refreshUsage() },
+        }),
+        props.sessionId ? h(SessionUsagePanel, { t, sessionId: props.sessionId }) : null)
+    }
+
+    /**
+     * Current-task accounting from the host's read-only session projection.
+     * The bridge returns numbers only; this component never sees prompts or
+     * tool payloads. Missing usage, unpriced models and partial trees are
+     * shown as gaps rather than as a complete-looking bill.
+     */
+    function SessionUsagePanel(props) {
+      const t = props.t
+      const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+      const [state, setState] = React.useState({ phase: 'idle', report: null, error: null })
+      const [reload, setReload] = React.useState(0)
+      const [days, setDays] = React.useState(30)
+      React.useEffect(() => {
+        if (sessionId === '') return undefined
+        let live = true
+        const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+        setState((previous) => ({ phase: 'loading', report: previous.report, error: null }))
+        Promise.resolve(callBridge('/session-usage', { sessionId }, controller?.signal)).then((report) => {
+          if (live) setState({ phase: 'ready', report, error: null })
+        }).catch((error) => {
+          if (!live || controller?.signal.aborted === true) return
+          setState((previous) => ({ phase: 'error', report: previous.report, error: error instanceof Error ? error.message : String(error) }))
+        })
+        return () => { live = false; controller?.abort() }
+      }, [sessionId, reload])
+      const currentReport = state.report !== null && typeof state.report === 'object' ? state.report : undefined
+      const currentLoading = state.phase === 'loading'
+      const delayed = useDelayedBusy(sessionId !== '' && currentLoading && currentReport === undefined, 400)
+      if (sessionId === '') return null
+      const report = currentReport
+      const totals = report?.totals
+      const period = report?.periods?.[String(days)] ?? report?.periods?.[days]
+      const loading = currentLoading
+      const tokenValue = (value) => Number.isFinite(value) ? formatCount(value) : '—'
+      const stat = (label, value, detail) => h('div', { className: 'ccg-stat' },
+        h('span', { className: 'ccg-statLabel' }, label),
+        h('span', { className: 'ccg-statValue' }, value),
+        detail === undefined ? null : h('span', { className: 'ccg-statDetail' }, detail))
+      const modelRows = Array.isArray(report?.byModel) ? report.byModel : []
+      const branches = Array.isArray(report?.branches) ? report.branches : []
+      const gaps = Array.isArray(report?.gaps) ? report.gaps : []
+      const pricing = report?.pricing
+      const costKnown = (pricing?.status === 'estimated' || pricing?.status === 'partial') && Number.isFinite(totals?.estimatedCostUsd)
+      return h('section', {
+        className: 'ccg-sessionUsage', 'data-ccg-session-usage': true, 'aria-label': t.taskUsageTitle,
+        'aria-busy': loading ? 'true' : undefined,
+      },
+        h('div', { className: 'ccg-row' },
+          h('strong', null, t.taskUsageTitle),
+          report === undefined ? null : h(Tag, { tone: report.coverage?.complete === true ? 'success' : 'warning' },
+            report.coverage?.complete === true ? t.taskUsageComplete : t.taskUsagePartial),
+          h('span', { className: 'ccg-spacer' }),
+          h(Button, { variant: 'outline', size: 'sm', disabled: loading, 'aria-busy': loading ? 'true' : undefined,
+            onClick: () => setReload((value) => value + 1) }, loading ? t.usageLoading : t.taskUsageRefresh)),
+        h('p', { className: 'ccg-hint' }, t.taskUsageHint),
+        state.error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, `${t.taskUsageFailed}: ${state.error}`),
+        report === undefined
+          ? (loading ? (delayed ? h(LoadingSkeleton, { lines: 3 }) : null) : null)
+          : [
+            h('div', { key: 'stats', className: 'ccg-statGrid' },
+              stat(t.taskTokens, tokenValue(totals?.totalTokens), totals?.totalTokens === 0 ? undefined : t.taskUsageOutput(tokenValue(totals?.outputTokens))),
+              stat(t.taskCost, costKnown ? `≈ ${formatMoney(totals.estimatedCostUsd)}` : `≈ ${t.taskCostUnavailable}`,
+                pricing?.status === 'partial' ? t.taskCostPartial : undefined),
+              stat(t.taskBranches, tokenValue(totals?.branches))),
+            totals?.samples === 0 && gaps.length === 0 ? h('p', { key: 'empty', className: 'ccg-hint', role: 'status' }, t.taskUsageEmpty) : null,
+            gaps.length === 0 ? null : h('ul', { key: 'gaps', className: 'ccg-diffList ccg-sessionGaps', role: 'status' },
+              gaps.map((gap, index) => h('li', { key: `${gap.code}-${index}` }, t.taskGaps(gap.code)))),
+            h('details', { key: 'details', className: 'ccg-modelDetails ccg-sessionDetail' },
+              h('summary', null, t.taskUsageDetail),
+              h('div', { className: 'ccg-sessionDetailBody' },
+                h('div', { className: 'ccg-row', role: 'group', 'aria-label': t.taskUsageDetail },
+                  ...SESSION_USAGE_WINDOWS.map((value) => h('button', {
+                    key: value, type: 'button', className: 'ccg-pillBtn', 'aria-pressed': days === value ? 'true' : 'false',
+                    onClick: () => setDays(value),
+                  }, t.taskUsageRange(value)))),
+                period === undefined ? null : h('div', { className: 'ccg-sessionPeriod' },
+                  h('span', null, `${t.taskTokens} ${tokenValue(period.totalTokens)}`),
+                  costKnown && Number.isFinite(period.estimatedCostUsd) ? h('span', null, `≈ ${formatMoney(period.estimatedCostUsd)}`) : null,
+                  h('span', { className: 'ccg-muted' }, `${t.taskUsageInput(tokenValue(period.inputTokens))} · ${t.taskUsageOutput(tokenValue(period.outputTokens))}`),
+                  h('span', { className: 'ccg-muted' }, t.taskUsageCache(tokenValue(period.cacheReadTokens), tokenValue(period.cacheWriteTokens)))),
+                h('div', { className: 'ccg-sessionGroup' },
+                  h('strong', null, t.taskByModel),
+                  modelRows.length === 0 ? h('span', { className: 'ccg-muted' }, t.taskUsageEmpty) : h('ul', { className: 'ccg-diffList' }, modelRows.map((entry) => h('li', { key: `${entry.provider}/${entry.model}` },
+                    h('span', { className: 'ccg-mono' }, `${entry.provider}/${entry.model}`), ` · ${tokenValue(entry.totalTokens)}`,
+                    Number.isFinite(entry.estimatedCostUsd) && entry.samples > entry.unpricedSamples ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : '',
+                    Number.isFinite(entry.share) ? ` · ${t.taskShare(formatPercent(entry.share * 100))}` : '')))),
+                h('div', { className: 'ccg-sessionGroup' },
+                  h('strong', null, t.taskByBranch),
+                  branches.length === 0 ? null : h('ul', { className: 'ccg-diffList' }, branches.map((entry) => h('li', { key: entry.id },
+                    `${entry.role === 'subagent' ? t.taskSubagentBranch : t.taskMainBranch} · ${entry.id}`, ` · ${tokenValue(entry.totalTokens)}`,
+                    Number.isFinite(entry.share) ? ` · ${t.taskShare(formatPercent(entry.share * 100))}` : '',
+                    entry.unreportedCalls > 0 ? ` · ${t.taskUsagePartial} (${entry.unreportedCalls})` : '')))),
+                h('p', { className: 'ccg-hint' }, pricing?.status === 'estimated' || pricing?.status === 'partial'
+                  ? (pricing.status === 'partial' ? t.taskPricingPartial : t.taskPricingEstimated) : t.taskPricingUnavailable)))]
+      )
+    }
+
+    /**
+     * Non-interactive label contributed through DSH's public model-label slot.
+     * Only our generated providers are decorated; foreign providers keep their
+     * plain catalog name. Every badge is derived from the exact catalog model
+     * handed to this component, never from a guessed model family.
+     */
+    function ModelPickerLabel(props) {
+      const model = props.model ?? {}
+      const providerId = props.provider?.id ?? ''
+      if (!/^commandcode-(goat|pro|max)-/.test(providerId)) return h('span', { className: 'ccg-pickerPlain' }, model.name ?? model.id ?? '')
+      const rawName = typeof model.name === 'string' && model.name !== '' ? model.name : model.id
+      const free = / · Free$/.test(rawName)
+      const baseName = free ? rawName.replace(/ · Free$/, '') : rawName
+      const vision = Array.isArray(model.input) && model.input.includes('image')
+      const reasoning = model.reasoning === true || (model.reasoningEfforts !== null && typeof model.reasoningEfforts === 'object'
+        && Object.keys(model.reasoningEfforts).some((level) => level !== 'off'))
+      const context = Number.isFinite(model.contextWindow)
+        ? model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 100000) / 10}M` : `${Math.round(model.contextWindow / 1000)}K`
+        : null
+      const lang = props.t?.lang === 'en' ? 'en' : 'zh'
+      const badge = (key, text, tone) => h('span', { key, className: 'ccg-pickBadge', 'data-tone': tone, 'aria-hidden': 'true' }, text)
+      return h('span', { className: 'ccg-pickerLabel', 'data-ccg-picker-label': providerId },
+        h('span', { className: 'ccg-pickerName' }, baseName),
+        free ? badge('free', 'FREE', 'free') : null,
+        vision ? badge('vision', lang === 'en' ? 'Vision' : '视觉', 'quiet') : null,
+        reasoning && props.placement !== 'trigger' ? badge('reasoning', lang === 'en' ? 'Reasoning' : '推理', 'quiet') : null,
+        context !== null && props.placement !== 'option' ? badge('context', context, 'quiet') : null)
+    }

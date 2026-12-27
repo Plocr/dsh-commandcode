@@ -16,7 +16,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve))
 function mount(extra = {}) {
   const config = Config({ plan: 'goat', autoSync: false, ...extra })
   const rows = [
-    { ns: 'commandcode-goat', revision: 1, value: config },
+    { ns: 'commandcode', revision: 1, value: config },
     { ns: 'llm-pi-ai', revision: 1, value: { providers: {} } },
   ]
   const state = { mutations: [] }
@@ -43,7 +43,7 @@ function mount(extra = {}) {
     credentials,
     tools,
     logger: { info() {}, warn() {}, debug() {} },
-    fiber: { entry: { options: { id: 'commandcode-goat' } } },
+    fiber: { entry: { options: { id: 'commandcode' } } },
     get(name) { return this[name] },
     on(event, handler) { listeners.set(event, [...listeners.get(event) ?? [], handler]) },
     emit(event) { for (const handler of listeners.get(event) ?? []) handler() },
@@ -192,5 +192,37 @@ describe('index quota wiring', () => {
     const result = await pending
     assert.equal(result.ok, false)
     assert.equal(result.code, 'account-changed')
+  })
+
+  it('reports a caller-cancelled usage read as cancellation, not account-changed, and does not poison the next read', async () => {
+    const tools = {
+      state: { tools: [] },
+      register(definition) {
+        this.state.tools.push(definition)
+        return () => { this.state.tools = this.state.tools.filter((tool) => tool !== definition) }
+      },
+    }
+    const host = mount({ enableUsageTool: true, tools })
+    const tool = tools.state.tools[0]
+    const controller = new AbortController()
+    let firstCalls = 0
+    globalThis.fetch = async (_url, init) => {
+      firstCalls += 1
+      return await new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+        if (init?.signal?.aborted) reject(init.signal.reason)
+      })
+    }
+    const pending = tool.execute({}, { signal: controller.signal })
+    await flush()
+    controller.abort()
+    await assert.rejects(pending, (error) => error?.name === 'AbortError')
+    assert.ok(firstCalls > 0)
+
+    const account = upstream()
+    globalThis.fetch = account.fetch
+    const summary = await tool.execute({}, {})
+    assert.equal(account.calls.length, 4, 'the cancelled read was not cached as a failure')
+    assert.match(summary, /plan: GOAT/)
   })
 })

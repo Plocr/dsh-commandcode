@@ -69,13 +69,14 @@
      *   quote — an absent or malformed one is not a figure to invent.
      */
     const dollarRangeOf = (dollar, credits) => {
-      if (dollar === null || typeof dollar !== 'object') return null
-      const amount = Number(credits)
-      const min = Number(dollar?.min)
-      const max = Number(dollar?.max)
-      const pool = Number(dollar?.pool)
+      const finite = (value) => typeof value === 'number' && Number.isFinite(value)
+      if (dollar === null || typeof dollar !== 'object' || Array.isArray(dollar)) return null
+      const amount = credits
+      const min = dollar.min
+      const max = dollar.max
+      const pool = dollar.pool
       if (dollar?.maxMultiplier !== undefined && dollar.maxMultiplier !== 10 && dollar.maxMultiplier !== 20) return null
-      if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < min || !Number.isFinite(pool) || pool <= 0) return null
+      if (!finite(amount) || amount < 0 || !finite(min) || !finite(max) || min < 0 || max < min || !finite(pool) || pool <= 0) return null
       return { min: amount * min / pool, max: amount * max / pool }
     }
     /**
@@ -103,6 +104,16 @@
       if (n < 10) return `${n.toFixed(1)}%`
       return `${Math.round(n)}%`
     }
+    /** Quota burn multiplier, using the same precision ladder as the reference provider. */
+    const formatQuotaMultiplier = (value) => {
+      const n = Number(value)
+      if (!Number.isFinite(n) || n < 0) return ''
+      if (n === 0) return '0×'
+      if (n < 0.01) return '<0.01×'
+      if (n < 9.995) return `${n.toFixed(2)}×`
+      if (n < 99.95) return `${n.toFixed(1)}×`
+      return `${Math.round(n)}×`
+    }
     /**
      * A rolling window's share, or undefined when either half was not
      * measured. A missing cap is not zero use and must not draw an empty bar.
@@ -126,4 +137,3 @@
     const secondsUntil = (resetAt) => (typeof resetAt === 'number' && resetAt > 0
       ? Math.max(Math.round((resetAt - Date.now()) / 1000), 0)
       : undefined)
-

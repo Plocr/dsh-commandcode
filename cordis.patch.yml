@@ -1,4 +1,4 @@
-# dsh-commandcode-goat — the loader row this bundle contributes.
+# dsh-commandcode — the loader row this bundle contributes.
 #
 # A patch file is a top-level YAML ARRAY of patch entries, and a patch replaces
 # the targeted row's whole `config` (it does not deep-merge), so this bundle
@@ -57,5 +57,5 @@
 # deployment whose gateway refuses even reduced requests.
 
 - insert:
-    - id: commandcode-goat
-      name: dsh-commandcode-goat
+    - id: commandcode
+      name: dsh-commandcode

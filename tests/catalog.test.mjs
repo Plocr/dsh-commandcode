@@ -227,13 +227,14 @@ describe('buildEntries', () => {
     assert.deepEqual(max.routes.openai.map((entry) => entry.id), ['vendor/model-one', 'vendor/pro-only', 'vendor/top-tier'])
   })
 
-  it('serves a Go subscriber only the Go tier', () => {
-    // `go` is a tier of its own, and it used to be one this build did not know:
-    // selecting it threw inside the membership test instead of selecting less.
+  it('refuses the retired Go tier instead of publishing models it could never use', () => {
+    // Third-party harness calls on Go are rejected upstream. A stale config or
+    // programmatic caller must not fall through to publishing every model.
     const go = buildEntries({ apiList, catalog, plan: 'go' })
-    assert.deepEqual(go.routes.openai.map((entry) => entry.id), ['vendor/model-one'])
+    assert.deepEqual(go.routes.openai, [])
     assert.deepEqual(go.routes.anthropic, [])
-    assert.match(go.diagnostics.join(' '), /above the Go tier/)
+    assert.deepEqual(go.routes.responses, [])
+    assert.match(go.diagnostics.join(' '), /"go" is not supported by this build; no models were published/)
   })
 
   it('states, per protocol, what the vendor serves and what was written', () => {
@@ -252,17 +253,17 @@ describe('buildEntries', () => {
     // `advertised` counts the live list, not the tier: a model filtered out by
     // the plan still proves the endpoint exists, which is exactly what the
     // reader needs to know before being told to buy a bigger subscription.
-    const go = buildEntries({ apiList, catalog, plan: 'go' })
-    assert.equal(go.channels.anthropic.advertised, 1, 'the Pro-tier Claude model still advertises /messages')
-    assert.equal(go.channels.anthropic.assigned, 0)
-    assert.equal(go.channels.openai.assigned, 1)
+    const goat = buildEntries({ apiList, catalog, plan: 'goat' })
+    assert.equal(goat.channels.anthropic.advertised, 1, 'the Pro-tier Claude model still advertises /messages')
+    assert.equal(goat.channels.anthropic.assigned, 0)
+    assert.equal(goat.channels.openai.assigned, 1)
   })
 
   it('states capabilities the catalog actually declares', () => {
     const { routes } = buildEntries({ apiList, catalog, plan: 'goat' })
     const [model] = routes.openai
     assert.deepEqual(model.input, ['text', 'image'])
-    assert.deepEqual(model.reasoningEfforts, { off: null, medium: 'medium' })
+    assert.deepEqual(model.reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', max: 'high' })
     assert.equal(model.name, 'Model One')
     assert.equal(model.contextWindow, 200000)
   })
@@ -278,9 +279,45 @@ describe('buildEntries', () => {
     assert.deepEqual(routes.openai[0].input, ['text'])
   })
 
-  it('offers standard effort conventions when asked without inventing xhigh/max support', () => {
-    const { routes } = buildEntries({ apiList, catalog, plan: 'goat', includeReasoningEfforts: true })
-    assert.deepEqual(routes.openai[0].reasoningEfforts, { off: null, low: 'low', medium: 'medium', high: 'high' })
+  it('offers Max on every extended reasoning model and degrades unsupported native Max to High on the wire', () => {
+    const { routes } = buildEntries({ apiList, catalog, plan: 'goat' })
+    // Chat Completions has no explicit "off" wire value: omitting it keeps DSH's
+    // provider-default entry, which sends no reasoning_effort field.
+    assert.deepEqual(routes.openai[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', max: 'high' })
+    // Messages/Responses do have an explicit disable form, so Off stays listed.
+    const pro = buildEntries({ apiList, catalog, plan: 'pro' })
+    assert.deepEqual(pro.routes.anthropic[0].reasoningEfforts, { off: null, low: 'low', medium: 'medium', high: 'high', max: 'max' })
+    const responses = buildEntries({
+      apiList: [{ id: 'gpt-5.6-sol', name: 'GPT 5.6 Sol', supportedEndpoints: ['/responses'] }],
+      catalog: [CATALOG_ENTRY({ id: 'gpt-5.6-sol', slug: 'gpt-5-6-sol', name: 'GPT 5.6 Sol', vendor: 'OpenAI' })],
+      plan: 'goat',
+    })
+    assert.deepEqual(responses.routes.responses[0].reasoningEfforts, { off: null, low: 'low', medium: 'medium', high: 'high', max: 'max' })
+    const nonAdaptive = buildEntries({
+      apiList: [{ id: 'claude-legacy-3', name: 'Legacy', supportedEndpoints: ['/messages'] }],
+      catalog: [CATALOG_ENTRY({ id: 'claude-legacy-3', slug: 'claude-legacy-3', name: 'Legacy', vendor: 'Anthropic' })],
+      plan: 'pro',
+    })
+    assert.equal(nonAdaptive.routes.anthropic[0].reasoningEfforts.max, 'high', 'older Claude thinking budgets fall back to High when Max is selected')
+    const olderGpt = buildEntries({
+      apiList: [{ id: 'gpt-5.5', name: 'GPT 5.5', supportedEndpoints: ['/responses'] }],
+      catalog: [CATALOG_ENTRY({ id: 'gpt-5.5', slug: 'gpt-5-5', name: 'GPT 5.5', vendor: 'OpenAI' })],
+      plan: 'pro',
+    })
+    assert.equal(olderGpt.routes.responses[0].reasoningEfforts.max, 'high', 'older GPT Responses models degrade Max to High')
+    // The concrete model the user reported: DeepSeek on Chat Completions now
+    // exposes Max as a high-fallback choice rather than hiding it.
+    const deepseek = buildEntries({
+      apiList: [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', supportedEndpoints: ['/chat/completions'] }],
+      catalog: [CATALOG_ENTRY({ id: 'deepseek/deepseek-v4.1-flash', slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash', vendor: 'DeepSeek' })],
+      plan: 'goat',
+    })
+    assert.equal(deepseek.routes.openai[0].reasoningEfforts.max, 'high', 'DeepSeek shows Max and safely downgrades its wire value to High')
+    const nativeClaude = buildEntries({ apiList, catalog, plan: 'pro' }).routes.anthropic[0]
+    assert.equal(nativeClaude.reasoningEfforts.max, 'max', 'adaptive Claude receives the native max effort')
+    // The old two-level map remains available for deployments that want it.
+    const legacy = buildEntries({ apiList, catalog, plan: 'goat', includeReasoningEfforts: false })
+    assert.deepEqual(legacy.routes.openai[0].reasoningEfforts, { off: null, medium: 'medium' })
   })
 
   it('marks a model the vendor has put on a deal, in its name', () => {
@@ -359,7 +396,7 @@ describe('buildEntries', () => {
       catalog: undeclared,
       plan: 'goat',
     })
-    assert.deepEqual(routes.openai[0].reasoningEfforts, { off: null, medium: 'medium' })
+    assert.deepEqual(routes.openai[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', max: 'high' })
     assert.deepEqual(routes.openai[0].input, ['text'])
 
     // A `caps`-only answer is still an answer, in both directions.
@@ -377,7 +414,7 @@ describe('buildEntries', () => {
       plan: 'goat',
     })
     assert.deepEqual(unknownVision.routes.openai[0].input, ['text', 'image'])
-    assert.deepEqual(unknownVision.routes.openai[0].reasoningEfforts, { off: null, medium: 'medium' })
+    assert.deepEqual(unknownVision.routes.openai[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', max: 'high' })
   })
 
   it('maps GPT and Claude families to the official latest pi protocols with the required compat flags', () => {
@@ -385,22 +422,26 @@ describe('buildEntries', () => {
       { id: 'gpt-5.5', name: 'GPT-5.5', context_length: 400000, supportedEndpoints: ['/chat/completions', '/responses'] },
       { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context_length: 1000000, supportedEndpoints: ['/messages'] },
       { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', context_length: 200000, supportedEndpoints: ['/messages'] },
+      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', context_length: 1000000, supportedEndpoints: ['/messages'] },
       { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash', context_length: 1000000, supportedEndpoints: ['/chat/completions', '/responses', '/messages'] },
     ]
     const catalog = [
       CATALOG_ENTRY({ id: 'gpt-5.5', slug: 'gpt-5-5', name: 'GPT-5.5', vendor: 'OpenAI', reasoning: true, vision: true }),
       CATALOG_ENTRY({ id: 'claude-sonnet-5-5', slug: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', vendor: 'Anthropic', reasoning: true, vision: true }),
       CATALOG_ENTRY({ id: 'claude-haiku-4-5', slug: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', vendor: 'Anthropic', reasoning: true, vision: true }),
+      CATALOG_ENTRY({ id: 'claude-haiku-5-5', slug: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', vendor: 'Anthropic', reasoning: true, vision: true }),
       CATALOG_ENTRY({ id: 'deepseek/deepseek-v4-flash', slug: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', vendor: 'DeepSeek', reasoning: true, vision: false }),
     ]
     const { routes } = buildEntries({ apiList, catalog, plan: 'max' })
     assert.deepEqual(routes.responses.map((entry) => entry.id), ['gpt-5.5'])
-    assert.deepEqual(routes.anthropic.map((entry) => entry.id).sort(), ['claude-haiku-4-5', 'claude-sonnet-5-5'])
+    assert.deepEqual(routes.anthropic.map((entry) => entry.id).sort(), ['claude-haiku-4-5', 'claude-haiku-5-5', 'claude-sonnet-5-5'])
     assert.deepEqual(routes.openai.map((entry) => entry.id), ['deepseek/deepseek-v4-flash'])
     const sonnet = routes.anthropic.find((entry) => entry.id === 'claude-sonnet-5-5')
     const haiku = routes.anthropic.find((entry) => entry.id === 'claude-haiku-4-5')
+    const haiku55 = routes.anthropic.find((entry) => entry.id === 'claude-haiku-5-5')
     assert.deepEqual(sonnet.compat, { forceAdaptiveThinking: true }, 'Sonnet 5.5 needs adaptive thinking')
     assert.equal('compat' in haiku, false, 'Haiku 4.5 still uses the budget form')
+    assert.deepEqual(haiku55.compat, { forceAdaptiveThinking: true }, 'Haiku 5+ uses adaptive thinking like the installed pi-ai catalog says')
     assert.equal('compat' in routes.responses[0], false)
     assert.equal('compat' in routes.openai[0], false)
   })
@@ -418,10 +459,10 @@ describe('buildEntries', () => {
   })
 
   it('recognises the Claude generations that require adaptive thinking', () => {
-    for (const id of ['claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-sonnet-5-5', 'claude-fable-5', 'claude-fable-5-1', 'claude-fable-5-2', 'claude-mythos-5']) {
+    for (const id of ['claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-5-6', 'claude-fable-5', 'claude-fable-5-1', 'claude-fable-5-2', 'claude-mythos-5']) {
       assert.equal(requiresAdaptiveThinking(id), true, id)
     }
-    for (const id of ['claude-haiku-4-5', 'claude-haiku-5-5', 'claude-sonnet-4-5', 'claude-3-7-sonnet', 'gpt-5.5']) {
+    for (const id of ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-sonnet-4-5', 'claude-3-7-sonnet', 'gpt-5.5']) {
       assert.equal(requiresAdaptiveThinking(id), false, id)
     }
   })
@@ -430,6 +471,82 @@ describe('buildEntries', () => {
     const renamed = [{ id: 'vendor/model-1', name: 'Model One', supportedEndpoints: ['/chat/completions'] }]
     const { routes } = buildEntries({ apiList: renamed, catalog, plan: 'goat' })
     assert.deepEqual(routes.openai[0].input, ['text', 'image'])
+  })
+
+  it('falls back to a unique display name when same-id catalog snapshots make the id ambiguous (issue #5)', () => {
+    // A dated snapshot and the "(latest)" alias both point at the same API id.
+    // They are not byte-identical, so the id index is ambiguous; the live
+    // model's unique display name still resolves the row that describes it.
+    const id = 'deepseek/deepseek-v4.1-flash'
+    const duplicateIdCatalog = [
+      CATALOG_ENTRY({
+        id, slug: 'deepseek-v4-1-flash-1214', name: 'DeepSeek V4.1 Flash 1214',
+        minPlanName: 'Max', vision: false, reasoning: false, caps: { text: true, vision: false, reasoning: false },
+      }),
+      CATALOG_ENTRY({
+        id, slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash (latest)',
+        minPlanName: 'GOAT', vision: true, reasoning: true, caps: { text: true, vision: true, reasoning: true },
+      }),
+    ]
+    const listed = [{
+      id, name: 'DeepSeek V4.1 Flash (latest)', contextWindow: 128000,
+      supportedEndpoints: ['/chat/completions', '/responses', '/messages'],
+    }]
+    const result = buildEntries({ apiList: listed, catalog: duplicateIdCatalog, plan: 'goat', includeReasoningEfforts: true })
+    assert.deepEqual(result.routes.openai.map((model) => model.id), [id])
+    assert.deepEqual(result.routes.openai[0].input, ['text', 'image'])
+    assert.equal(result.routes.openai[0].name, 'DeepSeek V4.1 Flash (latest)')
+    assert.deepEqual(result.routes.openai[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', max: 'high' })
+    assert.equal(result.diagnostics.some((message) => message.includes('ambiguous')), false)
+    assert.equal(result.diagnostics.some((message) => message.includes('not in the capability catalog')), false)
+  })
+
+  it('still leaves a model unpublished when the id and every fallback name are ambiguous', () => {
+    const ambiguous = [
+      CATALOG_ENTRY({ id: 'first', slug: 'first', name: 'Shared', vision: true }),
+      CATALOG_ENTRY({ id: 'second', slug: 'second', name: 'Shared', vision: false }),
+    ]
+    const result = buildEntries({ apiList: [{ id: 'renamed', name: 'Shared' }], catalog: ambiguous })
+    assert.deepEqual(result.routes.openai, [])
+    assert.ok(result.diagnostics.some((message) => message.includes('ambiguous')))
+  })
+
+  it('never lets a same-name row under a different API id resolve an ambiguous id', () => {
+    // The live id matches two catalog rows, so the id lookup is ambiguous. A
+    // third row under another id happens to share the live display name; it
+    // describes a different model and must not lend its capabilities here.
+    const id = 'deepseek/deepseek-v4.1-flash'
+    const catalogWithOtherId = [
+      CATALOG_ENTRY({ id, slug: 'deepseek-v4-1-flash-1214', name: 'DeepSeek V4.1 Flash 1214', minPlanName: 'Max', vision: false, reasoning: false }),
+      CATALOG_ENTRY({ id, slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash Older', minPlanName: 'Max', vision: false, reasoning: false }),
+      CATALOG_ENTRY({ id: 'vendor/other-model', slug: 'other-model', name: 'Shared Display Name', vision: true, reasoning: true, minPlanName: 'Go' }),
+    ]
+    const result = buildEntries({
+      apiList: [{ id, name: 'Shared Display Name', supportedEndpoints: ['/chat/completions'] }],
+      catalog: catalogWithOtherId,
+      plan: 'max',
+    })
+    assert.deepEqual(result.routes.openai, [])
+    assert.ok(result.diagnostics.some((message) => message.includes(`${id}: ambiguous capability catalog match`)))
+  })
+
+  it('still confirms an ambiguous id through a slug that carries the same id (issue #5)', () => {
+    // Two rows share the API id: the id key is ambiguous. One of them publishes
+    // a slug equal to the id's slug form, and that row has the same id — it is
+    // a concrete answer for this model, unlike a same-name row from elsewhere.
+    const id = 'vendor/model-one'
+    const duplicateIdCatalog = [
+      CATALOG_ENTRY({ id, slug: 'vendor-model-one', name: 'Model One Snapshot', minPlanName: 'Go', vision: false, reasoning: false }),
+      CATALOG_ENTRY({ id, slug: 'model-one-latest', name: 'Model One (latest)', minPlanName: 'Max', vision: true, reasoning: true }),
+    ]
+    const result = buildEntries({
+      apiList: [{ id, name: 'API display name that matches no catalog row', supportedEndpoints: ['/chat/completions'] }],
+      catalog: duplicateIdCatalog,
+      plan: 'goat',
+    })
+    assert.deepEqual(result.routes.openai.map((model) => model.id), [id])
+    assert.deepEqual(result.routes.openai[0].input, ['text'], 'resolved from the same-id snapshot row')
+    assert.equal(result.diagnostics.some((message) => message.includes('ambiguous')), false)
   })
 
   it('publishes extra ids on the OpenAI-shaped route only', () => {
@@ -480,10 +597,10 @@ describe('buildEntries', () => {
 
 describe('planCatalogSummary', () => {
   const catalog = [
-    CATALOG_ENTRY({ minPlanName: 'Go' }),
-    CATALOG_ENTRY({ minPlanName: 'GOAT' }),
-    CATALOG_ENTRY({ minPlanName: 'Pro' }),
-    CATALOG_ENTRY({ minPlanName: 'Max' }),
+    CATALOG_ENTRY({ id: 'vendor/go-plan', slug: 'go-plan', minPlanName: 'Go' }),
+    CATALOG_ENTRY({ id: 'vendor/goat-plan', slug: 'goat-plan', minPlanName: 'GOAT' }),
+    CATALOG_ENTRY({ id: 'vendor/pro-plan', slug: 'pro-plan', minPlanName: 'Pro' }),
+    CATALOG_ENTRY({ id: 'vendor/max-plan', slug: 'max-plan', minPlanName: 'Max' }),
   ]
 
   it('counts cumulatively', () => {
@@ -492,15 +609,16 @@ describe('planCatalogSummary', () => {
     assert.equal(planCatalogSummary(catalog, 'max'), 4)
   })
 
-  it('keeps Go out of GOAT, which the prefix would otherwise lose', () => {
-    // `Go` and `GOAT` are different tiers whose names share a prefix, and a
-    // subscriber to one is not entitled to the other's models.
-    assert.equal(planCatalogSummary(catalog, 'go'), 1)
+  it('does not offer retired Go, while still granting the catalog Go floor to GOAT', () => {
+    // The Go name shares a prefix with GOAT; substrings must not turn the Go
+    // floor into GOAT-only models. Go itself is no longer selectable.
+    assert.equal(planCatalogSummary(catalog, 'go'), 0)
+    assert.equal(catalog.filter((entry) => entry.minPlanName === 'GOAT').length, 1)
   })
 
   it('counts a tier this build has never heard of towards the top tier only', () => {
-    const future = [...catalog, CATALOG_ENTRY({ minPlanName: 'Ultra' })]
-    assert.equal(planCatalogSummary(future, 'go'), 1)
+    const future = [...catalog, CATALOG_ENTRY({ id: 'vendor/future-plan', slug: 'future-plan', minPlanName: 'Ultra' })]
+    assert.equal(planCatalogSummary(future, 'go'), 0)
     assert.equal(planCatalogSummary(future, 'goat'), 2)
     assert.equal(planCatalogSummary(future, 'max'), 5)
   })
@@ -516,12 +634,27 @@ describe('tierCounts', () => {
 
   it('counts every tier in one pass', () => {
     const catalog = [
-      CATALOG_ENTRY({ minPlanName: 'Go' }),
-      CATALOG_ENTRY({ minPlanName: 'Go' }),
-      CATALOG_ENTRY({ minPlanName: 'GOAT' }),
-      CATALOG_ENTRY({ minPlanName: 'Pro' }),
+      CATALOG_ENTRY({ id: 'vendor/go-one', slug: 'go-one', minPlanName: 'Go' }),
+      CATALOG_ENTRY({ id: 'vendor/go-two', slug: 'go-two', minPlanName: 'Go' }),
+      CATALOG_ENTRY({ id: 'vendor/goat-one', slug: 'goat-one', minPlanName: 'GOAT' }),
+      CATALOG_ENTRY({ id: 'vendor/pro-one', slug: 'pro-one', minPlanName: 'Pro' }),
     ]
-    assert.deepEqual(tierCounts(catalog), { go: 2, goat: 3, pro: 4, max: 4 })
+    assert.deepEqual(tierCounts(catalog), { goat: 3, pro: 4, max: 4 })
+  })
+
+  it('counts duplicate rows for one API id once, at the most restrictive stated floor', () => {
+    const id = 'deepseek/deepseek-v4.1-flash'
+    const duplicates = [
+      CATALOG_ENTRY({ id, slug: 'deepseek-v4-1-flash-1214', name: 'DeepSeek V4.1 Flash 1214', minPlanName: 'GOAT' }),
+      CATALOG_ENTRY({ id, slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash (latest)', minPlanName: 'GOAT' }),
+      CATALOG_ENTRY({ id: 'vendor/same-id-max', slug: 'same-id-max', name: 'Same Id Max', minPlanName: 'Max' }),
+      CATALOG_ENTRY({ id: 'vendor/same-id-max', slug: 'same-id-max-latest', name: 'Same Id Max Latest', minPlanName: 'Go' }),
+      CATALOG_ENTRY({ id: 'vendor/other', slug: 'other', name: 'Other', minPlanName: 'Go' }),
+    ]
+    // GOAT aliases collapse to one GOAT model; conflicting Go/Max rows count as
+    // Max (the conservative floor); the unrelated Go-floor model stays in every
+    // selectable paid tier.
+    assert.deepEqual(tierCounts(duplicates), { goat: 2, pro: 2, max: 3 })
   })
 })
 
@@ -538,7 +671,6 @@ describe('tierAvailability', () => {
       apiList: [{ id: 'vendor/go-model' }],
     })
     assert.deepEqual(rows, [
-      { plan: 'go', models: 1, live: 1, free: 0 },
       { plan: 'goat', models: 2, live: 1, free: 0 },
       { plan: 'pro', models: 2, live: 1, free: 0 },
       { plan: 'max', models: 2, live: 1, free: 0 },
@@ -558,24 +690,47 @@ describe('tierAvailability', () => {
       apiList: [{ id: 'vendor/go-model' }, { id: 'vendor/goat-model' }, { id: 'vendor/pro-model' }],
     })
     // One free model, which every tier grants; the discounted one is not free.
-    assert.deepEqual(rows.map((row) => row.free), [1, 1, 1, 1])
+    assert.deepEqual(rows.map((row) => row.free), [1, 1, 1])
     // And a model announced but not served is not counted either way.
-    assert.deepEqual(tierAvailability({ catalog: deals, apiList: [{ id: 'vendor/pro-model' }] }).map((row) => row.free), [0, 0, 0, 0])
+    assert.deepEqual(tierAvailability({ catalog: deals, apiList: [{ id: 'vendor/pro-model' }] }).map((row) => row.free), [0, 0, 0])
   })
 
   it('answers null rather than zero for a source that has not been read', () => {
     assert.deepEqual(tierAvailability({}), [
-      { plan: 'go', models: null, live: null, free: null },
       { plan: 'goat', models: null, live: null, free: null },
       { plan: 'pro', models: null, live: null, free: null },
       { plan: 'max', models: null, live: null, free: null },
     ])
-    assert.deepEqual(tierAvailability({ catalog, apiList: [] })[1], { plan: 'goat', models: 2, live: null, free: null })
+    assert.deepEqual(tierAvailability({ catalog, apiList: [] })[0], { plan: 'goat', models: 2, live: null, free: null })
   })
 
   it('counts a model the catalog does not describe against every tier, as the sync does', () => {
     const rows = tierAvailability({ catalog, apiList: [{ id: 'vendor/go-model' }, { id: 'private/model' }] })
-    assert.deepEqual(rows.map((row) => row.live), [2, 2, 2, 2])
+    assert.deepEqual(rows.map((row) => row.live), [2, 2, 2])
+  })
+
+  it('counts one model once when duplicate catalog rows share its API id', () => {
+    const id = 'deepseek/deepseek-v4.1-flash'
+    const duplicates = [
+      CATALOG_ENTRY({ id, slug: 'deepseek-v4-1-flash-1214', name: 'DeepSeek V4.1 Flash 1214', minPlanName: 'Max' }),
+      CATALOG_ENTRY({ id, slug: 'deepseek-v4-1-flash', name: 'DeepSeek V4.1 Flash (latest)', minPlanName: 'GOAT' }),
+    ]
+    const rows = tierAvailability({
+      catalog: duplicates,
+      apiList: [{ id, name: 'DeepSeek V4.1 Flash (latest)' }, { id, name: 'DeepSeek V4.1 Flash (latest)' }],
+    })
+    // Both catalog rows collapse to one id at the conservative Max floor; the
+    // repeated live id is one served model, admitted only where that floor says.
+    assert.deepEqual(rows, [
+      { plan: 'goat', models: 0, live: 0, free: 0 },
+      { plan: 'pro', models: 0, live: 0, free: 0 },
+      { plan: 'max', models: 1, live: 1, free: 0 },
+    ])
+  })
+
+  it('de-duplicates live rows that repeat one API id', () => {
+    const rows = tierAvailability({ catalog, apiList: [{ id: 'vendor/go-model' }, { id: 'vendor/go-model', name: 'again' }] })
+    assert.deepEqual(rows.map((row) => row.live), [1, 1, 1])
   })
 })
 

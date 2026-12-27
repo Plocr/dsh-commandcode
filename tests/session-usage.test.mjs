@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { createSessionUsageAccumulator, summarizeSessionUsage, normalizeReportedUsage, usageSampleFromEvent, USAGE_WINDOWS } from '../lib/session-usage.js'
+
+const NOW = Date.UTC(2026, 11, 26, 12, 0, 0)
+const DAY = 24 * 60 * 60 * 1000
+const usage = (inputTokens, outputTokens, extra = {}) => ({ inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: inputTokens + outputTokens, ...extra })
+const assistant = (time, provider, model, value, text = 'TOP SECRET PROMPT') => ({
+  type: 'assistant/message', time, data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text }], source: { provider, model } }, stream: [], usage: value },
+})
+const summary = (time, provider, model, value, text = 'PRIVATE SUMMARY') => ({
+  type: 'compaction/summary', time, data: { provider, model, usage: value, summary: [{ type: 'text', text }], shadowedTokenCount: 90000 },
+})
+
+describe('session and task usage accounting', () => {
+  it('normalizes only real non-negative provider usage and never invents missing optional buckets', () => {
+    assert.deepEqual(normalizeReportedUsage({ inputTokens: 5, outputTokens: 2 }), usage(5, 2, { reasoningTokens: 0 }))
+    assert.equal(normalizeReportedUsage({ inputTokens: 5, outputTokens: 2, totalTokens: 3 }), undefined, 'impossible total rejected')
+    assert.equal(normalizeReportedUsage({ inputTokens: -1, outputTokens: 2 }), undefined)
+    assert.equal(normalizeReportedUsage({ inputTokens: 5, outputTokens: 2, cacheReadTokens: 'many' }), undefined)
+    assert.equal(normalizeReportedUsage({ inputTokens: 5, outputTokens: 2, reasoningTokens: 3 }), undefined, 'reasoning cannot exceed output')
+    assert.deepEqual(normalizeReportedUsage({ inputTokens: 5, outputTokens: 2, cacheReadTokens: 7, cacheWriteTokens: 1, totalTokens: 15 }),
+      { inputTokens: 5, outputTokens: 2, cacheReadTokens: 7, cacheWriteTokens: 1, reasoningTokens: 0, totalTokens: 15 })
+  })
+
+  it('reads usage from ordinary assistant messages, stream-only attempts and compaction summaries', () => {
+    const raw = usage(8, 4)
+    assert.equal(usageSampleFromEvent(assistant(NOW, 'p', 'm', raw)).kind, 'assistant')
+    assert.equal(usageSampleFromEvent(summary(NOW, 'p', 's', raw)).kind, 'compaction')
+    const attempt = { type: 'assistant/attempt', time: NOW, data: { turn: 1, step: 2, stream: [
+      { type: 'chunk', chunk: { type: 'text-delta', text: 'secret' } }, { type: 'chunk', chunk: { type: 'usage', usage: raw } },
+    ] } }
+    const sample = usageSampleFromEvent(attempt)
+    assert.equal(sample.kind, 'attempt')
+    assert.deepEqual(sample.rawUsage, raw)
+    assert.equal(usageSampleFromEvent({ type: 'user/message', data: { content: 'secret' } }), undefined)
+  })
+
+  it('aggregates main, subagent, compactions and retries; excludes fork prefixes and exposes unpriced gaps honestly', () => {
+    const inherited = assistant(NOW - 3 * DAY, 'inherited/provider', 'old', usage(9000, 9000))
+    const main = assistant(NOW - 1 * DAY, 'commandcode-goat-autosync', 'deepseek-v4', usage(100, 20, { cacheReadTokens: 10, cacheWriteTokens: 5, totalTokens: 135, reasoningTokens: 4 }))
+    const missing = { type: 'assistant/message', time: NOW - 2 * DAY, data: { message: { source: { provider: 'commandcode-goat-autosync', model: 'deepseek-v4' } }, stream: [] } }
+    const compact = summary(NOW - 40 * DAY, 'commandcode-anthropic', 'claude-summary', usage(50, 10))
+    const child = assistant(NOW - 32 * DAY, 'commandcode-goat-anthropic', 'claude-child', usage(20, 10))
+    const attempt = { type: 'assistant/attempt', time: NOW - 2 * DAY, data: { stream: [{ type: 'chunk', chunk: { type: 'usage', usage: usage(7, 3) } }] } }
+    const report = summarizeSessionUsage([
+      { id: 'root', role: 'main', header: { id: 'root' }, inheritedEventCount: 2, events: [{ type: 'turn/start', data: {} }, inherited, main, missing] },
+      { id: 'child', role: 'subagent', header: { id: 'child', origin: 'subagent' }, inheritedEventCount: 0, events: [child] },
+      { id: 'cmp', role: 'main', header: {}, inheritedEventCount: 0, events: [compact] },
+      { id: 'retry', role: 'main', header: {}, inheritedEventCount: 0, events: [attempt] },
+    ], { targetId: 'root', now: NOW, gaps: [] })
+
+    assert.equal(report.totals.inputTokens, 177)
+    assert.equal(report.totals.outputTokens, 43)
+    assert.equal(report.totals.totalTokens, 235)
+    assert.equal(report.totals.branches, 1)
+    assert.equal(report.totals.sessions, 4)
+    assert.equal(report.coverage.inheritedEventsExcluded, 2)
+    assert.equal(report.coverage.unreportedCalls, 1)
+    assert.equal(report.coverage.complete, false)
+    assert.equal(report.branches.find((branch) => branch.id === 'root').totalTokens, 135, 'inherited copies never reach the root totals')
+    assert.equal(report.branches.find((branch) => branch.id === 'child').role, 'subagent')
+    assert.equal(report.byKind.find((entry) => entry.kind === 'compaction').totalTokens, 60)
+    assert.equal(report.byKind.find((entry) => entry.kind === 'attempt').totalTokens, 10)
+    assert.deepEqual(report.byModel.map((entry) => [entry.provider, entry.model, entry.totalTokens]),
+      [['commandcode-goat-autosync', 'deepseek-v4', 135], ['commandcode-anthropic', 'claude-summary', 60], ['commandcode-goat-anthropic', 'claude-child', 30], ['unknown', 'unknown', 10]])
+    assert.equal(report.coverage.unattributedSamples, 1)
+    assert.ok(report.gaps.some((gap) => gap.code === 'missing-model-attribution'))
+    for (const days of USAGE_WINDOWS) assert.equal(typeof report.periods[days].totalTokens, 'number')
+    assert.equal(report.periods[7].totalTokens, 145)
+    assert.equal(report.periods[30].totalTokens, 145)
+    assert.equal(report.periods[90].totalTokens, 235)
+    assert.equal(report.pricing.status, 'unavailable')
+    assert.equal(report.pricing.complete, false)
+    assert.equal(report.privacy.stored, false)
+    assert.equal(JSON.stringify(report).includes('SECRET'), false, 'message or summary text never leaves the fold')
+    assert.equal(JSON.stringify(report).includes('PRIVATE'), false)
+  })
+
+  it('marks unresolved trees, failed reads and missing attribution as structured gaps and refuses to present a complete total', () => {
+    const report = summarizeSessionUsage([
+      { id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [assistant(NOW, 'unknown', 'unknown', usage(5, 5))] },
+    ], { targetId: 'root', now: NOW, gaps: [{ code: 'session-read-failed', sessionId: 'gone', role: 'subagent' }, { code: 'task-tree-truncated', limit: 64 }] })
+    assert.equal(report.coverage.complete, false)
+    assert.equal(report.coverage.unattributedSamples, 1)
+    assert.deepEqual(report.gaps.map((gap) => gap.code), ['session-read-failed', 'task-tree-truncated', 'missing-model-attribution'])
+    assert.equal(report.byModel[0].provider, 'unknown')
+    const clean = summarizeSessionUsage([{ id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [assistant(NOW, 'p', 'm', usage(1, 1))] }], { targetId: 'root', now: NOW })
+    assert.equal(clean.coverage.complete, true)
+    assert.equal(clean.gaps.length, 0)
+  })
+
+  it('prices provider-reported buckets from the supplied catalog and keeps unpriced calls out of the ≈ amount', () => {
+    const flat = { free: false, base: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }, tiers: [] }
+    const priced = new Map([['deepseek-v4', flat], ['summary-model', flat], ['child-model', flat]])
+    const report = summarizeSessionUsage([
+      { id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [
+        assistant(NOW - DAY, 'commandcode-goat-autosync', 'deepseek-v4', usage(100, 20, { cacheReadTokens: 10, cacheWriteTokens: 5, totalTokens: 135 })),
+        assistant(NOW - 2 * DAY, 'commandcode-goat-autosync', 'unknown-price', usage(7, 3)),
+      ] },
+      { id: 'summary', role: 'main', header: {}, inheritedEventCount: 0, events: [summary(NOW - 2 * DAY, 'commandcode-goat-autosync', 'summary-model', usage(50, 10))] },
+      { id: 'child', role: 'subagent', header: { origin: 'subagent' }, inheritedEventCount: 0, events: [assistant(NOW - 40 * DAY, 'commandcode-goat-anthropic', 'child-model', usage(20, 10))] },
+    ], { targetId: 'root', now: NOW, rateOf: (model, provider) => /^commandcode-/.test(provider) ? priced.get(model) : undefined })
+    assert.equal(report.totals.totalTokens, 235)
+    assert.ok(Math.abs(report.totals.estimatedCostUsd - 225e-6) < 1e-12, 'priced tokens only: 235 − 10 unpriced')
+    assert.ok(Math.abs(report.periods[7].estimatedCostUsd - 195e-6) < 1e-12, 'main plus summary inside seven days')
+    assert.ok(Math.abs(report.periods[30].estimatedCostUsd - 195e-6) < 1e-12, 'the same two priced calls, not the unpriced call or 40-day child')
+    assert.ok(Math.abs(report.periods[90].estimatedCostUsd - 225e-6) < 1e-12)
+    assert.equal(report.pricing.status, 'partial')
+    assert.equal(report.pricing.complete, false)
+    assert.equal(report.pricing.approximate, true)
+    assert.equal(report.pricing.pricedSamples, 3)
+    assert.equal(report.pricing.unpricedSamples, 1)
+    const unknown = report.byModel.find((entry) => entry.model === 'unknown-price')
+    assert.equal(unknown.unpricedSamples, 1)
+    assert.equal(unknown.estimatedCostUsd, 0)
+    const model = report.byModel.find((entry) => entry.model === 'deepseek-v4')
+    assert.ok(Math.abs(model.estimatedCostUsd - 135e-6) < 1e-12)
+    const allPriced = summarizeSessionUsage([{ id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [assistant(NOW, 'commandcode-goat-autosync', 'deepseek-v4', usage(1, 1))] }],
+      { targetId: 'root', now: NOW, rateOf: () => flat })
+    assert.equal(allPriced.pricing.status, 'estimated')
+    assert.equal(allPriced.pricing.complete, true)
+  })
+
+  it('folds snapshots incrementally to the same report and records a scan-level truncation gap', () => {
+    const snapshots = [
+      { id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [assistant(NOW - DAY, 'commandcode-goat-autosync', 'deepseek-v4', usage(10, 5))] },
+      { id: 'child', role: 'subagent', header: { origin: 'subagent' }, inheritedEventCount: 0, events: [summary(NOW - 2 * DAY, 'commandcode-goat-anthropic', 'claude', usage(20, 10))] },
+    ]
+    // Drop each raw snapshot after add(), as the host reader does. The
+    // accumulator has no field holding the event arrays or their content.
+    const batch = summarizeSessionUsage(snapshots, { targetId: 'account', now: NOW, gaps: [] })
+    const accumulator = createSessionUsageAccumulator({ targetId: 'account', now: NOW, gaps: [] })
+    for (const snapshot of snapshots.splice(0)) accumulator.add(snapshot)
+    assert.equal(snapshots.length, 0)
+    accumulator.gap({ code: 'session-usage-truncated', reason: 'time-budget', skippedSessions: 3 })
+    const incremental = accumulator.finish()
+    batch.gaps.push({ code: 'session-usage-truncated', reason: 'time-budget', skippedSessions: 3 })
+    batch.coverage.complete = false
+    assert.deepEqual(incremental, batch)
+    assert.equal(incremental.totals.totalTokens, 45)
+    assert.equal(incremental.coverage.complete, false)
+    assert.equal(JSON.stringify(incremental).includes('SECRET'), false)
+  })
+})

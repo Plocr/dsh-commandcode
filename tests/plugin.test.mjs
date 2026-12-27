@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -21,7 +22,7 @@ import { DEFAULT_CATALOG_URL } from '../lib/catalog.js'
 import { profileState } from '../lib/profile-state.js'
 
 const LLM_PI_AI = 'llm-pi-ai'
-const BRIDGE_PREFIX = '/api/dsh-commandcode-goat'
+const BRIDGE_PREFIX = '/api/dsh-commandcode'
 
 /**
  * A cordis context stand-in, faithful about the four calls this plugin makes:
@@ -35,7 +36,7 @@ function mockContext(services = {}) {
     logger: { info() {}, warn() {}, debug() {} },
     // The profile row this plugin was composed under: since dsh 0.1.7 that id
     // is also this plugin's settings namespace.
-    fiber: { entry: { options: { id: 'commandcode-goat' } } },
+    fiber: { entry: { options: { id: 'commandcode' } } },
     ...services,
     get(name) {
       return this[name]
@@ -85,7 +86,7 @@ function mockSettings({ writable = true, entries } = {}) {
   const state = { mutations: [] }
   const rows = entries ?? [
     { ns: LLM_PI_AI, revision: 1, value: { providers: {} }, schema: { type: 'object', dict: { providers: {} } } },
-    { ns: 'commandcode-goat', revision: 1, value: {} },
+    { ns: 'commandcode', revision: 1, value: {} },
     // DSH 0.3 exposes web search selection as the volatile `web` settings namespace.
     { ns: 'web', revision: 1, value: {} },
   ]
@@ -124,7 +125,11 @@ function mockWebServer() {
     state,
     register(route) {
       state.routes.push(route)
-      return () => state.removed.push(route.path)
+      return () => {
+        state.removed.push(route.path)
+        const index = state.routes.indexOf(route)
+        if (index >= 0) state.routes.splice(index, 1)
+      }
     },
   }
 }
@@ -200,7 +205,7 @@ describe('generated providers on plugin disposal', () => {
     const mutate = settings.mutate.bind(settings)
     settings.mutate = async (...args) => { const result = await mutate(...args); removed(); return result }
     apply(ctx, Config({ autoSync: false }))
-    const dispose = effects.find((effect) => effect.label === 'dsh-commandcode-goat: generated providers').dispose
+    const dispose = effects.find((effect) => effect.label === 'dsh-commandcode: generated providers').dispose
     // The disposer must not return a settings write promise: the real host
     // invokes it while holding the same lock settings.mutate needs.
     assert.equal(dispose(), undefined)
@@ -295,9 +300,21 @@ describe('Config', () => {
     assert.equal(resolved.usageBaseURL, 'https://api.commandcode.ai')
     assert.equal(resolved.autoSync, true)
     assert.equal(resolved.webSearch, false)
-    assert.equal(resolved.includeReasoningEfforts, false)
+    assert.equal(resolved.includeReasoningEfforts, true)
+    assert.equal(resolved.defaultReasoningEffort, 'medium')
     assert.equal(resolved.enableUsageTool, true)
     assert.equal(resolved.enableBridge, true)
+    // Appearance fields stay on the live volatile config, not the normalized
+    // provider-only object; read their parsed defaults through get().
+    assert.equal(Config({}).showSidebarQuota.get(), true)
+    assert.equal(Config({}).showComposerQuota.get(), true)
+    assert.equal(Config({ showComposerQuota: false }).showComposerQuota.get(), false)
+    assert.equal(Config({}).composerQuotaStyle.get(), 'inline')
+    assert.equal(Config({ composerQuotaStyle: 'pills' }).composerQuotaStyle.get(), 'pills')
+    assert.equal(Config({}).onboardingCompleted.get(), false)
+    assert.equal(Config({ onboardingCompleted: true }).onboardingCompleted.get(), true)
+    assert.equal(resolved.defaultReasoningEffort, 'medium')
+    assert.equal(normalizeConfig({ defaultReasoningEffort: 'max' }).defaultReasoningEffort, 'max')
     assert.deepEqual(resolved.extraIds, [])
     assert.equal(resolved.autoSyncIntervalMs, 6 * 60 * 60 * 1000)
   })
@@ -354,10 +371,14 @@ describe('normalizeConfig', () => {
       sourceURL: 'https://elsewhere.test/models',
       catalogURL: 'https://elsewhere.test/plans/goat',
       extraIds: ['private/model'],
-      includeReasoningEfforts: true,
+      includeReasoningEfforts: false,
+      defaultReasoningEffort: 'high',
       maxContextWindow: 800_000,
       targetApiKeyEnv: 'ANOTHER_KEY',
       targetBaseURL: 'https://gateway.test/v1',
+      targetCompat: { thinkingFormat: 'deepseek' },
+      targetResponsesCompat: { supportsDeveloperRole: true },
+      targetAnthropicCompat: { supportsMessageThreads: true },
       pruneOtherPlans: false,
     })) {
       assert.notEqual(syncConfigSignature(base), syncConfigSignature({ ...base, [key]: value }), `${key} must invalidate a running sync`)
@@ -388,8 +409,10 @@ describe('normalizeConfig', () => {
     assert.equal(normalizeConfig({ autoSync: false }).autoSync, false)
   })
 
-  it('falls back to goat for an unknown tier', () => {
+  it('falls back for an unknown plain value but rejects the retired Go tier at the schema', () => {
     assert.equal(normalizeConfig({ plan: 'ultra' }).plan, 'goat')
+    assert.equal(normalizeConfig({ plan: 'go' }).plan, 'goat')
+    assert.throws(() => Config({ plan: 'go' }), /expected "goat" \| "pro" \| "max" but got "go"/)
   })
 })
 
@@ -417,7 +440,7 @@ describe('apply', () => {
     // Offline: a status read reaches for the catalog when it has none, and this
     // suite is required to pass with no network at all.
     await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(bridgeRequest(), res, OWNER_PEER))
-    assert.equal(JSON.parse(res.body).value.entryId, 'commandcode-goat')
+    assert.equal(JSON.parse(res.body).value.entryId, 'commandcode')
   })
 
   it('falls back to the row id its own patch declares, not the package name', async () => {
@@ -434,7 +457,7 @@ describe('apply', () => {
     const res = bridgeResponse()
     await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(bridgeRequest(), res, OWNER_PEER))
     assert.equal(JSON.parse(res.body).value.entryId, SETTINGS_NS)
-    assert.equal(SETTINGS_NS, 'commandcode-goat')
+    assert.equal(SETTINGS_NS, 'commandcode')
   })
 
   /** The DSH 0.3 `web` settings entry the search selection is written through. */
@@ -453,6 +476,7 @@ describe('apply', () => {
       `${BRIDGE_PREFIX}/sync`,
       `${BRIDGE_PREFIX}/prune`,
       `${BRIDGE_PREFIX}/usage`,
+      `${BRIDGE_PREFIX}/session-usage`,
       `${BRIDGE_PREFIX}/manage`,
     ])
     assert.equal(web.state.providers.length, 1)
@@ -508,6 +532,7 @@ describe('apply', () => {
       `${BRIDGE_PREFIX}/sync`,
       `${BRIDGE_PREFIX}/prune`,
       `${BRIDGE_PREFIX}/usage`,
+      `${BRIDGE_PREFIX}/session-usage`,
       `${BRIDGE_PREFIX}/manage`,
     ])
   })
@@ -583,7 +608,7 @@ describe('apply', () => {
     apply(ctx, config)
     await settle()
     assert.equal(webEntry(settings).value.searchProvider, 'commandcode')
-    const cleanup = effects.find((effect) => effect.label === 'dsh-commandcode-goat: web search')
+    const cleanup = effects.find((effect) => effect.label === 'dsh-commandcode: web search')
     cleanup.dispose()
     await settle()
     assert.equal(webEntry(settings).value.searchProvider, 'original')
@@ -592,6 +617,78 @@ describe('apply', () => {
     await settle()
     assert.equal(webEntry(settings).value.searchProvider, 'original')
     assert.equal(settings.state.mutations.filter((mutation) => mutation.ns === 'web').length, writes, 'no late write after unload')
+  })
+
+  it('mounts two rows on one profile sharing web search, tools and bridge routes without duplicate registrations', async () => {
+    const settings = mockSettings()
+    const webBase = mockWeb()
+    const web = {
+      state: webBase.state,
+      registerSearchProvider(provider) {
+        if (webBase.state.providers.length > 0) throw Object.assign(new Error('duplicate search provider'), { code: 'WEB_DUPLICATE_PROVIDER' })
+        return webBase.registerSearchProvider(provider)
+      },
+    }
+    const serverBase = mockWebServer()
+    const webServer = {
+      state: serverBase.state,
+      register(route) {
+        if (serverBase.state.routes.some((candidate) => candidate.path === route.path)) throw new Error(`duplicate route ${route.path}`)
+        return serverBase.register(route)
+      },
+    }
+    const toolsBase = mockTools()
+    const tools = {
+      state: toolsBase.state,
+      register(definition) {
+        if (toolsBase.state.tools.some((tool) => tool.name === definition.name)) throw new Error(`duplicate tool ${definition.name}`)
+        return toolsBase.register(definition)
+      },
+    }
+    const first = mockContext({ settings, web, webServer, tools })
+    const second = mockContext({ settings, web, webServer, tools })
+    second.ctx.fiber.entry.options.id = 'commandcode-second'
+    assert.doesNotThrow(() => apply(first.ctx, Config({ webSearch: true, autoSync: false })))
+    assert.doesNotThrow(() => apply(second.ctx, Config({ webSearch: false, autoSync: false })))
+    await settle()
+    assert.equal(web.state.providers.length, 1)
+    assert.equal(web.state.providers[0].available(), true, 'the enabled first row serves')
+    assert.equal(webServer.state.routes.length, 6)
+    assert.equal(tools.state.tools.length, 1)
+
+    for (const effect of [...first.effects].reverse()) effect.dispose?.()
+    await settle()
+    assert.equal(web.state.providers.length, 1, 'the second owner keeps the shared provider registered')
+    assert.equal(web.state.providers[0].available(), false, 'the disabled second owner is not made available by the departed first')
+    assert.equal(webServer.state.routes.length, 6, 'the second owner still has the bridge routes')
+    assert.equal(tools.state.tools.length, 1, 'the second owner still offers commandcode_usage')
+    assert.equal('searchProvider' in webEntry(settings).value, false, 'search selection is restored when the last enabled owner unloads')
+
+    for (const effect of [...second.effects].reverse()) effect.dispose?.()
+    await settle()
+    assert.equal(web.state.disposed, 1)
+    assert.equal(webServer.state.routes.length, 0)
+    assert.equal(tools.state.tools.length, 0)
+  })
+
+  it('registers and releases the bridge as the volatile enableBridge switch moves', () => {
+    const webServer = mockWebServer()
+    const config = Config({ enableBridge: false, autoSync: false })
+    const { ctx, effects } = mockContext({ settings: mockSettings(), webServer })
+    apply(ctx, config)
+    assert.equal(webServer.state.routes.length, 0)
+    config.enableBridge = true
+    ctx.emit('loader/volatile-update')
+    assert.equal(webServer.state.routes.length, 6)
+    config.enableBridge = false
+    ctx.emit('loader/volatile-update')
+    assert.equal(webServer.state.routes.length, 0)
+    assert.equal(webServer.state.removed.length, 6)
+    config.enableBridge = true
+    ctx.emit('loader/volatile-update')
+    assert.equal(webServer.state.routes.length, 6)
+    for (const effect of [...effects].reverse()) effect.dispose?.()
+    assert.equal(webServer.state.routes.length, 0)
   })
 
   it('reads the root context through the Cordis 4 symbol, never through the removed ctx.root property', async () => {
@@ -671,6 +768,50 @@ describe('automatic creation', () => {
       timers.tick(FIRST_SYNC_DELAY_MS)
       await settle()
     })
+    assert.equal(settings.state.mutations.length, 1)
+    assert.equal(settings.state.mutations[0].ns, LLM_PI_AI)
+  })
+
+  it('leaves the HMR transaction inherited by an auto-sync timer armed during hot replacement', async (t) => {
+    // Node timers inherit AsyncLocalStorage from the context that armed them.
+    // DSH HMR marks the whole replacement with `executing=true`, while the
+    // settings service rejects any mutate made inside that marker as a nested
+    // transaction. The timer must therefore exit the marker before writing.
+    const executing = new AsyncLocalStorage()
+    const pending = []
+    let nextHandle = 0
+    t.mock.method(globalThis, 'setTimeout', (callback, delay = 0, ...args) => {
+      const inherited = executing.getStore()
+      const handle = ++nextHandle
+      pending.push({ handle, delay, run: () => executing.run(inherited, () => callback(...args)) })
+      return handle
+    })
+    t.mock.method(globalThis, 'clearTimeout', (handle) => {
+      const index = pending.findIndex((timer) => timer.handle === handle)
+      if (index >= 0) pending.splice(index, 1)
+    })
+    const settings = mockSettings()
+    let nested = false
+    const mutate = settings.mutate.bind(settings)
+    settings.mutate = async (...args) => {
+      if (executing.getStore() === true) {
+        nested = true
+        throw new Error('HMR transactions cannot be nested')
+      }
+      return mutate(...args)
+    }
+    const root = { get: (name) => name === 'hmr' ? { executing } : undefined }
+    const { ctx } = mockContext({ settings })
+    ctx[Symbol.for('cordis.root')] = root
+    // Mount exactly as the loader does while holding its exclusive HMR transaction.
+    await executing.run(true, async () => { apply(ctx, Config({ autoSync: true })) })
+    const timer = pending.find((candidate) => candidate.delay === FIRST_SYNC_DELAY_MS)
+    assert.ok(timer, 'auto-sync timer was armed')
+    await withFetch(upstreamFetch(), async () => {
+      timer.run()
+      await settle()
+    })
+    assert.equal(nested, false, 'the settings write must not see the inherited HMR transaction')
     assert.equal(settings.state.mutations.length, 1)
     assert.equal(settings.state.mutations[0].ns, LLM_PI_AI)
   })
@@ -788,9 +929,12 @@ describe('the sync the bridge drives', () => {
     const settings = mockSettings()
     const webServer = mockWebServer()
     const { ctx } = mockContext({ settings, webServer })
-    apply(ctx, Config(config))
+    const live = Config(config)
+    apply(ctx, live)
     return {
       settings,
+      ctx,
+      config: live,
       route: (suffix) => webServer.state.routes.find((entry) => entry.path === `${BRIDGE_PREFIX}${suffix}`),
     }
   }
@@ -825,28 +969,36 @@ describe('the sync the bridge drives', () => {
     }
   })
 
-  it('rejects overlapping sync and prune calls and releases the lock after failure', async () => {
+  it('queues an overlapping sync behind the active one while prune stays rejected, then drains the queue', async () => {
     const { settings, route } = mount()
     let release
     let notify
     const started = new Promise((resolve) => { notify = resolve })
-    await withFetch(async () => {
-      notify()
-      await new Promise((resolve) => { release = resolve })
-      throw new Error('discovery failed')
+    const upstream = upstreamFetch()
+    let calls = 0
+    await withFetch(async (...args) => {
+      calls += 1
+      if (calls === 1) {
+        notify()
+        await new Promise((resolve) => { release = resolve })
+        throw new Error('discovery failed')
+      }
+      return upstream(...args)
     }, async () => {
       const first = drive(route('/sync'))
       await started
-      assert.equal((await drive(route('/sync'))).code, 'sync-busy')
+      const queued = drive(route('/sync'))
       assert.equal((await drive(route('/prune'))).code, 'sync-busy')
       assert.equal(settings.state.mutations.length, 0)
       release()
       assert.equal((await first).ok, false)
+      assert.equal((await queued).ok, true, 'the latest overlapping sync runs after the failed one')
+      assert.ok(settings.state.mutations.length > 0)
       assert.equal((await drive(route('/prune'))).ok, true)
     })
   })
 
-  it('does not write a stale plan when config changes during discovery', async () => {
+  it('never writes the stale plan when config changes during discovery, and converges on the latest plan', async () => {
     const settings = mockSettings()
     const webServer = mockWebServer()
     const { ctx } = mockContext({ settings, webServer })
@@ -857,9 +1009,10 @@ describe('the sync the bridge drives', () => {
       config.plan = 'goat'
       return upstream(...args)
     }, () => drive(webServer.state.routes.find((route) => route.path.endsWith('/sync'))))
-    assert.equal(payload.ok, false)
-    assert.equal(payload.code, 'config-changed')
-    assert.equal(settings.state.mutations.length, 0)
+    assert.equal(payload.ok, true)
+    assert.equal(payload.value.plan, 'goat')
+    assert.equal(settings.state.mutations.length, 1)
+    assert.deepEqual(settings.state.mutations[0].ops.map((op) => op.path[1]), ['commandcode-goat-autosync'])
   })
 
   it('still syncs when a field the run does not read changes during discovery', async () => {
@@ -1020,7 +1173,7 @@ describe('the sync the bridge drives', () => {
             },
             schema: { type: 'object', dict: { providers: {} } },
           },
-          { ns: 'commandcode-goat', revision: 1, value: {} },
+          { ns: 'commandcode', revision: 1, value: {} },
         ],
       })
       const webServer = mockWebServer()
@@ -1125,7 +1278,7 @@ describe('the sync the bridge drives', () => {
     })
     const webServer = mockWebServer()
     const { ctx } = mockContext({ settings, webServer })
-    await profileState(settings, 'commandcode-goat').update((saved) => {
+    await profileState(settings, 'commandcode').update((saved) => {
       saved.plans.goat = { inventory: { openai: [{ id: 'old' }] } }
       return saved
     })
@@ -1175,7 +1328,7 @@ describe('the sync the bridge drives', () => {
     })
     const webServer = mockWebServer()
     const { ctx } = mockContext({ settings, webServer })
-    await profileState(settings, 'commandcode-goat').update((saved) => {
+    await profileState(settings, 'commandcode').update((saved) => {
       saved.plans.max = { inventory: { openai: [{ id: 'ghost' }] } }
       return saved
     })
@@ -1186,6 +1339,94 @@ describe('the sync the bridge drives', () => {
     assert.equal(payload.ok, true)
     assert.deepEqual(payload.value.removed, ['commandcode-max-autosync'])
     assert.equal(payload.value.plan, 'goat')
+  })
+
+  it('sweeps routes of a historical plan recorded before a restart with a different selected plan', async () => {
+    const settings = mockSettings({
+      entries: [{
+        ns: LLM_PI_AI,
+        revision: 1,
+        value: { providers: { 'commandcode-max-autosync': { api: 'openai-completions', models: [{ id: 'old' }] } } },
+        schema: { type: 'object', dict: { providers: {} } },
+      }],
+    })
+    const webServer = mockWebServer()
+    const { ctx } = mockContext({ settings, webServer })
+    await profileState(settings, 'commandcode').update((saved) => {
+      saved.plans.max = { inventory: { openai: [{ id: 'old' }] } }
+      return saved
+    })
+    apply(ctx, Config({ plan: 'pro', autoSync: false }))
+    const route = webServer.state.routes.find((entry) => entry.path === `${BRIDGE_PREFIX}/sync`)
+    const payload = await withFetch(upstreamFetch(), () => drive(route))
+    assert.equal(payload.ok, true)
+    assert.ok(payload.value.pruned.includes('commandcode-max-autosync'), 'the old plan persisted before restart is still in cleanup scope')
+    assert.equal(settings.describe().find((entry) => entry.ns === LLM_PI_AI).value.providers['commandcode-max-autosync'], undefined)
+  })
+
+  it('claims and removes Go routes written by 0.8.5 instead of leaving them as ghost providers', async () => {
+    const settings = mockSettings({
+      entries: [{
+        ns: LLM_PI_AI,
+        revision: 1,
+        value: {
+          providers: {
+            'commandcode-go-autosync': { api: 'openai-completions', displayName: 'Command | go', models: [{ id: 'old' }] },
+            'commandcode-go-responses': { api: 'openai-responses', displayName: 'Command | go · Responses', models: [{ id: 'old' }] },
+          },
+        },
+        schema: { type: 'object', dict: { providers: {} } },
+      }],
+    })
+    const webServer = mockWebServer()
+    const { ctx } = mockContext({ settings, webServer })
+    await profileState(settings, 'commandcode').update((saved) => {
+      saved.plans.go = { inventory: { openai: [{ id: 'old' }], responses: [{ id: 'old' }] } }
+      return saved
+    })
+    apply(ctx, Config({ plan: 'goat', autoSync: false }))
+    const route = webServer.state.routes.find((entry) => entry.path === `${BRIDGE_PREFIX}/sync`)
+    const payload = await withFetch(upstreamFetch(), () => drive(route))
+    assert.equal(payload.ok, true)
+    assert.ok(payload.value.pruned.includes('commandcode-go-autosync'))
+    assert.ok(payload.value.pruned.includes('commandcode-go-responses'))
+    const providers = settings.describe().find((entry) => entry.ns === LLM_PI_AI).value.providers
+    assert.equal(providers['commandcode-go-autosync'], undefined)
+    assert.equal(providers['commandcode-go-responses'], undefined)
+    assert.deepEqual(payload.value.diagnostics.filter((line) => /Go|go-/.test(line)), [])
+  })
+
+  it('retains old generated contextWindow, maxTokens and compat when the catalog cannot be read', async () => {
+    const oldModel = {
+      id: 'vendor/model-one', name: 'Model One', contextWindow: 500000, maxTokens: 1234,
+      input: ['text', 'image'], reasoningEfforts: { off: null, medium: 'medium' },
+      compat: { thinkingFormat: 'openai' },
+    }
+    const settings = mockSettings({
+      entries: [{
+        ns: LLM_PI_AI,
+        revision: 1,
+        value: { providers: { 'commandcode-goat-autosync': {
+          api: 'openai-completions', apiKeyEnv: 'COMMANDCODE_API_KEY',
+          baseURL: 'https://api.commandcode.ai/provider/v1', models: [oldModel],
+        } } },
+        schema: { type: 'object', dict: { providers: {} } },
+      }],
+    })
+    const webServer = mockWebServer()
+    const { ctx } = mockContext({ settings, webServer })
+    apply(ctx, Config({ plan: 'goat', autoSync: false }))
+    const route = webServer.state.routes.find((entry) => entry.path === `${BRIDGE_PREFIX}/sync`)
+    const payload = await withFetch(async (url) => {
+      if (String(url).includes('/provider/v1/models')) return { ok: true, status: 200, json: async () => API_BODY }
+      return { ok: false, status: 503, statusText: 'Unavailable' }
+    }, () => drive(route))
+    assert.equal(payload.ok, true, JSON.stringify(payload))
+    const profile = settings.describe().find((entry) => entry.ns === LLM_PI_AI).value.providers['commandcode-goat-autosync']
+    const kept = profile.models.find((model) => model.id === 'vendor/model-one')
+    assert.equal(kept.contextWindow, 500000)
+    assert.equal(kept.maxTokens, 1234)
+    assert.deepEqual(kept.compat, { thinkingFormat: 'openai' })
   })
 
   it('reports old routes without a model baseline as protected instead of deleting them', async () => {
@@ -1202,7 +1443,7 @@ describe('the sync the bridge drives', () => {
     assert.equal(settings.state.mutations.length, 0)
   })
 
-  it('describes all four tiers, and the routes of a plan that is not the selected one', async () => {
+  it('describes all three selectable tiers, and the routes of a plan that is not the selected one', async () => {
     const settings = mockSettings({
       entries: [{
         ns: LLM_PI_AI,
@@ -1226,9 +1467,9 @@ describe('the sync the bridge drives', () => {
     // state the tier cards have to render without inventing a number.
     const payload = await withFetch(async () => { throw new TypeError('offline') }, () => drive(describeRoute))
     const value = payload.value
-    assert.deepEqual(value.plans, ['go', 'goat', 'pro', 'max'])
-    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['go', 'goat', 'pro', 'max'])
-    assert.deepEqual(value.tiers.map((tier) => tier.models), [null, null, null, null])
+    assert.deepEqual(value.plans, ['goat', 'pro', 'max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['goat', 'pro', 'max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.models), [null, null, null])
     const goat = value.tiers.find((tier) => tier.plan === 'goat')
     assert.deepEqual(goat.routes, ['openai'])
     assert.equal(goat.selected, true)
@@ -1263,15 +1504,15 @@ describe('the sync the bridge drives', () => {
     await withFetch(upstreamFetch(), () => drive(route('/sync'), '{"dryRun":true}'))
     const payload = await drive(route('/describe'))
     const tiers = payload.value.tiers
-    // The fixture catalog holds one Go model and one Pro model, and the live
+    // The fixture catalog holds one Go-floor model and one Pro model, and the live
     // list serves both.
-    assert.deepEqual(tiers.map((tier) => tier.models), [1, 1, 2, 2])
-    assert.deepEqual(tiers.map((tier) => tier.live), [1, 1, 2, 2])
+    assert.deepEqual(tiers.map((tier) => tier.models), [1, 2, 2])
+    assert.deepEqual(tiers.map((tier) => tier.live), [1, 2, 2])
   })
 
   it('reads the catalog for a status call that arrives before any sync', async () => {
     // The first sync is deliberately fifteen seconds after mount, and a reader
-    // who opens the card inside that window used to see four tiers with no
+    // who opens the card inside that window used to see tiers with no
     // figures beside them at all. The status read now pays for the one page
     // those figures need.
     const { route } = mount({ plan: 'goat' })
@@ -1283,17 +1524,69 @@ describe('the sync the bridge drives', () => {
     }, () => drive(route('/describe')))
 
     assert.deepEqual(urls.filter((url) => url.includes('/docs/plans/')), ['https://commandcode.ai/docs/plans/goat'])
-    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [1, 1, 2, 2])
+    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [1, 2, 2])
     // Only the catalog was read, so the live count stays honestly unknown
     // rather than being reported as zero.
-    assert.deepEqual(payload.value.tiers.map((tier) => tier.live), [null, null, null, null])
+    assert.deepEqual(payload.value.tiers.map((tier) => tier.live), [null, null, null])
+  })
+
+  it('refetches the warmed catalog when the plan changes, and drops a late warmup from the old plan', async () => {
+    const goatOnly = [CATALOG_ENTRIES[0]]
+    const goAndPro = [...CATALOG_ENTRIES]
+    // A completed warmup belongs to one plan/catalogURL pair; changing the
+    // plan before the first sync must not keep showing the old page's counts.
+    const cached = mount({ plan: 'goat', autoSync: false })
+    const urls = []
+    await withFetch(async (url) => {
+      urls.push(String(url))
+      const page = String(url).endsWith('/pro') ? goAndPro : goatOnly
+      return { ok: true, status: 200, text: async () => goatPage(page) }
+    }, async () => {
+      const goat = await drive(cached.route('/describe'))
+      assert.deepEqual(goat.value.tiers.map((tier) => tier.models), [1, 1, 1])
+      cached.config.plan = 'pro'
+      cached.ctx.emit('loader/volatile-update')
+      const pro = await drive(cached.route('/describe'))
+      assert.deepEqual(pro.value.tiers.map((tier) => tier.models), [1, 2, 2])
+    })
+    assert.deepEqual(urls.filter((url) => url.includes('/docs/plans/')), [
+      'https://commandcode.ai/docs/plans/goat',
+      'https://commandcode.ai/docs/plans/pro',
+    ])
+
+    // A slower request for the old plan must not overwrite facts from the new
+    // plan after the user switches and a new warmup completes.
+    let releaseGoat
+    let markStarted
+    const started = new Promise((resolve) => { markStarted = resolve })
+    const racing = mount({ plan: 'goat', autoSync: false })
+    await withFetch(async (url) => {
+      if (String(url).includes('/docs/plans/goat')) {
+        return await new Promise((resolve) => {
+          releaseGoat = () => resolve({ ok: true, status: 200, text: async () => goatPage(goatOnly) })
+          markStarted()
+        })
+      }
+      return { ok: true, status: 200, text: async () => goatPage(goAndPro) }
+    }, async () => {
+      const oldDescribe = drive(racing.route('/describe'))
+      await started
+      racing.config.plan = 'pro'
+      racing.ctx.emit('loader/volatile-update')
+      const switched = await drive(racing.route('/describe'))
+      assert.deepEqual(switched.value.tiers.map((tier) => tier.models), [1, 2, 2])
+      releaseGoat()
+      await oldDescribe
+      const later = await drive(racing.route('/describe'))
+      assert.deepEqual(later.value.tiers.map((tier) => tier.models), [1, 2, 2], 'late old-plan warmup must be ignored')
+    })
   })
 
   it('still answers a status call when the catalog cannot be read at all', async () => {
     const { route } = mount({ plan: 'goat' })
     const payload = await withFetch(async () => ({ ok: false, status: 503, statusText: 'Unavailable' }), () => drive(route('/describe')))
     assert.equal(payload.ok, true)
-    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [null, null, null, null])
+    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [null, null, null])
   })
 })
 
@@ -1303,9 +1596,9 @@ describe('readCatalog', () => {
     const result = await withFetch(async (url) => {
       urls.push(String(url))
       return { ok: true, status: 200, text: async () => goatPage(CATALOG_ENTRIES) }
-    }, () => readCatalog({ catalogURL: DEFAULT_CATALOG_URL, plan: 'go' }))
-    assert.deepEqual(urls, ['https://commandcode.ai/docs/plans/go'])
-    assert.equal(result.source, 'https://commandcode.ai/docs/plans/go')
+    }, () => readCatalog({ catalogURL: DEFAULT_CATALOG_URL, plan: 'pro' }))
+    assert.deepEqual(urls, ['https://commandcode.ai/docs/plans/pro'])
+    assert.equal(result.source, 'https://commandcode.ai/docs/plans/pro')
     assert.equal(result.fallbackFrom, undefined)
     assert.equal(result.entries.length, 2)
   })

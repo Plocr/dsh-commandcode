@@ -25,7 +25,12 @@
         if (response.status === 503) throw new Error('Authentication is currently unavailable; reopen the URL dsh web printed.')
         throw new Error(`HTTP ${response.status}`)
       }
-      if (!response.ok || payload?.ok === false) throw new Error(payload?.message ?? `HTTP ${response.status}`)
+      if (!response.ok || payload?.ok === false) {
+        const error = new Error(payload?.message ?? `HTTP ${response.status}`)
+        // Keep the host's stable code so the UI can explain what happened and
+        // what to do without showing an internal English sentence as the title.
+        if (typeof payload?.code === 'string' && payload.code !== '') error.code = payload.code
+        throw error
+      }
       return payload.value
     }
-

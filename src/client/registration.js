@@ -2,7 +2,7 @@
     exports.inject = ['slots', 'locale', 'configForms']
 
     exports.apply = function apply(ctx) {
-      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-commandcode-goat: dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-commandcode: dictionaries')
       const bound = ctx.locale.bind(NS)
       /**
        * The active locale's dictionary as an object, resolved fresh on every
@@ -24,70 +24,54 @@
       const face = () => ({ store: controller.store, actions: controller.actions, management, t: dictionary() })
 
       /**
-       * The card is registered into the three surfaces DSH 0.3 gives a
-       * third-party bundle, and they are different entry points to one card:
+       * One workspace, one entry. The Configuration seats in DSH Settings and
+       * the plugin detail were intentionally unregistered: the public sidebar
+       * panel list is the only entry and its keyed `main` slot renders the
+       * complete workspace (overview dashboard, models, usage/alerts, settings
+       * and dashboard appearance). The model menu entry and its quota popover
+       * are also removed; the sidebar footer board remains the quiet glance.
        *
-       *   - `settings.section` — a page in **Settings**. DSH 0.2.2-rc.3 removed
-       *     the old `settings.plugins.tab` slot; `settings.section` is its
-       *     replacement and gives the plugin a stable seat in Settings.
-       *   - `plugins.bundle.config` / `plugins.row.config` — the bundle's own
-       *     configuration, keyed by package name and by
-       *     `<package name>#<row id>`. The Plugins page opens these from the
-       *     bundle card, the row's configure control, and the plugin's detail
-       *     page.
-       *
-       * `plugins.item` is deliberately not registered: DSH 0.3 documents that
-       * list as the official built-in plugins and directs third-party bundles
-       * to the two configuration seats above. Registering there duplicated the
-       * card under the wrong group.
-       *
-       * Every seat renders the same card from the same controller, so they
-       * cannot disagree about state. The non-`page` views — the item card's
-       * one-liner, and a row page that falls back to it when the package has no
-       * description — get the summary instead, which needs no controls.
-       *
-       * The Plugins page draws the plugin's label above its seats, so those
-       * answers use `chrome: false`. Settings has no title above a section and
-       * keeps the card's own header.
+       * No private host UI packages are imported. Every surface still reads
+       * from the same controller instance and this activation's slots.
        */
-      /** The card's own header, for the one seat that has no title above it. */
-      const page = (props) => h(SettingsPage, props)
-      /** The same card under a shell that already printed the plugin's name. */
-      const pageWithoutHeader = (props) => h(SettingsPage, { ...props, chrome: false })
-      /** Every seat answers both views the panel dispatches it with. */
-      const view = (Card) => (props) => (props.view === 'page' ? Card(props) : h(CommandCodeSummary, props))
-
-      ctx.slots.inject('settings.section', () => ctx.slots.register({
-        name: 'settings.section',
-        id: NS,
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: CONSOLE_PANEL_ID,
         order: 60,
-        label: () => bound('tabLabel'),
+        label: () => bound('consoleLabel'),
+        locale: NS,
+      }, (props) => h(CommandCodeMark, { size: props.size })))
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: CONSOLE_PANEL_ID,
         locale: NS,
         inject: face,
-      }, page))
+      }, (props) => h(SettingsPage, { ...props, workspace: true })))
 
-      /**
-       * The bundle key is the package name, so this one page covers the whole
-       * bundle. It is registered without `id` — the ledger reads `key` here,
-       * and an `id` would be a second name for the same page.
-       */
-      ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-        name: 'plugins.bundle.config',
-        key: PACKAGE_NAME,
-        order: 60,
-        label: () => bound('title'),
+      ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({
+        name: 'conversation.input.model.label',
         locale: NS,
         inject: face,
-      }, view(pageWithoutHeader)))
-
-      ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-        name: 'plugins.row.config',
-        key: ROW_CONFIG_KEY,
-        order: 60,
-        label: () => bound('title'),
+      }, (props) => h(ModelPickerLabel, props)))
+      // A quiet, always-visible quota board above the sidebar footer, matching
+      // the reference provider's interaction model. Public slot only.
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action',
+        id: 'commandcode-sidebar-quota',
+        order: 100,
         locale: NS,
         inject: face,
-      }, view(pageWithoutHeader)))
+      }, (props) => h(SidebarQuotaWidget, props)))
+
+      // Mini account reading on DSH's public composer status strip, after the
+      // built-in activity (order 0) and token usage (order 1) pills.
+      ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+        name: 'conversation.composer.dock',
+        id: 'commandcode-composer-quota',
+        order: 2,
+        locale: NS,
+        inject: face,
+      }, (props) => h(ComposerQuotaPill, props)))
     }
 
     /** Pure helpers, exposed so the test suite can pin them without React. */
@@ -96,6 +80,7 @@
       percentOf,
       percentValue,
       formatPercent,
+      formatQuotaMultiplier,
       formatDollars,
       formatCredits,
       dollarRangeOf,
@@ -124,5 +109,9 @@
       TEXT_FIELDS,
       BOOL_FIELDS,
       BOOL_COPY,
+      SIDEBAR_QUOTA_STYLES,
+      resolveSidebarQuotaStyle,
+      COMPOSER_QUOTA_STYLES,
+      resolveComposerQuotaStyle,
     }
     return module.exports

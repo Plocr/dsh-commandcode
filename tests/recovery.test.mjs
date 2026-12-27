@@ -38,7 +38,8 @@ const ROUTES = routeKeySet({
  * A cordis stand-in faithful about what the recovery hook uses: `on`, `get`
  * and `logger`. `waterfall()` replays the harness' middleware contract —
  * a handler that returns a value ends the chain, `next()` continues it — which
- * is exactly how `agent/request-error` decides whether to retry a request.
+ * is exactly how `agent/request-error` (0.3) and `agent/request-finish` (0.4)
+ * decide whether to retry a request.
  */
 function mockContext(services = {}) {
   const listeners = new Map()
@@ -188,13 +189,27 @@ describe('harnessPressureTokens', () => {
       headroomTokens: 32_000,
       modelPolicies: [{ provider: target.provider, model: target.model, thresholdRatio: 0.65, headroomTokens: 12_000 }],
     } } : undefined }
-    assert.deepEqual(compactionPolicyFor(ctx, { provider: 'other', model: 'x' }), { thresholdRatio: 0.75, headroomTokens: 32_000 })
-    assert.deepEqual(compactionPolicyFor(ctx, target), { thresholdRatio: 0.65, headroomTokens: 12_000 })
+    assert.deepEqual(compactionPolicyFor(ctx, { provider: 'other', model: 'x' }), { thresholdRatio: 0.75, headroomTokens: 32_000, pressureIncludesReserved: true })
+    assert.deepEqual(compactionPolicyFor(ctx, target), { thresholdRatio: 0.65, headroomTokens: 12_000, pressureIncludesReserved: true })
     assert.equal(harnessPressureTokens(400_000, 32_000, { thresholdRatio: 0.65, headroomTokens: 12_000 }), 260_000)
     assert.equal(harnessPressureTokens(400_000, 32_000, { thresholdRatio: 0.75, headroomTokens: 32_000 }), 300_000)
     assert.equal(guardTokens(1_000_000, 0.7, 0, { thresholdRatio: 0.65 }), undefined, 'guard steps aside when a custom line is earlier')
     assert.equal(guardTokens(1_000_000, 0.6, 0, { thresholdRatio: 0.65 }), 600_000)
-    assert.deepEqual(compactionPolicyFor(undefined, target), { thresholdRatio: 0.8, headroomTokens: 65536 })
+    assert.deepEqual(compactionPolicyFor(undefined, target), { thresholdRatio: 0.8, headroomTokens: 65536, pressureIncludesReserved: true })
+  })
+
+  it('adapts to the 0.4.0-rc.1 resolved pressure policy, which no longer subtracts reserved completion tokens', () => {
+    const target = { provider: 'commandcode-goat-autosync', model: 'vendor/long' }
+    const ctx = { get: (name) => name === 'compaction' ? { config: {
+      thresholdRatio: 0.9, headroomTokens: 32_768, maxTokens: 65_536, modelPolicies: [],
+    } } : undefined }
+    const rc1 = compactionPolicyFor(ctx, target)
+    assert.deepEqual(rc1, { thresholdRatio: 0.9, headroomTokens: 32_768, pressureIncludesReserved: false })
+    assert.equal(harnessPressureTokens(1_000_000, 32_768, rc1), 900_000)
+    assert.equal(harnessPressureTokens(262_144, 32_768, rc1), 229_376, 'rc.1 pressure budget is window - headroom, without reserved output tokens')
+    assert.equal(guardTokens(150_000, 0.7, 32_768, rc1), 105_000, 'the 0.7 guard still runs ahead of rc.1 pressure on mid-size windows')
+    // The same config under the legacy alpha.1 formula would step aside.
+    assert.equal(guardTokens(150_000, 0.7, 32_768, { ...rc1, pressureIncludesReserved: true }), undefined)
   })
 })
 
@@ -320,6 +335,42 @@ describe('installOverflowRecovery', () => {
     assert.equal(pruner.calls, 1)
     assert.equal(session.surface.replaceGeneration, 1)
     assert.match(logs.find((entry) => entry.level === 'info').message, /pruned 1 tool result/)
+  })
+
+  it('migrates to DSH 0.4 agent/request-finish and never retries successful or non-relevant reasons', async () => {
+    const session = mockSession()
+    const agent = mockAgent(session)
+    const pruner = mockPruner(session)
+    const { ctx, logs } = mockContext({ toolResultPruner: pruner })
+    installOverflowRecovery(ctx, { routeKeys: () => ROUTES })
+    const finish = (reason, overrides = {}) => ctx.waterfall('agent/request-finish', {
+      agent,
+      config: { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash' },
+      reason,
+      signal: undefined,
+      ...overrides,
+    })
+    assert.equal(await finish({ kind: 'stop' }), undefined)
+    assert.equal(await finish({ kind: 'tool-calls' }), undefined)
+    assert.equal(await finish({ kind: 'max-tokens', maxTokens: 32768 }), undefined)
+    assert.equal(pruner.calls, 0, 'a successful attempt must fall straight through and never be resent')
+
+    assert.equal(await finish({ kind: 'error', failure: UNRELATED_400 }), undefined)
+    assert.equal(await finish({ kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED, message: 'context full' } }), undefined)
+    assert.equal(await finish({ kind: 'error', failure: GATEWAY_REFUSAL }, { config: { provider: 'deepseek-account' } }), undefined)
+    assert.equal(pruner.calls, 0)
+
+    const cancelled = new AbortController()
+    cancelled.abort()
+    assert.equal(await finish({ kind: 'aborted', failure: GATEWAY_REFUSAL }, { signal: cancelled.signal }), undefined)
+    assert.equal(pruner.calls, 0, 'a cancelled turn is never retried')
+
+    assert.deepEqual(await finish({ kind: 'error', failure: GATEWAY_REFUSAL }), { kind: 'retry' })
+    assert.equal(pruner.calls, 1)
+    assert.match(logs.find((entry) => entry.level === 'info').message, /retrying \(attempt 1\/2\)/)
+    assert.deepEqual(await finish({ kind: 'error', failure: GATEWAY_REFUSAL }), { kind: 'retry' })
+    assert.equal(pruner.calls, 2)
+    assert.deepEqual(await finish({ kind: 'error', failure: GATEWAY_REFUSAL }), undefined, 'the shared attempt budget still applies')
   })
 
   it('restores the budget after a failed turn becomes idle', async () => {

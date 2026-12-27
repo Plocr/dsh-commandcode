@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import {
   DEFAULT_RESULTS,
   MAX_RESULTS,
   SEARCH_PROVIDER_ID,
   SEARCH_ROUTE,
+  acquireSharedSearchProvider,
   clampResults,
   makeSearchProvider,
   makeSelectionController,
@@ -27,6 +32,10 @@ function buildProvider(overrides = {}) {
     apiBase: () => state.base,
     keyEnv: () => state.env,
     resolveKey: async () => state.key,
+    ...(state.timeoutMs === undefined ? {} : { timeoutMs: state.timeoutMs }),
+    ...(state.retryDelayMs === undefined ? {} : { retryDelayMs: state.retryDelayMs }),
+    ...(state.maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs: state.maxRetryDelayMs }),
+    ...(state.maxAttempts === undefined ? {} : { maxAttempts: state.maxAttempts }),
   })
   return { provider, state }
 }
@@ -112,7 +121,10 @@ describe('makeSearchProvider', () => {
     assert.equal(calls[0].options.method, 'POST')
     assert.equal(calls[0].options.headers.authorization, 'Bearer cmd_test')
     assert.equal(calls[0].options.headers['x-command-code-version'], COMMAND_CODE_CLI_VERSION)
-    assert.equal(COMMAND_CODE_CLI_VERSION, '1.96.2')
+    assert.equal(calls[0].options.headers['x-cli-surface'], 'cli')
+    assert.equal(calls[0].options.headers['user-agent'], 'cli')
+    assert.equal(COMMAND_CODE_CLI_VERSION, '1.100.3')
+    assert.equal(SEARCH_ROUTE, '/v1/web-search')
     assert.deepEqual(JSON.parse(calls[0].options.body), { query: 'hello', numResults: MAX_RESULTS })
   })
 
@@ -155,11 +167,92 @@ describe('makeSearchProvider', () => {
     })
   })
 
+  it('reads the current nested error envelope instead of dropping the gateway explanation', async () => {
+    const { provider } = buildProvider()
+    await withFetch(async () => ({
+      ok: false, status: 401,
+      json: async () => ({ success: false, error: { code: 'UNAUTHORIZED', status: 401, message: "Invalid 'Authorization' header or token." } }),
+    }), async () => {
+      await assert.rejects(() => provider.search({ query: 'x' }), /HTTP 401\): Invalid 'Authorization' header or token\./)
+    })
+  })
+
   it('still names the status when the error body is not JSON', async () => {
     const { provider } = buildProvider()
     await withFetch(async () => ({ ok: false, status: 500, json: async () => { throw new Error('not json') } }), async () => {
       await assert.rejects(() => provider.search({ query: 'x' }), /HTTP 500/)
     })
+  })
+
+  it('retries an opaque 502 on the current v1 search endpoint and succeeds when the gateway recovers', async () => {
+    const { provider } = buildProvider({ retryDelayMs: 0 })
+    let requests = 0
+    const { result, calls } = await withFetch(async () => requests++ === 0
+      ? { ok: false, status: 502, body: { cancel: async () => {} }, json: async () => ({ error: 'bad gateway' }) }
+      : { ok: true, status: 200, json: async () => ({ results: [{ url: 'https://recovered.test', title: 'Recovered' }] }) },
+    () => provider.search({ query: 'current docs' }))
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].url, 'https://api.commandcode.ai/v1/web-search')
+    assert.equal(calls[1].url, 'https://api.commandcode.ai/v1/web-search')
+    assert.equal(calls[0].options.headers['x-command-code-version'], '1.100.3')
+    assert.equal(result.sources[0].url, 'https://recovered.test')
+  })
+
+  it('bounds gateway retries at four attempts and reports the final status after repeated 502 answers', async () => {
+    const { provider } = buildProvider({ retryDelayMs: 0 })
+    const { calls } = await withFetch(async () => ({ ok: false, status: 502, body: { cancel: async () => {} }, json: async () => ({ error: 'upstream unavailable' }) }),
+      async () => {
+        await assert.rejects(() => provider.search({ query: 'current docs' }), /HTTP 502\): upstream unavailable after 4 attempts/)
+        return undefined
+      })
+    assert.equal(calls.length, 4, 'three bounded retries after the first attempt, never an unbounded loop')
+  })
+
+  it('retries transient 5xx/52x, 429 and transport failures with exponential backoff until search recovers', async () => {
+    const { provider } = buildProvider({ retryDelayMs: 0 })
+    let requests = 0
+    const { result, calls } = await withFetch(async () => {
+      requests += 1
+      if (requests === 1) return { ok: false, status: 520, body: { cancel: async () => {} }, json: async () => ({ error: 'origin error' }) }
+      if (requests === 2) throw new TypeError('fetch failed')
+      if (requests === 3) return { ok: false, status: 429, headers: { get: () => '0' }, body: { cancel: async () => {} }, json: async () => ({ error: 'slow down' }) }
+      return { ok: true, status: 200, json: async () => ({ results: [{ url: 'https://recovered-after-three.test', title: 'Recovered' }] }) }
+    }, () => provider.search({ query: 'flaky gateway' }))
+    assert.equal(calls.length, 4)
+    assert.equal(result.sources[0].url, 'https://recovered-after-three.test')
+  })
+
+  it('honours a bounded Retry-After hint and still caps it by maxRetryDelayMs', async () => {
+    const { provider } = buildProvider({ retryDelayMs: 0, maxRetryDelayMs: 18 })
+    let requests = 0
+    const started = performance.now()
+    const { calls } = await withFetch(async () => {
+      requests += 1
+      if (requests === 1) return { ok: false, status: 429, headers: { get: (name) => name.toLowerCase() === 'retry-after' ? '5' : null }, body: { cancel: async () => {} }, json: async () => ({ error: 'busy' }) }
+      return { ok: true, status: 200, json: async () => ({ results: [] }) }
+    }, () => provider.search({ query: 'slow down' }))
+    assert.equal(calls.length, 2)
+    const elapsed = performance.now() - started
+    assert.ok(elapsed >= 10 && elapsed < 500, `Retry-After:5s should be capped to 18ms, observed ${elapsed.toFixed(1)}ms`)
+  })
+
+  it('retries a network failure a bounded number of times before reporting the transport cause', async () => {
+    const { provider } = buildProvider({ retryDelayMs: 0 })
+    const { calls } = await withFetch(async () => { throw new TypeError('fetch failed: ECONNRESET') }, () => assert.rejects(
+      () => provider.search({ query: 'network down' }),
+      /request failed: fetch failed: ECONNRESET after 4 attempts/,
+    ))
+    assert.equal(calls.length, 4)
+  })
+
+  it('stops during a retry wait when the caller aborts', async () => {
+    const { provider } = buildProvider({ retryDelayMs: 500, maxAttempts: 4 })
+    const controller = new AbortController()
+    const { calls } = await withFetch(async () => {
+      setTimeout(() => controller.abort(), 15)
+      return { ok: false, status: 502, body: { cancel: async () => {} }, json: async () => ({ error: 'bad gateway' }) }
+    }, () => assert.rejects(() => provider.search({ query: 'cancel retry' }, controller.signal), /aborted/))
+    assert.equal(calls.length, 1, 'no next attempt starts after cancellation during backoff')
   })
 
   it('reports an unparseable success body as such', async () => {
@@ -170,7 +263,7 @@ describe('makeSearchProvider', () => {
   })
 
   it('turns an abort into the seam\u2019s cancellation wording, not a failure', async () => {
-    const { provider } = buildProvider()
+    const { provider } = buildProvider({ retryDelayMs: 0 })
     const controller = new AbortController()
     controller.abort()
     await assert.rejects(() => provider.search({ query: 'x' }, controller.signal), /aborted/)
@@ -178,6 +271,67 @@ describe('makeSearchProvider', () => {
     await withFetch(async () => { throw new TypeError('fetch failed') }, async () => {
       await assert.rejects(() => provider.search({ query: 'x' }), /request failed: fetch failed/)
     })
+  })
+
+  it('implements DSH 0.4 local ready() using only credential configuration', async () => {
+    const { provider, state } = buildProvider({ key: undefined })
+    assert.equal(await provider.ready(), false, 'no credential is not ready')
+    state.key = 'cmd_test'
+    assert.equal(await provider.ready(), true)
+    state.key = '   '
+    assert.equal(await provider.ready(), false)
+    state.key = 'cmd_test'
+    state.enabled = false
+    assert.equal(await provider.ready(), false, 'disabled provider is not ready')
+    state.enabled = true
+    state.base = 'not a url'
+    assert.equal(await provider.ready(), false, 'misconfigured provider is not ready')
+  })
+
+  it('reports abort and timeout during a response-body read instead of calling it unparseable', async () => {
+    const { provider } = buildProvider()
+    const controller = new AbortController()
+    const pending = provider.search({ query: 'x' }, controller.signal)
+    await new Promise((resolve) => setImmediate(resolve))
+    controller.abort()
+    await assert.rejects(pending, /aborted/)
+
+    const timedOut = buildProvider({ timeoutMs: 30 }).provider
+    await withFetch(async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }), async () => {
+      await assert.rejects(() => timedOut.search({ query: 'x' }), /timed out/)
+    })
+    await withFetch(async () => ({ ok: false, status: 500, json: () => new Promise(() => {}) }), async () => {
+      // A non-2xx body read that hangs must also honor the caller abort.
+      const bad = buildProvider().provider
+      const abort = new AbortController()
+      const promise = bad.search({ query: 'x' }, abort.signal)
+      await new Promise((resolve) => setImmediate(resolve))
+      abort.abort()
+      await assert.rejects(promise, /aborted/)
+    })
+  })
+
+  it('shares one registered provider id across two owners and delegates to the enabled one', async () => {
+    const registrations = []
+    const web = {
+      registerSearchProvider(provider) {
+        if (registrations.length > 0) throw Object.assign(new Error('duplicate'), { code: 'WEB_DUPLICATE_PROVIDER' })
+        registrations.push(provider)
+        return () => { registrations.length = 0 }
+      },
+    }
+    const first = buildProvider({ enabled: false }).provider
+    const second = buildProvider({ enabled: true, key: 'second-key' }).provider
+    const releaseFirst = acquireSharedSearchProvider(web, first)
+    const releaseSecond = acquireSharedSearchProvider(web, second)
+    assert.equal(registrations.length, 1)
+    assert.equal(registrations[0].available(), true, 'the enabled owner is selected')
+    assert.equal(await registrations[0].ready(), true)
+    releaseSecond()
+    assert.equal(registrations.length, 1, 'the first owner still holds the registration')
+    assert.equal(registrations[0].available(), false)
+    releaseFirst()
+    assert.equal(registrations.length, 0, 'last release unregisters')
   })
 })
 
@@ -187,11 +341,12 @@ describe('makeSelectionController', () => {
    * `mutate` is revision-fenced exactly as the Host service is, so a test can
    * model concurrent UI edits and retry behavior.
    */
-  function webSettings({ searchProvider, revision = 3 } = {}) {
+  function webSettings({ searchProvider, revision = 3, documentPath } = {}) {
     let value = searchProvider === undefined ? {} : { searchProvider }
     let currentRevision = revision
     const state = { mutations: [] }
     const settings = {
+      ...(documentPath === undefined ? {} : { documentPath }),
       get value() { return value },
       get revision() { return currentRevision },
       describe() {
@@ -341,5 +496,44 @@ describe('makeSelectionController', () => {
     await select(true)
     assert.equal(select.selected(), undefined)
     await select(false)
+  })
+
+  it('persists selection ownership across a process restart and restores a leftover selection', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'ccg-search-'))
+    const documentPath = join(folder, 'cordis.patch.yml')
+    const sidecar = `${documentPath}.commandcode-search.json`
+    const registry = globalThis[Symbol.for('dsh-commandcode/search-selection/v1')]
+    try {
+      const first = webSettings({ documentPath })
+      const select = makeSelectionController(first.settings)
+      await select(true)
+      assert.equal(first.settings.value.searchProvider, SEARCH_PROVIDER_ID)
+      assert.equal(existsSync(sidecar), true, 'ownership is written before the settings mutation')
+
+      // Simulate a process restart: the in-memory ownership registry is empty
+      // but the profile still contains the value our previous process wrote.
+      registry.files.clear()
+      const restarted = webSettings({ searchProvider: SEARCH_PROVIDER_ID, revision: 9, documentPath })
+      const afterRestart = makeSelectionController(restarted.settings)
+      await afterRestart(true)
+      assert.equal(restarted.state.mutations.length, 0, 'an already-held value needs no rewrite')
+      await afterRestart(false)
+      assert.equal('searchProvider' in restarted.settings.value, false, 'the stale explicit selection is unset instead of leaving web search unavailable')
+      assert.equal(existsSync(sidecar), false, 'ownership sidecar is consumed after restore')
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('records ownership when a wrote=false holder re-asserts over an external change, then restores it', async () => {
+    const { settings, state, externalSet } = webSettings({ searchProvider: SEARCH_PROVIDER_ID })
+    const select = makeSelectionController(settings)
+    await select(true)
+    assert.equal(state.mutations.length, 0)
+    externalSet('other-provider')
+    await select(true)
+    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
+    await select(false)
+    assert.equal(settings.value.searchProvider, 'other-provider', 'the value displaced by the re-assert is restored')
   })
 })

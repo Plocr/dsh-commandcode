@@ -13,17 +13,19 @@
       { key: 'extraIds', kind: 'list', hint: 'extraIdsHint' },
     ]
     /** Boolean fields, in card order. */
-    const BOOL_FIELDS = ['webSearch', 'autoSync', 'pruneOtherPlans', 'includeReasoningEfforts', 'enableUsageTool']
+    const BOOL_FIELDS = ['webSearch', 'autoSync', 'autoEnableNewModels', 'resilientModelRetries', 'pruneOtherPlans', 'includeReasoningEfforts', 'enableUsageTool']
     /** The dictionary entry each boolean field is labelled by. */
     const BOOL_COPY = {
       webSearch: 'search',
       autoSync: 'autoSync',
+      autoEnableNewModels: 'autoEnable',
+      resilientModelRetries: 'resilientRetries',
       pruneOtherPlans: 'pruneOtherPlans',
       includeReasoningEfforts: 'includeReasoningEfforts',
       enableUsageTool: 'usageTool',
     }
     /** Fields the draft tracks for the override badge. */
-    const DRAFT_KEYS = ['plan', 'autoSyncIntervalMs', ...BOOL_FIELDS, ...TEXT_FIELDS.map((spec) => spec.key)]
+    const DRAFT_KEYS = ['plan', 'autoSyncIntervalMs', 'defaultReasoningEffort', ...BOOL_FIELDS, ...TEXT_FIELDS.map((spec) => spec.key)]
 
     /** Parse an extra-ids draft into the array the host schema accepts. */
     function parseIds(text) {
@@ -35,4 +37,3 @@
 
     /** Structural comparison for the list-valued field. */
     const sameList = (left, right) => left.length === right.length && left.every((item, index) => item === right[index])
-

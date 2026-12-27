@@ -16,10 +16,14 @@ import {
 
 describe('providerDisplayName', () => {
   it('names one tier the way the reader asked for it', () => {
-    assert.equal(providerDisplayName('go', 'openai'), 'Command | go')
     assert.equal(providerDisplayName('goat', 'openai'), 'Command | goat')
     assert.equal(providerDisplayName('pro', 'openai'), 'Command | pro')
     assert.equal(providerDisplayName('max', 'openai'), 'Command | max')
+  })
+
+  it('still names the retired Go routes so an upgrade can recognise them for cleanup', () => {
+    assert.equal(providerDisplayName('go', 'openai'), 'Command | go')
+    assert.equal(providerDisplayName('go', 'anthropic'), 'Command | go · Claude')
   })
 
   it('gives the secondary channels of one tier names of their own', () => {
@@ -55,7 +59,6 @@ describe('isGeneratedDisplayName', () => {
 
 describe('planTierOf', () => {
   it('maps the ids the billing API states to this build’s tiers', () => {
-    assert.equal(planTierOf('individual-go'), 'go')
     assert.equal(planTierOf('individual-goat'), 'goat')
     assert.equal(planTierOf('individual-pro'), 'pro')
     assert.equal(planTierOf('individual-pro-v1'), 'pro')
@@ -67,6 +70,8 @@ describe('planTierOf', () => {
   })
 
   it('answers nothing for a plan whose models this build cannot name', () => {
+    assert.equal(planTierOf('individual-go'), undefined)
+    assert.equal(planTierOf('individual-go-v1'), undefined)
     assert.equal(planTierOf('individual-provider'), undefined)
     assert.equal(planTierOf('teams-pro'), undefined)
     assert.equal(planTierOf('individual-ultra'), undefined)
@@ -77,7 +82,6 @@ describe('planTierOf', () => {
 
 describe('planVariants', () => {
   it('states the price and the three default limits per tier', () => {
-    assert.deepEqual(planVariants('go'), [{ label: 'Go', price: 1, fiveHour: 3, weekly: 6, monthly: 10 }])
     assert.deepEqual(planVariants('goat'), [{ label: 'GOAT', price: 10, fiveHour: 14, weekly: 35, monthly: 70 }])
     assert.deepEqual(planVariants('pro'), [{ label: 'Pro', price: 20, fiveHour: 16, weekly: 40, monthly: 80 }])
     assert.deepEqual(planVariants('max'), [
@@ -95,20 +99,27 @@ describe('planVariants', () => {
   it('answers nothing for a tier the vendor does not sell', () => {
     assert.deepEqual(planVariants('ultra'), [])
   })
+
+  it('offers no price or quota for the retired Go tier', () => {
+    assert.deepEqual(planVariants('go'), [])
+    assert.equal('go' in PLAN_DOC_URLS, false)
+  })
 })
 
 describe('catalogPageCandidates', () => {
   it('follows the tier’s own page, falling back to the one that always answers', () => {
-    assert.deepEqual(catalogPageCandidates('go'), [PLAN_DOC_URLS.go, PLAN_DOC_URLS.goat])
     assert.deepEqual(catalogPageCandidates('pro'), [PLAN_DOC_URLS.pro, PLAN_DOC_URLS.goat])
     // The Max page publishes no catalog array at all, so a fallback is the
     // difference between an enriched sync and a silently degraded one.
     assert.deepEqual(catalogPageCandidates('max'), [PLAN_DOC_URLS.max, PLAN_DOC_URLS.goat])
     assert.deepEqual(catalogPageCandidates('goat'), [PLAN_DOC_URLS.goat])
+    // A retired tier has no page of its own to follow; the GOAT page remains
+    // the shared catalog source.
+    assert.deepEqual(catalogPageCandidates('go'), [PLAN_DOC_URLS.goat])
   })
 
   it('does not repeat a candidate', () => {
-    for (const plan of ['go', 'goat', 'pro', 'max']) {
+    for (const plan of ['goat', 'pro', 'max']) {
       const candidates = catalogPageCandidates(plan)
       assert.equal(new Set(candidates).size, candidates.length)
     }
@@ -119,6 +130,8 @@ describe('route keys', () => {
   it('parses a key back to the tier and channel that produced it', () => {
     assert.deepEqual(parseGeneratedKey('commandcode-goat-autosync'), { plan: 'goat', slot: 'openai' })
     assert.deepEqual(parseGeneratedKey('commandcode-max-anthropic'), { plan: 'max', slot: 'anthropic' })
+    // Retired Go keys are still parsed, but only so the plugin can remove the
+    // routes an older release wrote; they are never generated again.
     assert.deepEqual(parseGeneratedKey('commandcode-go-responses'), { plan: 'go', slot: 'responses' })
   })
 
