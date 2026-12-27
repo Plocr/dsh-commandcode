@@ -9,7 +9,6 @@
 - **设置新增「插件更新」**：只读手动检查 `Plocr/dsh-commandcode` 最新正式 GitHub Release，严格 SemVer（含 prerelease）比较并显示当前安装版本；区分有新版本／已最新／本地领先／暂无发布及限流、网络、无效响应错误。只返回经过同仓库 HTTPS 校验的发布页与 `.tgz` 下载链接，不使用 npm 上同名的另一项目，也不携带 GitHub/Command Code 凭据；不自动下载、安装、覆盖、重写配置或重启。
 - 回归：**672 tests / 94 suites / 672 pass**；新增更新检测单测5项、宿主 manage 集成1项、真实 DOM 更新卡状态1项；`lib/client.js` **555693 bytes**；README、CHANGELOG、发行说明与截图更新到0.12.0。
 - 发行包升级到 `dsh-commandcode-0.12.0.tgz`；旧 `0.11.2` tar／notes 移除，GitHub 历史 Release 保留。详见 [RELEASE_NOTES_0.12.0.md](RELEASE_NOTES_0.12.0.md)。
-- **README 品牌头部重排**：顶部改为黑底、高挑拼块字的 `CommandCode` 像素字标（`Command` 白、`Code` 灰），原有圆角方形 Command Code for DSH 图标缩到标题左侧与产品名同行；仅文档／展示图更新，运行时代码不变。
 
 ## 0.11.2 · 底栏 mini 二级浮层改为只读用量详情
 

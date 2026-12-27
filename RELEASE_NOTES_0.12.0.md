@@ -2,8 +2,6 @@
 
 本版处理三件事：**复核 GitHub issue #5 的目录歧义修复**、**对照 npm 上的更新 DSH 版本验证插件要求**，以及新增**插件内只读更新检测**。当前离线回归为 **672 tests / 94 suites / 672 pass**，客户端构建为 `lib/client.js` **555693 bytes**。
 
-> 文档展示更新：README 头部改成黑底高挑拼块像素字标 `CommandCode`（`Command` 纯白、`Code` 浅灰），原有圆角方形插件图标移至标题左侧与 `Command Code for DSH` 同行。对应图 `assets/commandcode-wordmark.png` 已加入发行白名单；仅展示资产与文档变化，运行时代码不变。
-
 ## 1. Issue #5：重复 API id 不再丢掉 DeepSeek V4.1 Flash
 
 GitHub 上 [Plocr/dsh-commandcode issue #5](https://github.com/Plocr/dsh-commandcode/issues/5) 在同步前仍为 OPEN，仓库远端 main 还停在 `0.8.3`，因此报告者看到的 `ambiguous capability catalog match` 确实仍是公开版本的行为。
