@@ -26,7 +26,8 @@ GitHub 上 [Plocr/dsh-commandcode issue #5](https://github.com/Plocr/dsh-command
 - alpha.2 的迁移项包括 agent loop 创建、std timer 键、workspace files hostId、transcript 宽度变量、input trigger、Remote 流等；alpha.3 主要影响在 `@deepseek-ai/dsh-llm/types` 上声明类型映射的 TypeScript 插件。本插件是纯 JavaScript bundle，只经官方公开的 `sidebar.panellist`、`main`、`sidebar.footer.action`、`conversation.composer.dock`、`conversation.input.model.label` 与 `webServer.register(auth:'required')` 协作，不注入 `timer`、不调用 `agentLoop.create()`／workspace files／transcript 私有结构，不受这些破坏性变化影响。
 - 清单继续满足新版 bundle 要求：包名唯一 `dsh-commandcode`；`type: module`、`main`、`./client`、`./locale/*.json`、`./icon`、`./package.json` 显式导出；声明 `dsh.bundle.patch`、`dsh.client.platform: web`、图标、plain-text 描述、`engines.dsh: ^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`；补丁只插入自己的 `commandcode` 行；发行包显式白名单。
 - **真实隔离宿主 DSH 0.4.0-alpha.3**：从 npm 临时安装完整 alpha.3 CLI（Node 24.15.0 对官方 `^24.22.3` 的 engine 警告不影响此临时验证），`verify-host` 基础 **55 项全部通过**。验证实际 0.12.0 bundle 清单加载、模型路由、设置保存、真实 fixture、五页工作区、底栏/侧栏公开槽位、引导、更新卡空闲状态等；未使用版本豁免、未改用户 Desktop 的安装或 profile 升级。
-- 当前已安装 Desktop 仍是 `0.4.0-alpha.1`，真实宿主深／浅主题各 **58 项**通过；每主题计算对比度 **144 行**全部 AA（新增插件更新标题、版本、按钮、说明）。0.11.0 时已实际跑过 npm `0.4.0-rc.1` 基础51／设计54项；本次未重新下载 rc.1，不能把它算作0.12.0实测项。
+- 当前已安装 Desktop 仍是 `0.4.0-alpha.1`，真实宿主深／浅主题各 **58 项**通过；每主题计算对比度 **144 行**全部 AA（新增插件更新标题、版本、按钮、说明）。
+- **最新正式候选版 `0.4.0-rc.1` 已用 0.12.0 最终 tarball 重新实测**：从 npm 在临时目录完整安装 rc.1 CLI，实际通过 `verify-host --packed` 实装最终 tarball。基础 **55 项通过**，深色与浅色各 **58 项通过**、每主题 **144 行**对比度全部 AA；插件加载、五页工作区、公开槽位、模型/用量/设置/个性化、引导与插件更新卡均正常，未发现需要额外改码的 rc.1 不兼容项。本次使用 Node 24.15.0，低于 rc.1 官方声明的 `^24.22.3 || >=26.13.1`，npm 仅给出 engine 警告；属于临时验证，不代替按官方要求版本部署。
 
 ## 3. 新增「插件更新」：只读检测，不自动安装
 
@@ -65,6 +66,7 @@ GitHub 上 [Plocr/dsh-commandcode issue #5](https://github.com/Plocr/dsh-command
 | 真实宿主 alpha.1 | 深／浅各 **58 项通过**，对比度各 **144 行**通过；更新卡加载版本 v0.12.0、只读提示、按钮空闭状态与实时区域语义均核验；截取 update-card 深／浅图 |
 | 真实 Desktop 实点 | 同命名空间热重载到 0.12.0，实际点击「检查更新」，GitHub `v0.12.0` release 已发布并返回 `up-to-date`；卡片显示已安装 v0.12.0、绿色已是最新版本、检查时间，无配置写入 |
 | 真实宿主 alpha.3 | 完整安装的 npm alpha.3 基础 **55 项通过**，确认新版插件清单／槽位可用 |
+| 最新正式候选版 rc.1 | 与 alpha.3 相比互不影响：rc.1 是该发布线更新的候选版。0.12.0 最终 tarball 在临时完整 rc.1 宿主实装：基础 **55 项**、深／浅各 **58 项**通过、各 **144 行**对比度通过，无需版本豁免或额外兼容补丁 |
 | 最终发行 | `release/dsh-commandcode-0.12.0.tgz`，最终大小与 SHA‑256见交付消息；旧版 tar/notes 不随当前发行保留 |
 
 版本、README、CHANGELOG、发行说明与截图统一为 0.12.0；既有索引、配置和用户选择不迁移、不重置。实际 GitHub 同步与 issue #5 回信结果见交付消息。未执行 git push之外的历史改写，不删除远端旧版 release。
