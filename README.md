@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="assets/logo-native.png" width="112" height="112" alt="Command Code for DSH">
+  <a href="https://commandcode.ai">
+    <img src="assets/commandcode-wordmark.png" width="632" height="213" alt="Command Code">
+  </a>
 </p>
 
-<h1 align="center">Command Code for DSH</h1>
+<h1 align="center"><img src="assets/logo-native.png" width="46" height="46" alt="" align="absmiddle"> Command Code for DSH</h1>
 
 <p align="center"><strong>把 Command Code 的订阅模型、额度与真实用量，收进一个安静、清晰的 DSH 工作区。</strong></p>
 
