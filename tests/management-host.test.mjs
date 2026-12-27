@@ -557,6 +557,12 @@ describe('API key configuration through the host bridge', () => {
       const callback = new URL(auth.searchParams.get('callback'))
       assert.equal(callback.hostname, '127.0.0.1')
       const state = auth.searchParams.get('state')
+      const resumed = await host.call('/manage', { action: 'browser-auth', op: 'current' })
+      assert.equal(resumed.value.status, 'waiting')
+      assert.equal(resumed.value.attemptId, started.value.attemptId)
+      assert.equal(resumed.value.authorizeUrl, started.value.authorizeUrl, 'a remounted settings view can show the same live authorization link')
+      assert.equal(Object.hasOwn(resumed.value, 'apiKey'), false)
+      assert.equal(Object.hasOwn(resumed.value, 'state'), false)
       const key = 'sk-browser-authorized-3456'
       const redirected = await nativeFetch(`${callback}?apiKey=${encodeURIComponent(key)}&state=${encodeURIComponent(state)}&userId=u-browser&userName=fake&keyName=DSH`, { redirect: 'manual' })
       assert.equal(redirected.status, 303)

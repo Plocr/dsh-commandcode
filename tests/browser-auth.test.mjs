@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, it } from 'node:test'
-import { BrowserAuthManager, COMMAND_STUDIO_AUTH_URL } from '../lib/browser-auth.js'
+import { BrowserAuthManager, BROWSER_AUTH_TTL_MS, COMMAND_STUDIO_AUTH_URL } from '../lib/browser-auth.js'
 
 async function until(check, timeout = 1500) {
   const deadline = Date.now() + timeout
@@ -30,6 +30,14 @@ describe('browser authorization protocol adapted from official Command Code CLI'
       const state = auth.searchParams.get('state')
       assert.ok(state.length >= 40, '256-bit random state')
       assert.equal(manager.status(started.attemptId).status, 'waiting')
+      assert.equal(manager.status(started.attemptId).attemptId, started.attemptId)
+      const current = manager.current()
+      assert.equal(current.attemptId, started.attemptId)
+      assert.equal(current.authorizeUrl, started.authorizeUrl)
+      assert.equal(current.status, 'waiting')
+      assert.equal(current.expiresAt, started.expiresAt)
+      assert.equal(Object.hasOwn(current, 'state'), false, 'state stays inside the already-exposed authorization URL')
+      assert.equal(Object.hasOwn(current, 'apiKey'), false)
       // A wrong state never reaches onCredentials.
       const wrong = await fetch(`${callback}?apiKey=WRONG&state=bad&userId=u&userName=Ada&keyName=DSH`, { redirect: 'manual' })
       assert.equal(wrong.status, 403)
@@ -50,8 +58,12 @@ describe('browser authorization protocol adapted from official Command Code CLI'
       const status = manager.status(started.attemptId)
       assert.equal(status.code, undefined)
       assert.equal(JSON.stringify(status).includes('fake-browser-key'), false, 'credentials never appear in status')
+      assert.equal(manager.current().status, 'succeeded')
+      assert.equal(manager.current().accountName, 'Ada')
+      assert.equal(JSON.stringify(manager.current()).includes('fake-browser-key'), false)
       // One-time: the listener is closed after completion.
       await assert.rejects(() => fetch(`${callback}?apiKey=again&state=${encodeURIComponent(state)}&userId=u&userName=A&keyName=k`))
+      assert.equal(BROWSER_AUTH_TTL_MS, 15 * 60 * 1000, 'manual browser sign-in has time to leave and revisit the settings page')
     } finally { manager.dispose() }
   })
 

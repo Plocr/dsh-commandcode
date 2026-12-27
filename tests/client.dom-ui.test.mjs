@@ -870,18 +870,21 @@ describe('real React DOM: API key card', () => {
     const user = userEvent.setup({ document: win.document })
     let attempts = 0
     let polls = 0
+    let active = null
     const { calls } = await mountDom({ handler: (path, body) => {
       if (path === '/describe') return { ...DESCRIBE, hasKey: false, keySource: 'none', keyCanClear: false }
       if (path === '/usage') return usage()
       if (path === '/manage' && body.action === 'browser-auth' && body.op === 'start') {
         attempts += 1
-        return { attemptId: `attempt-${attempts}`, authorizeUrl: `https://commandcode.ai/studio/auth/cli?callback=http%3A%2F%2F127.0.0.1%3A45001%2Fcallback&state=state-${attempts}&mode=redirect`, expiresAt: Date.now() + 300000, status: 'waiting' }
+        active = { attemptId: `attempt-${attempts}`, authorizeUrl: `https://commandcode.ai/studio/auth/cli?callback=http%3A%2F%2F127.0.0.1%3A45001%2Fcallback&state=state-${attempts}&mode=redirect`, expiresAt: Date.now() + 900000, status: 'waiting' }
+        return active
       }
+      if (path === '/manage' && body.action === 'browser-auth' && body.op === 'current') return active === null ? { status: 'unknown' } : { ...active }
       if (path === '/manage' && body.action === 'browser-auth' && body.op === 'status') {
         if (body.attemptId === 'attempt-1') {
           polls += 1
-          if (polls < 2) return { status: 'waiting' }
-          if (polls === 2) return { status: 'completing' }
+          if (polls < 2) return { ...active, status: 'waiting' }
+          if (polls === 2) return { ...active, status: 'completing' }
           return { status: 'succeeded', key: { configured: true, source: 'credentials', envName: 'COMMANDCODE_API_KEY', verifiedAt: 123, verifiedAccount: 'ada', verifiedPlan: 'GOAT' } }
         }
         return { status: 'failed', code: 'api-key-rejected' }
@@ -907,6 +910,52 @@ describe('real React DOM: API key card', () => {
     await user.click(within(card).getByRole('button', { name: '使用浏览器授权' }))
     await waitFor(() => assert.match(card.textContent, /Command Code 拒绝了授权得到的 API Key/), { timeout: 1500 })
     assert.ok(within(card).getByLabelText('API 密钥'))
+  })
+
+  it('keeps a pending browser authorization alive across settings unmount and resumes the same link on return', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const pending = {
+      attemptId: 'attempt-persistent', status: 'waiting',
+      authorizeUrl: 'https://commandcode.ai/studio/auth/cli?callback=http%3A%2F%2F127.0.0.1%3A45001%2Fcallback&state=opaque&mode=redirect',
+      expiresAt: Date.now() + 900000,
+    }
+    let active = null
+    const handler = (path, body) => {
+      if (path === '/describe') return { ...DESCRIBE, hasKey: false, keySource: 'none', keyCanClear: false }
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'browser-auth') {
+        if (body.op === 'current') return active === null ? { status: 'unknown' } : { ...active }
+        if (body.op === 'start') { active = pending; return { ...pending } }
+        if (body.op === 'cancel') return { status: 'cancelled', cancelled: body.attemptId === pending.attemptId }
+        if (body.op === 'status') return { ...pending }
+      }
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      return {}
+    }
+    const first = await mountDom({ handler })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('设置'))
+    let card = document.querySelector('[data-ccg-api-key]')
+    await user.click(within(card).getByRole('button', { name: '使用浏览器授权' }))
+    let link = await within(card).findByRole('link', { name: '打开 Command Code 授权页面' })
+    assert.match(link.getAttribute('href'), /127\.0\.0\.1%3A45001/)
+    assert.equal(first.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'cancel').length, 0)
+    first.view.unmount()
+    await settleAct()
+    assert.equal(first.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'cancel').length, 0, 'leaving settings never cancels the host listener')
+
+    const second = await mountDom({ handler })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('设置'))
+    card = document.querySelector('[data-ccg-api-key]')
+    link = await within(card).findByRole('link', { name: '打开 Command Code 授权页面' })
+    assert.equal(link.getAttribute('href'), pending.authorizeUrl, 'returning to settings resumes the exact pending attempt')
+    assert.match(card.textContent, /离开设置页不会中断授权/)
+    assert.equal(second.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'start').length, 0, 'resuming does not create a second listener or API key request')
+    assert.ok(second.calls.some((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'current'))
+    await user.click(within(card).getByRole('button', { name: '取消登录' }))
+    await waitFor(() => assert.equal(second.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'cancel' && call.body.attemptId === pending.attemptId).length, 1))
+    await within(card).findByRole('button', { name: '使用浏览器授权' })
   })
 })
 
@@ -2382,7 +2431,9 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.equal(within(section).queryAllByRole('alert').length, 0, 'a later success clears the earlier network error')
 
     assert.equal(calls.filter((call) => call.path === '/manage' && call.body.action === 'check-update').length, 3)
-    assert.equal(calls.some((call) => call.path === '/manage' && !['state', 'check-update'].includes(call.body.action)), false, 'checking for updates never writes preferences or installs a package')
+    assert.equal(calls.some((call) => call.path === '/manage'
+      && !['state', 'check-update'].includes(call.body.action)
+      && !(call.body.action === 'browser-auth' && call.body.op === 'current')), false, 'checking for updates never writes preferences or installs a package; only read-only state discovery runs')
     assert.deepEqual(context.scopeValue.value, before.value)
     assert.equal(context.scopeValue.revision, before.revision)
   })

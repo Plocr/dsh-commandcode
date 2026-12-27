@@ -2,13 +2,20 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.12.1 · 修复浏览器授权被卸载取消；README 中英文重写
+
+- **浏览器授权不再随设置页卸载而中断**：旧实现组件卸载时自动发 `cancel`，DSH 从插件工作区切回会话就会关闭回环监听，Studio 返回时浏览器报 `ERR_CONNECTION_REFUSED`。现在尝试由宿主 `BrowserAuthManager` 持有，移除了卸载取消；新增 `browser-auth/current` 让重新挂载的设置页恢复同一 `attemptId`、链接和状态，只有用户明确「取消登录」、超时、完成或宿主卸载才关闭端口。手动授权期限从 5 分钟延长到 15 分钟，提示文案同步说明离开不中断；凭据仍不进入状态响应。
+- **README 改为自然口吻并推出完整英文版**：[README.md](README.md) 去掉口号式排版和重复卖点，按用途、实际功能、截图、安装、使用和开发组织；新增内容对应的 [README.en.md](README.en.md)，顶部可互切，均已加入发行白名单。
+- **验证**：离线 **673 tests / 94 suites / 673 pass**；`lib/client.js` **557624 bytes**。真实 DSH 0.4.0-rc.1 隔离宿主的 authorize 临时回环端口在线探测、`current` 恢复同一尝试、无效 state 得到 403、显式取消后端口关闭，宿主 smoke 由55增至 **58 项通过**。测试使用合成凭据，没有代替用户进行真实账户授权。
+- 发行包升级为 `dsh-commandcode-0.12.1.tgz`；旧 `0.12.0` 本地 tar／notes 移除，GitHub 历史 Release 保留。详见 [RELEASE_NOTES_0.12.1.md](RELEASE_NOTES_0.12.1.md)。
+
 ## 0.12.0 · GitHub issue #5 复核、DSH alpha.3 兼容与只读更新检测
 
 - **复核 issue #5**：公开仓库 main 仍停在0.8.3且 issue OPEN，但本地目录匹配已修复重复 API id 的回退：`byId → slug → name` 且只确认同 API id 的条目，避免绑错模型；无解仍拒绝。真实 Desktop 快照重建确认 `deepseek/deepseek-v4.1-flash` 正常发布（OpenAI 生成路由80条、无 ambiguous 诊断）；完整离线回归通过，仓库同步后在 issue #5 回信。
 - **新版 DSH 兼容**：核对 `0.4.0-alpha.1→alpha.2→alpha.3` 升级项与插件清单，使用纯公开槽位与鉴权 `webServer` 路由，继续声明 `dsh.bundle`、`dsh.client`、显式 exports 与 `engines.dsh`。从 npm 临时安装完整 `0.4.0-alpha.3`，真实隔离宿主基础 **55 项通过**；当前 Desktop alpha.1 深／浅各 **58 项**、各 **144 行**对比度通过。**更新的正式候选版 `0.4.0-rc.1` 已用最终 tarball 实装实测**：基础 **55 项**、深／浅各 **58 项**、各 **144 行**对比度通过；属于兼容验证，不需要0.12.0改码，已覆盖此前“只沿用0.11.0旧验证”的说明。
 - **设置新增「插件更新」**：只读手动检查 `Plocr/dsh-commandcode` 最新正式 GitHub Release，严格 SemVer（含 prerelease）比较并显示当前安装版本；区分有新版本／已最新／本地领先／暂无发布及限流、网络、无效响应错误。只返回经过同仓库 HTTPS 校验的发布页与 `.tgz` 下载链接，不使用 npm 上同名的另一项目，也不携带 GitHub/Command Code 凭据；不自动下载、安装、覆盖、重写配置或重启。
 - 回归：**672 tests / 94 suites / 672 pass**；新增更新检测单测5项、宿主 manage 集成1项、真实 DOM 更新卡状态1项；`lib/client.js` **555693 bytes**；README、CHANGELOG、发行说明与截图更新到0.12.0。
-- 发行包升级到 `dsh-commandcode-0.12.0.tgz`；旧 `0.11.2` tar／notes 移除，GitHub 历史 Release 保留。详见 [RELEASE_NOTES_0.12.0.md](RELEASE_NOTES_0.12.0.md)。
+- 发行包升级到 `dsh-commandcode-0.12.0.tgz`；旧 `0.11.2` tar／notes 移除，GitHub 历史 Release 保留。当时详细说明 `RELEASE_NOTES_0.12.0.md` 已随旧发行物移除。
 
 ## 0.11.2 · 底栏 mini 二级浮层改为只读用量详情
 

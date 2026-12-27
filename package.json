@@ -1,6 +1,6 @@
 {
   "name": "dsh-commandcode",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Command Code for DSH｜在 DeepSeek Harness 中接入 Command Code GOAT / Pro / Max 订阅：同步模型、查看用量与额度、管理推理与搜索。",
   "icon": "./assets/logo-native.png",
   "type": "module",
@@ -25,7 +25,8 @@
     "assets/workspace-0.12.0",
     "locale",
     "CHANGELOG.md",
-    "RELEASE_NOTES_0.12.0.md"
+    "RELEASE_NOTES_0.12.1.md",
+    "README.en.md"
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",

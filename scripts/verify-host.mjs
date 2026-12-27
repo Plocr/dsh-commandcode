@@ -1228,6 +1228,40 @@ try {
       && !readFileSync(credentialsPath, 'utf8').includes(validationKey) && !JSON.stringify(keyCleared).includes(validationKey),
     JSON.stringify({ source: afterKeyClear.value.keySource, canClear: afterKeyClear.value.keyCanClear }))
 
+  // Browser sign-in state is owned by the host and can be resumed by a
+  // remounted settings view. This is a local-only check: no browser login or
+  // real credential is used, and the invalid-state probe never reaches it.
+  const browserStarted = await call('/manage', { action: 'browser-auth', op: 'start' })
+  const browserUrl = browserStarted.value?.authorizeUrl === undefined ? null : new URL(browserStarted.value.authorizeUrl)
+  const browserCallback = browserUrl === null ? null : new URL(browserUrl.searchParams.get('callback'))
+  check('browser authorization starts a loopback listener with a fifteen-minute manual sign-in window',
+    browserStarted.ok === true && browserStarted.value.status === 'waiting'
+      && browserUrl !== null && `${browserUrl.origin}${browserUrl.pathname}` === 'https://commandcode.ai/studio/auth/cli'
+      && browserUrl.searchParams.get('mode') === 'redirect' && typeof browserUrl.searchParams.get('state') === 'string' && browserUrl.searchParams.get('state').length >= 40
+      && browserCallback !== null && browserCallback.hostname === '127.0.0.1' && browserCallback.pathname === '/callback'
+      && browserStarted.value.expiresAt - Date.now() > 14.5 * 60_000 && browserStarted.value.expiresAt - Date.now() <= 15 * 60_000
+      && !JSON.stringify(browserStarted.value).includes('apiKey'),
+    JSON.stringify({ status: browserStarted.value?.status, callback: browserCallback?.origin || null, ttlMs: browserStarted.value?.expiresAt - Date.now() }))
+  const browserCurrent = await call('/manage', { action: 'browser-auth', op: 'current' })
+  const browserProbe = browserCallback === null ? null : await fetch(`${browserCallback}?state=invalid&apiKey=not-a-key&userId=x&userName=x&keyName=x`, { redirect: 'manual' })
+  check('the host retains the live browser attempt for a remounted settings view and still validates its state',
+    browserCurrent.ok === true && browserCurrent.value.status === 'waiting'
+      && browserCurrent.value.attemptId === browserStarted.value.attemptId
+      && browserCurrent.value.authorizeUrl === browserStarted.value.authorizeUrl
+      && !JSON.stringify(browserCurrent.value).includes('apiKey') && !Object.hasOwn(browserCurrent.value, 'state')
+      && browserProbe !== null && browserProbe.status === 403,
+    JSON.stringify({ status: browserCurrent.value?.status, sameAttempt: browserCurrent.value?.attemptId === browserStarted.value.attemptId, callbackStatus: browserProbe?.status }))
+  const browserCancelled = await call('/manage', { action: 'browser-auth', op: 'cancel', attemptId: browserStarted.value.attemptId })
+  const browserAfterCancel = await call('/manage', { action: 'browser-auth', op: 'current' })
+  let browserClosed = false
+  if (browserCallback !== null) {
+    try { await fetch(browserCallback); browserClosed = false } catch { browserClosed = true }
+  }
+  check('explicit cancellation ends the retained browser attempt and closes its loopback port',
+    browserCancelled.ok === true && browserCancelled.value.cancelled === true
+      && browserAfterCancel.value.status === 'cancelled' && browserAfterCancel.value.code === 'auth-cancelled' && browserClosed,
+    JSON.stringify({ cancelled: browserCancelled.value?.cancelled, status: browserAfterCancel.value?.status, code: browserAfterCancel.value?.code, closed: browserClosed }))
+
   const usage = await call('/usage')
   check('usage and monthly ledger come from the real bridge', usage.ok === true && usage.value.monthly?.known === true && usage.value.monthly.cap === 70 && usage.value.monthly.remaining === 4 && typeof usage.value.fetchedAt === 'string', JSON.stringify(usage.value?.monthly ?? usage))
   const state = await call('/manage', { action: 'state' })

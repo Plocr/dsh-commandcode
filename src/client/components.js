@@ -429,16 +429,51 @@
       const [auth, setAuth] = React.useState({ phase: 'idle', attemptId: null, url: null, expiresAt: null, errorCode: null, account: null })
       const alive = React.useRef(true)
       const attemptRef = React.useRef(null)
+      const startingRef = React.useRef(false)
       const onAuthorized = React.useRef(props.onAuthorized)
       onAuthorized.current = props.onAuthorized
+      const adopt = (status) => {
+        if (!alive.current || status === null || typeof status !== 'object') return
+        const id = typeof status.attemptId === 'string' && status.attemptId !== '' ? status.attemptId : null
+        if (status.status === 'waiting' && id !== null) {
+          attemptRef.current = id
+          setAuth((previous) => previous.phase === 'waiting' && previous.attemptId === id && previous.url === (status.authorizeUrl ?? null)
+            ? previous
+            : { phase: 'waiting', attemptId: id, url: typeof status.authorizeUrl === 'string' ? status.authorizeUrl : null,
+                expiresAt: status.expiresAt ?? null, errorCode: null, account: null })
+          return
+        }
+        if (status.status === 'completing' && id !== null) {
+          attemptRef.current = id
+          setAuth((previous) => previous.phase === 'completing' && previous.attemptId === id ? previous
+            : { ...previous, phase: 'completing', attemptId: id, expiresAt: status.expiresAt ?? previous.expiresAt, errorCode: null })
+          return
+        }
+        if (status.status === 'succeeded') {
+          attemptRef.current = null
+          setAuth((previous) => ({ ...previous, phase: 'succeeded',
+            account: status.key?.verifiedAccount ?? status.key?.keyVerifiedAccount ?? status.accountName ?? null }))
+          void Promise.resolve(onAuthorized.current?.()).catch(() => {})
+          return
+        }
+        if (['failed', 'expired', 'denied', 'cancelled'].includes(status.status)) {
+          attemptRef.current = null
+          setAuth((previous) => ({ ...previous, phase: 'failed', errorCode: status?.code ?? status.status ?? 'auth-completion-failed' }))
+        }
+      }
       React.useEffect(() => {
         alive.current = true
-        return () => {
-          alive.current = false
-          const attemptId = attemptRef.current
-          attemptRef.current = null
-          if (attemptId) void callBridge('/manage', { action: 'browser-auth', op: 'cancel', attemptId }).catch(() => {})
-        }
+        let cancelled = false
+        // The host owns the listener. Leaving this settings view only pauses
+        // this view: unmounting must not cancel a sign-in already in progress.
+        // On return, adopt the same attempt (including its existing URL).
+        void (async () => {
+          try {
+            const status = await callBridge('/manage', { action: 'browser-auth', op: 'current' })
+            if (!cancelled && !startingRef.current) adopt(status)
+          } catch { /* an older host without current simply starts idle */ }
+        })()
+        return () => { cancelled = true; alive.current = false }
       }, [])
       React.useEffect(() => {
         if (!['waiting', 'completing'].includes(auth.phase) || !auth.attemptId) return undefined
@@ -450,17 +485,10 @@
           try {
             const status = await callBridge('/manage', { action: 'browser-auth', op: 'status', attemptId: auth.attemptId })
             if (stopped || !alive.current) return
-            if (status?.status === 'waiting') return
-            if (status?.status === 'completing') {
-              setAuth((previous) => previous.phase === 'completing' ? previous : { ...previous, phase: 'completing' })
-              return
-            }
+            if (status?.status === 'waiting') { adopt(status); return }
+            if (status?.status === 'completing') { adopt(status); return }
             stopped = true
-            attemptRef.current = null
-            if (status?.status === 'succeeded') {
-              setAuth((previous) => ({ ...previous, phase: 'succeeded', account: status.key?.verifiedAccount ?? status.key?.keyVerifiedAccount ?? status.accountName ?? null }))
-              void Promise.resolve(onAuthorized.current?.()).catch(() => {})
-            } else setAuth((previous) => ({ ...previous, phase: 'failed', errorCode: status?.code ?? status?.status ?? 'auth-completion-failed' }))
+            adopt(status)
           } catch {
             if (!stopped && alive.current) {
               stopped = true
@@ -474,18 +502,20 @@
         return () => { stopped = true; clearInterval(timer) }
       }, [auth.phase, auth.attemptId])
       const begin = async () => {
-        if (props.disabled === true || auth.phase === 'starting' || auth.phase === 'waiting' || auth.phase === 'completing') return
+        if (props.disabled === true || startingRef.current || auth.phase === 'starting' || auth.phase === 'waiting' || auth.phase === 'completing') return
+        startingRef.current = true
         setAuth({ phase: 'starting', attemptId: null, url: null, expiresAt: null, errorCode: null, account: null })
         try {
           const started = await callBridge('/manage', { action: 'browser-auth', op: 'start' })
-          if (!alive.current) {
-            void callBridge('/manage', { action: 'browser-auth', op: 'cancel', attemptId: started?.attemptId }).catch(() => {})
-            return
-          }
+          // If this view unmounted while start was in flight the host keeps
+          // the attempt; a later mount resumes it through `current`.
+          if (!alive.current) return
           attemptRef.current = started?.attemptId ?? null
           setAuth({ phase: 'waiting', attemptId: started?.attemptId ?? null, url: started?.authorizeUrl ?? null, expiresAt: started?.expiresAt ?? null, errorCode: null, account: null })
         } catch (error) {
-          setAuth({ phase: 'failed', attemptId: null, url: null, expiresAt: null, errorCode: typeof error?.code === 'string' ? error.code : 'auth-completion-failed', account: null })
+          if (alive.current) setAuth({ phase: 'failed', attemptId: null, url: null, expiresAt: null, errorCode: typeof error?.code === 'string' ? error.code : 'auth-completion-failed', account: null })
+        } finally {
+          startingRef.current = false
         }
       }
       const cancel = async () => {
