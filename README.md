@@ -47,7 +47,7 @@
 
 设置 →「插件更新」显示已安装版本，点击 **检查更新** 由宿主只读查询 GitHub Releases 最新正式版，区分「发现新版本 / 已是最新 / 当前版本较新 / 暂无发布」，并显示检查时间。发现更新时只提供经过校验的发布说明与发行包链接；不会自动下载、安装、覆盖或重启插件，也不会发送 GitHub 令牌。DSH 官方插件管理器的版本检测面向 registry／固定 commit 的 Git 安装；本插件另外提供 GitHub Releases 来源，避免与 npm 上同名但无关的包混淆。
 
-![设置页的插件更新卡片（隔离真实宿主，深色）](assets/workspace-0.12.0/dark/update-card.png)
+![真实 Desktop 0.12.0：点击检查更新后显示已是最新版本 v0.12.0](assets/workspace-0.12.0/live-desktop-update-check.png)
 
 ### 浅色主题，同样克制
 

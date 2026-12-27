@@ -32,6 +32,10 @@ GitHub 上 [Plocr/dsh-commandcode issue #5](https://github.com/Plocr/dsh-command
 
 ![设置页的插件更新卡片（隔离真实宿主 DSH alpha.1，深色）](assets/workspace-0.12.0/dark/update-card.png)
 
+真实 Desktop 0.12.0 热重载后已实际点击「检查更新」：宿主请求 GitHub Releases，返回 `up-to-date`，卡片显示绿色「已是最新版本 v0.12.0」与检查时间，没有写入配置：
+
+![真实 Desktop 0.12.0：检查更新返回已是最新版本](assets/workspace-0.12.0/live-desktop-update-check.png)
+
 ### 为什么不用 DSH 自带的更新检查
 
 查看了 DSH 的官方 `dsh-plugin-manager`：它确实有 `listVersions(name, options)` 与 `updateBundle(name, version)`，客户端插件页对 `registry` 或固定在完整提交的 Git 安装可显示／执行更新。它会按本插件包名到 npm registry 查版本，然而：
@@ -59,6 +63,7 @@ GitHub 上 [Plocr/dsh-commandcode issue #5](https://github.com/Plocr/dsh-command
 | 宿主集成 | 真实 `/manage` 鉴权 route 的 `check-update` 通过；mock GitHub 只收到1次GET，未产生配置写入；DOM 验证 idle→loading→available→network error→up-to-date、链接、重试、无写入 |
 | 客户端构建 | `lib/client.js` **555693 bytes**，`npm run verify:client` 通过 |
 | 真实宿主 alpha.1 | 深／浅各 **58 项通过**，对比度各 **144 行**通过；更新卡加载版本 v0.12.0、只读提示、按钮空闭状态与实时区域语义均核验；截取 update-card 深／浅图 |
+| 真实 Desktop 实点 | 同命名空间热重载到 0.12.0，实际点击「检查更新」，GitHub `v0.12.0` release 已发布并返回 `up-to-date`；卡片显示已安装 v0.12.0、绿色已是最新版本、检查时间，无配置写入 |
 | 真实宿主 alpha.3 | 完整安装的 npm alpha.3 基础 **55 项通过**，确认新版插件清单／槽位可用 |
 | 最终发行 | `release/dsh-commandcode-0.12.0.tgz`，最终大小与 SHA‑256见交付消息；旧版 tar/notes 不随当前发行保留 |
 
