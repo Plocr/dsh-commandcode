@@ -40,6 +40,7 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 **Credentials and web search**
 
 - An API key can come from an environment variable or the DSH credential store. Settings support verifying, replacing, and clearing it, as well as signing in through Command Code Studio in a browser.
+- Step 1 of the first-run Quick start accepts an API key directly or offers browser authorization; a successful save updates connection state and refreshes usage immediately without going to Settings. Reopen the walkthrough any time from Quick start in the header.
 - Browser sign-in obtains a new Command Code API key; it does not log you into DSH. If you already have a working key or environment variable, you do not need it. Choosing **Authorize in browser** creates a one-time callback bound to `127.0.0.1` with a random state value, tries to open your default browser, and keeps an **Open Command Code authorization** button in Settings as the manual fallback. The link stays valid for 15 minutes. Leaving Settings does not cancel it; returning resumes the attempt, and **Cancel sign-in** ends it explicitly.
 - The optional `web_search` and `commandcode_usage` tools share the same credential. Paid model calls are opt-in for diagnostics, and the confirmation text says when a test may consume quota.
 
@@ -55,9 +56,11 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 
 **Mobile (dsh-go)**
 
-- The same package contributes a native status strip and a **Command Code usage** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client. The strip above the composer shows 5-hour, weekly, and monthly percentages. Opening it shows each window's details and reset countdown, calls, tokens, estimated cost, and credits for the period, with a manual refresh action.
-- Both native surfaces reuse the same Command Code account summary. They read only while a strip or panel is open, refresh at most once every 60 seconds, and coalesce requests from both surfaces. A failed read keeps the previous result and marks it stale; removing the API key stops showing old account data. DSH Desktop and Web UI and behavior are unchanged.
-- Native placements work only in the dsh-go **local engine**. When connected to an SSH, remote, or relay host, dsh-go falls back according to that host's available bridge surfaces and does not promise the strip or panel. Verification currently covers the official plugin checker, lifecycle and refresh tests, and a simulated host; it has not been tested on a physical phone app.
+- The same package contributes a native status strip, a **Command Code usage** panel, and a **Quick start** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client. The strip above the composer shows 5-hour, weekly, and monthly percentages. Opening it shows each window's details and reset countdown, calls, tokens, estimated cost, and credits for the period, with a manual refresh action.
+- Quick start is available from the plugin details, All features, and the Quick start button in the usage panel. Its first section includes an API key field and a Save key action directly in the native panel. Saving writes only to DSH credentials through the host, clears the field, immediately refreshes account status and usage, and never echoes the key in panel data, plugin config, or exports. The rest of the guide covers choosing a tier, publishing models, and starting a chat.
+- The plugin also declares dsh-go's standard `apiKey` (secret) and `targetApiKeyEnv` (credential-ref) configuration fields. The current Android dsh-go 2.3.3 build has a known upstream issue affecting native settings pages for all external plugins ([dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)), which shows “not supported here”; this release does not depend on that page and accepts the key directly in the native Quick start panel. When the upstream issue is fixed, the plugin's Settings row will also expose the native API key form.
+- The native surfaces reuse the same Command Code account summary. They read only while a strip or panel is open, refresh at most once every 60 seconds, and coalesce requests from those surfaces. A failed read keeps the previous result and marks it stale; removing the API key stops showing old account data. DSH Desktop and Web UI and behavior are unchanged.
+- Native placements work only in the dsh-go **local engine**. When connected to an SSH, remote, or relay host, dsh-go falls back according to that host's available bridge surfaces and does not promise the strip, panels, or guide. Verification covers the official plugin checker, lifecycle and refresh tests, a simulated host, and device checks; see the release notes for details.
 - Browser authorization binds its callback to `127.0.0.1` on the host running the plugin. The loopback callback is reachable only when the plugin and the browser showing the authorization page are on the same device. When the plugin runs on a remote host, save the API key in that host's DSH or set an environment variable there instead; do not expose the callback port to a LAN or the public internet.
 
 ## Screenshots
@@ -80,32 +83,32 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.13.0**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.14.0**.
 
 Install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.13.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.14.0
 ```
 
-Or download [dsh-commandcode-0.13.0.tgz](release/dsh-commandcode-0.13.0.tgz) from the release and install it locally:
+Or download [dsh-commandcode-0.14.0.tgz](release/dsh-commandcode-0.14.0.tgz) from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.13.0.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.14.0.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
 
 ## Getting started
 
-1. Open **Command Code**, then either enter an API key or choose **Authorize in browser** under Settings. `COMMANDCODE_API_KEY` works as an environment fallback.
+1. Open **Command Code**: the first-run guide can connect with an API key or browser authorization right inside step 1. Settings can replace, verify, or clear the key later; `COMMANDCODE_API_KEY` works as an environment fallback.
 2. Pick GOAT, Pro, or Max on the Overview tab.
 3. Auto-sync is enabled by default. In Models, choose the models you want; after changing model selection or reasoning settings, click **Create / Update** to publish them to DSH.
 4. Return to a conversation and pick a Command Code model from the picker. The composer mini and sidebar card use their own visibility settings.
 
 ## Compatibility
 
-The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.13.0.md) and [changelog](CHANGELOG.md).
+The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.14.0.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.1 package declares Node `^24.22.3 || >=26.13.1`. This repository ran its disposable compatibility tests on Node 24.15.0; for production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -127,7 +130,7 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.13.0.md](RELEASE_NOTES_0.13.0.md): dsh-go native surfaces, badges, verification, and upgrade notes
+- [RELEASE_NOTES_0.14.0.md](RELEASE_NOTES_0.14.0.md): dsh-go quick start, inline web setup, verification, and upgrade notes
 - [简体中文 README](README.md)
 
 ## License

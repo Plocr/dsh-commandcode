@@ -568,6 +568,157 @@
         auth.phase === 'failed' ? h('p', { className: 'ccg-error', role: 'alert' }, t.browserAuthFailure(auth.errorCode)) : null)
     }
 
+    /**
+     * Account connection right inside the quick-start walkthrough. It uses the
+     * same write-only credential action and browser authorization control as
+     * Settings, so a new user does not have to leave the tutorial to get a key.
+     * The saved value never enters this component's state or rendered text.
+     */
+    function OnboardingAccountConnect(props) {
+      const t = props.t
+      const actions = props.actions ?? {}
+      const status = props.status
+      const knownStatus = status !== undefined && status !== null
+      const keyState = props.keyState ?? { phase: 'idle', error: null, notice: null }
+      const [draft, setDraft] = React.useState('')
+      const [reveal, setReveal] = React.useState(false)
+      const [editing, setEditing] = React.useState(false)
+      const alive = React.useRef(true)
+      React.useEffect(() => () => { alive.current = false }, [])
+      const value = draft.trim()
+      const busy = keyState.phase === 'saving' || keyState.phase === 'clearing' || keyState.phase === 'verifying' || props.saving === true
+      const writable = knownStatus && status.keyWritable === true
+      const hasKey = knownStatus && status.hasKey === true
+      const envKey = hasKey && status.keySource === 'environment'
+      const showInput = writable && (!hasKey || editing)
+      const envName = knownStatus && typeof status.apiKeyEnv === 'string' && status.apiKeyEnv !== ''
+        ? status.apiKeyEnv : 'COMMANDCODE_API_KEY'
+      const submit = async () => {
+        if (busy || value === '' || !writable || typeof actions.saveKey !== 'function') return
+        const saved = await actions.saveKey(draft)
+        if (saved === true && alive.current) {
+          setDraft('')
+          setReveal(false)
+          setEditing(false)
+          if (typeof actions.refreshUsage === 'function') void actions.refreshUsage({ ifFresh: true })
+        }
+      }
+      const resetFeedback = () => {
+        if (typeof actions.clearKeyFeedback === 'function') actions.clearKeyFeedback()
+      }
+      const error = keyState.error
+      const notice = keyState.notice
+      return h('div', { className: 'ccg-onboardingConnect', 'data-ccg-onboarding-connect': true },
+        h('div', { className: 'ccg-row ccg-onboardingConnectHead' },
+          h('strong', null, t.apiKey),
+          h('span', { className: 'ccg-spacer' }),
+          knownStatus
+            ? hasKey
+              ? h(Tag, { tone: 'success' }, envKey ? t.keyReadyEnv : t.keyReady)
+              : h(Tag, { tone: 'danger' }, t.keyMissing)
+            : null),
+        knownStatus
+          ? h(React.Fragment, null,
+            h('p', { className: 'ccg-hint' }, t.apiKeyHint(envName)),
+            envKey ? h('p', { className: 'ccg-hint' }, t.apiKeyEnvironmentActive(envName)) : null,
+            hasKey && status.keySource !== 'environment' && typeof status.keyMasked === 'string' && status.keyMasked !== ''
+              ? h('div', { className: 'ccg-row ccg-apiKeyRow' },
+                h('span', { className: 'ccg-muted' }, t.apiKeyStoredPreview),
+                h('code', { className: 'ccg-mono ccg-apiKeyMask' }, status.keyMasked))
+              : null,
+            !writable && !hasKey ? h('p', { className: 'ccg-hint' }, t.apiKeyUnavailable) : null,
+            hasKey && !editing
+              ? h('div', { className: 'ccg-row' },
+                writable
+                  ? h(Button, {
+                    variant: 'outline', size: 'sm', disabled: busy,
+                    onClick: () => { resetFeedback(); setEditing(true) },
+                  }, t.apiKeyChange)
+                  : null,
+                typeof actions.verifyKey === 'function'
+                  ? h(Button, {
+                    variant: 'outline', size: 'sm', disabled: busy,
+                    'aria-busy': keyState.phase === 'verifying' ? 'true' : undefined,
+                    onClick: () => { void actions.verifyKey() },
+                  }, keyState.phase === 'verifying' ? t.apiKeyVerifying : t.apiKeyVerify)
+                  : null)
+              : null,
+            showInput
+              ? h(React.Fragment, null,
+                h('div', { className: 'ccg-row' },
+                  h(Input, {
+                    name: 'commandcode-onboarding-api-key',
+                    type: reveal ? 'text' : 'password',
+                    value: draft,
+                    placeholder: !hasKey
+                      ? t.apiKeyPlaceholder
+                      : envKey ? t.apiKeyPlaceholderEnv : t.apiKeyPlaceholderSaved,
+                    autoComplete: 'new-password',
+                    autoCapitalize: 'off',
+                    autoCorrect: 'off',
+                    spellCheck: false,
+                    'aria-label': t.apiKey,
+                    'aria-invalid': error === null || error === undefined ? undefined : 'true',
+                    disabled: busy,
+                    onChange: (event) => {
+                      const next = event.target.value
+                      setDraft(next)
+                      if (next === '') setReveal(false)
+                      resetFeedback()
+                    },
+                    onKeyDown: (event) => {
+                      if (event.key !== 'Enter' || event.nativeEvent?.isComposing === true) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      void submit()
+                    },
+                  }),
+                  draft === ''
+                    ? null
+                    : h(Button, {
+                      variant: 'ghost', size: 'sm',
+                      'aria-label': reveal ? t.apiKeyHide : t.apiKeyShow,
+                      'aria-pressed': reveal ? 'true' : 'false',
+                      disabled: busy,
+                      onClick: () => setReveal(!reveal),
+                    }, reveal ? t.apiKeyHide : t.apiKeyShow)),
+                h('div', { className: 'ccg-row' },
+                  h(Button, {
+                    variant: 'primary', size: 'sm',
+                    disabled: busy || value === '',
+                    'aria-busy': keyState.phase === 'saving' ? 'true' : undefined,
+                    onClick: () => { void submit() },
+                  }, keyState.phase === 'saving' ? t.apiKeySaving : t.apiKeySave),
+                  hasKey
+                    ? h(Button, {
+                      variant: 'ghost', size: 'sm', disabled: busy,
+                      onClick: () => {
+                        setDraft('')
+                        setReveal(false)
+                        setEditing(false)
+                        resetFeedback()
+                      },
+                    }, t.apiKeyCancel)
+                    : null))
+              : null,
+            error === null || error === undefined
+              ? null
+              : h('p', { className: 'ccg-error', role: 'alert' }, error),
+            notice === null || notice === undefined
+              ? null
+              : h('p', { className: 'ccg-ok', role: 'status', 'aria-live': 'polite' }, notice))
+          : h('p', { className: 'ccg-hint' }, props.statusError ?? t.apiKeyLoading),
+        writable
+          ? h(BrowserAuthControl, {
+            t, disabled: busy,
+            onAuthorized: async () => {
+              if (typeof actions.refreshStatus === 'function') await actions.refreshStatus()
+              if (typeof actions.refreshUsage === 'function') await actions.refreshUsage({ ifFresh: true })
+            },
+          })
+          : null)
+    }
+
     function CommandCodeCard(props) {
       const t = props.t
       // The single workspace shows one tab at a time; older embedded seats
@@ -2277,6 +2428,9 @@
       const finish = () => { if (typeof props.onFinish === 'function') props.onFinish() }
       const onKeyDown = (event) => {
         if (event.key === 'Escape') { event.preventDefault(); finish(); return }
+        const target = event.target
+        const tag = typeof target?.tagName === 'string' ? target.tagName.toLowerCase() : ''
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
         if (event.key === 'ArrowRight' && !last) { event.preventDefault(); setStep((value) => value + 1); return }
         if (event.key === 'ArrowLeft' && step > 0) { event.preventDefault(); setStep((value) => value - 1) }
       }
@@ -2303,6 +2457,12 @@
             h('span', { className: 'ccg-onboardingCount' }, t.onboardingProgress(step + 1, steps.length)),
             h('h3', { className: 'ccg-onboardingStepTitle' }, current.title),
             h('p', { className: 'ccg-onboardingBody' }, current.body),
+            step === 0 && props.actions !== undefined
+              ? h(OnboardingAccountConnect, {
+                t, actions: props.actions, status: props.status, statusError: props.statusError,
+                keyState: props.keyState, saving: props.saving === true,
+              })
+              : null,
             h('p', { className: `ccg-onboardingTip ccg-onboardingTip-${current.tone}`, role: 'status' },
               h('span', { className: 'ccg-onboardingTipDot', 'aria-hidden': 'true' }), current.tip)),
           h('footer', { className: 'ccg-onboardingFoot' },

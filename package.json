@@ -1,7 +1,7 @@
 {
   "name": "dsh-commandcode",
-  "version": "0.13.0",
-  "description": "Command Code for DSH｜将 Command Code 的 GOAT / Pro / Max 订阅接入 DeepSeek Harness。支持模型同步与精选、最高 Max 的推理档位（不支持的模型自动降级）、真实用量与额度提醒、侧栏与底栏 mini 读数、dsh-go 原生状态条与用量面板、联网搜索及只读插件更新检测。",
+  "version": "0.14.0",
+  "description": "Command Code for DSH｜将 Command Code 的 GOAT / Pro / Max 订阅接入 DeepSeek Harness。支持模型同步与精选、最高 Max 的推理档位（不支持的模型自动降级）、真实用量与额度提醒、侧栏与底栏 mini 读数、dsh-go 原生状态条、用量面板与新手引导、联网搜索及只读插件更新检测。",
   "icon": "./assets/logo-native.png",
   "type": "module",
   "main": "lib/index.js",
@@ -26,7 +26,7 @@
     "locale",
     "CHANGELOG.md",
     "README.en.md",
-    "RELEASE_NOTES_0.13.0.md",
+    "RELEASE_NOTES_0.14.0.md",
     "assets/badges"
   ],
   "scripts": {
@@ -99,6 +99,18 @@
           "icon": "chart",
           "placement": [
             "session.tab",
+            "features"
+          ]
+        },
+        {
+          "id": "cc-guide",
+          "title": {
+            "zh": "新手引导",
+            "en": "Quick start"
+          },
+          "icon": "book",
+          "placement": [
+            "plugin",
             "features"
           ]
         }

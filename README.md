@@ -40,6 +40,7 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 **凭据与联网搜索**
 
 - API Key 可从环境变量读取，也可保存到 DSH 凭据库。设置页支持验证、更换、清除，以及通过浏览器完成 Command Code Studio 授权。
+- 第一次打开时的「使用教程」第 1 步可以直接粘贴 API Key，或使用浏览器授权；保存后会立即更新连接状态并刷新用量，不必再跳到设置页。页眉的「使用教程」可随时重新打开引导。
 - 浏览器授权用于拿到一把新的 Command Code API Key，不是登录 DSH。已有可用密钥或环境变量时不需要再授权。点击「使用浏览器授权」会创建只绑定 `127.0.0.1` 的一次性回调和随机 state，并尝试打开默认浏览器，同时在设置页保留「打开 Command Code 授权页面」按钮；链接 15 分钟有效，离开设置页再回来仍可继续，也可以随时点「取消登录」。
 - 可选的 `web_search` 和 `commandcode_usage` 工具复用同一份凭据。模型和额度读取默认关闭工具测试中的真实调用，诊断会明确提示可能消耗额度。
 
@@ -55,9 +56,11 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 **手机端（dsh-go）**
 
-- 同一安装包为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) 的本机引擎提供原生状态条和「Command Code 用量」面板。状态条在输入区上方显示 5 小时、每周和月度百分比；点开可看各周期明细与重置倒计时、本期调用次数、Token、估算成本和积分消耗，也可以手动刷新。
-- 原生界面复用同一份 Command Code 账户汇总，只在状态条或面板打开时读取，最多每 60 秒刷新一次，并合并两个界面的请求。读取失败会保留上次结果并标明已过期；清除密钥后不再展示旧账户数据。DSH Desktop / Web 的界面和功能不因此改变。
-- 原生位置只在 dsh-go 的**本机引擎**中生效；连接 SSH、远程或中转主机时由 dsh-go 按其宿主能力降级，不保证显示状态条或面板。目前的验证范围是官方插件检查器、启停与刷新测试、模拟宿主，尚未在实体手机 App 中实测。
+- 同一安装包为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) 的本机引擎提供原生状态条、「Command Code 用量」面板和「新手引导」面板。状态条在输入区上方显示 5 小时、每周和月度百分比；点开可看各周期明细与重置倒计时、本期调用次数、Token、估算成本和积分消耗，也可以手动刷新。
+- 「新手引导」可从插件详情、全部功能及用量面板的「新手指南」进入。面板第 1 步直接提供 API Key 输入框和「保存密钥」；保存成功后由宿主写入 DSH 凭据库，清空输入并立即刷新账户状态与额度，密钥不会回显到面板数据、插件配置或导出文件。随后按四步完成选择档位、发布模型和开始对话。
+- 插件也声明了 dsh-go 标准的 `apiKey`（secret）与 `targetApiKeyEnv`（credential-ref）配置字段。当前 Android 版 dsh-go 2.3.3 对所有第三方插件的原生设置页有已知上游问题（[dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)），会显示「暂不支持在这里设置」；本版不依赖该页面，密钥直接在原生「新手引导」面板中配置。上游问题修复后，插件详情的「设置」也会自动呈现原生 API Key 表单。
+- 原生界面复用同一份 Command Code 账户汇总，只在状态条或面板打开时读取，最多每 60 秒刷新一次，并合并多个界面的请求。读取失败会保留上次结果并标明已过期；清除密钥后不再展示旧账户数据。DSH Desktop / Web 的界面和功能不因此改变。
+- 原生位置只在 dsh-go 的**本机引擎**中生效；连接 SSH、远程或中转主机时由 dsh-go 按其宿主能力降级，不保证显示状态条、面板或引导。验证范围包括官方插件检查器、启停与刷新测试、模拟宿主和实机验证；具体结果见发行说明。
 - 浏览器授权回调固定绑定在运行插件的 `127.0.0.1`，只有插件与打开授权页的浏览器在同一台设备上时本机回环才可达。插件在远程主机上运行时，请直接在那台主机的 DSH 中保存 API Key 或设置环境变量，不要把回调端口暴露到局域网或公网。
 
 ## 截图
@@ -80,32 +83,32 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 ## 安装
 
-要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.13.0**。
+要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.14.0**。
 
 从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.13.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.14.0
 ```
 
-也可以下载 Release 里的 [dsh-commandcode-0.13.0.tgz](release/dsh-commandcode-0.13.0.tgz)，再执行：
+也可以下载 Release 里的 [dsh-commandcode-0.14.0.tgz](release/dsh-commandcode-0.14.0.tgz)，再执行：
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.13.0.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.14.0.tgz
 ```
 
 在 DSH Desktop 的插件管理里安装本地包也可以。装好后从侧栏打开 **Command Code**。
 
 ## 开始使用
 
-1. 打开侧栏的 **Command Code**，在「设置」里填写 API Key、点击「使用浏览器授权」，或设好 `COMMANDCODE_API_KEY` 环境变量。
+1. 打开侧栏的 **Command Code**：第一次的引导可直接填写 API Key 或点击「使用浏览器授权」，之后可在「设置」里更换、验证或清除密钥，也可设好 `COMMANDCODE_API_KEY` 环境变量。
 2. 在「概览」选择 GOAT、Pro 或 Max。
 3. 自动同步默认开启。「模型」里可以筛选需要的模型；改好了模型选择或推理配置后，点「创建 / 更新」发布到 DSH。
 4. 回到对话，在模型选择器里选择已同步的 Command Code 模型。底栏 mini 和侧栏额度卡会按各自的设置显示。
 
 ## 兼容性
 
-当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.13.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
+当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.14.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
 
 DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`。本仓库在 Node 24.15.0 上做过临时兼容性验证，正式使用仍建议按 DSH 要求准备 Node 版本。本仓库不包含或修改 DSH 本身。
 
@@ -127,7 +130,7 @@ Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是�
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md)：全部版本和修复记录
-- [RELEASE_NOTES_0.13.0.md](RELEASE_NOTES_0.13.0.md)：本版 dsh-go 原生适配、徽章与验证说明
+- [RELEASE_NOTES_0.14.0.md](RELEASE_NOTES_0.14.0.md)：本版 dsh-go 新手引导、网页版内嵌配置与验证说明
 - [English README](README.en.md)
 
 ## 许可

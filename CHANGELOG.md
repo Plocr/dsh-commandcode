@@ -2,13 +2,23 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.14.0 · 两端引导内直接配置 Key；修复原生诊断来源
+
+- **dsh-go 原生直接配置**：`cc-guide` 新手引导改为 v2 原生表单，在面板内直接输入「API 密钥」并保存（`bind: data.apiKey`、`submit: save`、`0/2000` 计数）；宿主调用 `saveApiKey` 写入 DSH 凭据库，成功后 patch 清空输入并刷新账户/额度，保存失败按空值、非法字符、凭据库不可用显示本地化提示。输入不进入面板数据、配置或导出；保留 `credentials/reference-updated` 自动刷新及手动刷新。**不再跳转网页版**。
+- **按 dsh-go 插件规范声明凭据 schema**：`Config` 增加首位 `apiKey`（`role('secret')`、中英描述）并把 `targetApiKeyEnv` 标为 `role('credential-ref')`、默认 `COMMANDCODE_API_KEY`。Android dsh-go 2.3.3 的第三方设置页显示「暂不支持在这里设置」是上游 [issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)（core 包缺失导致来源证明 `complete=false`），本插件不依赖该页；上游修复后设置页会自动出现原生表单。
+- **原生诊断**：移除 `cc-guide` 与 `cc-usage-panel` 刷新动作的 toast 返回，消除「提示太频繁 /runtime/cc-guide/effects」告警；「插件已停用或找不到 /runtime/cc-usage」是同一 App 进程里实测卸载重装留下的旧诊断，完全重启 dsh-go 即清零。实机重启后详情显示「原生界面 · 视图 1.4 KB 正常」。
+- **网页版新手引导内嵌账户连接**：第 1 步直接放 API Key 输入／显示隐藏／保存（含 Enter）与浏览器授权，保存后立即刷新状态和用量；沿用 Write-only、DSH 凭据库、回环一次性授权；输入框内方向键不翻页。中英文文案改为「就在下方配置」。
+- **验证**：离线 **687 tests / 95 suites / 687 pass**（DOM **66**、dsh-go 原生 **11**、Config schema 1）；官方 dsh-go 检查器清单 0 告警、3 贡献、8 份视图 0 fatal；官方测试宿主验证 v2 表单提交、`saveApiKey` 合成密钥、patch、订阅数据不含密钥、无 issue/violation。`lib/client.js` **567881 bytes**；`verify:client` 通过。
+- **真机**：ADB 向 M098FE（dsh-go 2.3.3）重新导入本版；详情显示新「新手引导」面板的真实 API 密钥输入框、占位符和 `0/2000` 计数，不再显示网页跳转按钮；重启 App 后诊断「正常」。保存动作在官方测试宿主用合成凭据验证，未向真机写入伪造 Key。
+- README 中英文与 package 描述更新、版本与安装引用为 `0.14.0`，详见 [RELEASE_NOTES_0.14.0.md](RELEASE_NOTES_0.14.0.md)。
+
 ## 0.13.0 · dsh-go 原生用量状态条与面板；README 本地徽章
 
 - **dsh-go 手机端适配**：在同一个包中增加 `dshGo` v1 清单和 `lib/dsh-go-native.js`。原生状态条显示 5 小时/每周/月度百分比，点开原生面板看各周期积分明细与重置倒计时、本期调用次数/失败数、Token、估算成本、本期积分、账户/档位和状态；支持手动刷新与中英文。Hub 只在原生界面打开时读取共用 `readUsage`，每 60 秒最多刷新一次、合并订阅；失败保留旧值并标过期，清除 Key 清空旧账户数据；无 `dshGo` 的普通 DSH 不启动计时或网络。DSH Desktop/Web 界面和宿主行为不变。
 - **验证**：官方 `@dsh-go/plugin-kit check --load` 清单无告警、注册 2 个贡献、2 个位置中英文共 4 份视图通过；新增 `tests/dsh-go-native.test.mjs` 9 项。离线总计 **683 tests / 95 suites / 683 pass**；`lib/client.js` **559021 bytes** 未变。普通 DSH rc.1 隔离宿主 **58 项通过**，最终包实装结果见交付消息。**未做实体手机真机验证**；原生位置仅 dsh-go 本机引擎，远程/SSH/中转按上游降级，远程主机的本机回环授权不可由手机浏览器直接送达，应使用已保存 Key 或环境变量。
 - **README 徽章改本地 SVG**：新增 `assets/badges` 7 枚（版本、Release 附件下载、stars、DSH 0.3/0.4、dsh-go 原生界面、dsh-market 收录、MIT）与 `scripts/build-badges.mjs` 刷新脚本，解决依赖第三方图片服务的破图。
 - **商店下载量口径**：dsh-market 实时目录仍是 `downloads: null`、`npm: null`，没有 `githubReleaseDownloads`，所以商店目前没有可显示的下载量，不能算成 0；目录条目页仍是旧文案，需要向上游目录提更新。README 的 Release assets 徽章取 GitHub Release 附件真实下载：截至 2026-12-28 共 **8,746**（发行包 8,725 + 校验文件 21），stars 9；不是商店安装量。
-- README 中英文加入手机端说明、降级与授权边界、徽章脚本；版本和安装引用升级到 `0.13.0`，详见 [RELEASE_NOTES_0.13.0.md](RELEASE_NOTES_0.13.0.md)。
+- README 中英文加入手机端说明、降级与授权边界、徽章脚本；版本和安装引用升级到 `0.13.0`，详见 `RELEASE_NOTES_0.13.0.md`（该文件已随旧发行物移除，GitHub 历史 Release 保留）。
 
 ## 0.12.2 · 浏览器授权自动打开并保留按钮；取消不留旧错误
 

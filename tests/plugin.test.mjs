@@ -327,6 +327,22 @@ describe('Config', () => {
   it('satisfies the Standard Schema interface Cordis validates against', () => {
     assert.equal(typeof Config['~standard']?.validate, 'function')
   })
+
+  it('binds the API key secret to the DSH credential reference used by dsh-go native settings', () => {
+    const graph = Config.toJSON()
+    const root = graph.refs[graph.uid]
+    const secret = graph.refs[root.dict.apiKey]
+    const ref = graph.refs[root.dict.targetApiKeyEnv]
+    assert.equal(Object.keys(root.dict)[0], 'apiKey', 'native settings show the key field first')
+    assert.equal(secret.meta.role, 'secret')
+    assert.equal(secret.meta.volatile, true)
+    assert.equal(typeof secret.meta.description, 'object')
+    assert.equal(secret.meta.description.zh.includes('不回显'), true)
+    assert.equal(ref.meta.role, 'credential-ref')
+    assert.equal(ref.meta.default, 'COMMANDCODE_API_KEY')
+    assert.equal(ref.meta.volatile, true)
+    assert.equal(normalizeConfig(Config({})).targetApiKeyEnv, 'COMMANDCODE_API_KEY')
+  })
 })
 
 describe('normalizeConfig', () => {

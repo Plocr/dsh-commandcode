@@ -2071,5 +2071,7 @@
         guideOpen ? h(OnboardingGuide, {
           t, hasKey: mainStatus?.hasKey === true, plan: mainState.fields?.plan,
           modelsFound, onFinish: finishGuide,
+          actions: props.actions, status: mainStatus, statusError: mainState.statusError,
+          keyState: mainState.key, saving: mainState.phase === 'saving',
         }) : null)
     }

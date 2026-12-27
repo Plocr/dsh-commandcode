@@ -4,13 +4,16 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, it } from 'node:test'
 
 import {
+  DSH_GO_GUIDE_PANEL_ID,
   DSH_GO_PANEL_ID,
   DSH_GO_REFRESH_MS,
   DSH_GO_STRIP_ID,
   DSH_GO_STRIP_MAX_CHARS,
+  buildGuideData,
   buildPanelData,
   buildStripData,
   createDshGoUsageHub,
+  dshGoGuideView,
   dshGoPanelView,
   registerDshGoNative,
 } from '../lib/dsh-go-native.js'
@@ -107,31 +110,35 @@ function queueReader() {
 }
 
 describe('dsh-go native usage surfaces', () => {
-  it('declares one strip and one panel with valid ids, icons, locale lengths and a bound panel reference', () => {
+  it('declares one strip, a usage panel and a quick-start panel with valid ids, icons, locale lengths and bindings', () => {
     const manifest = pkg.dshGo
     assert.equal(manifest.v, 1)
     assert.equal(manifest.icon, 'chart')
     assert.equal(manifest.contributes['composer.strip'].length, 1)
-    assert.equal(manifest.contributes.panels.length, 1)
+    assert.equal(manifest.contributes.panels.length, 2)
     const strip = manifest.contributes['composer.strip'][0]
     const panel = manifest.contributes.panels[0]
+    const guide = manifest.contributes.panels.find((item) => item.id === DSH_GO_GUIDE_PANEL_ID)
     assert.equal(strip.id, DSH_GO_STRIP_ID)
     assert.equal(strip.panel, DSH_GO_PANEL_ID)
     assert.equal(panel.id, DSH_GO_PANEL_ID)
     assert.ok(panel.placement.includes('session.tab'))
     assert.ok(panel.placement.includes('features'))
-    for (const item of [strip, panel]) {
+    assert.ok(guide, 'the guide panel is declared')
+    assert.ok(guide.placement.includes('plugin'))
+    assert.ok(guide.placement.includes('features'))
+    for (const item of [strip, ...manifest.contributes.panels]) {
       assert.match(item.id, /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/)
       assert.match(item.icon, /^[a-z][a-z0-9-]{0,31}$/)
     }
     for (const locale of ['zh', 'en']) {
       assert.ok(charCount(manifest.title[locale]) <= 24)
       assert.ok(charCount(strip.text[locale]) <= DSH_GO_STRIP_MAX_CHARS)
-      assert.ok(charCount(panel.title[locale]) <= 16)
+      for (const item of manifest.contributes.panels) assert.ok(charCount(item.title[locale]) <= 16)
     }
   })
 
-  it('builds localized v1 panel views that bind every changing number and expose the refresh action', () => {
+  it('builds localized v1 panel views that bind every changing value and expose guide plus refresh actions', () => {
     for (const locale of ['zh-CN', 'en-US']) {
       const view = dshGoPanelView({ sessionId: 's1' }, { locale })
       assert.equal(view.type, 'stack')
@@ -146,13 +153,63 @@ describe('dsh-go native usage surfaces', () => {
       assert.equal(status.type, 'text')
       assert.equal(status.text.$, 'data.status')
       assert.equal(updated.text.$, 'data.updated')
-      assert.deepEqual(actions.items.map((item) => [item.action, item.icon]), [['refresh', 'refresh']])
+      assert.deepEqual(actions.items.map((item) => [item.action, item.icon]), [['guide', 'book'], ['refresh', 'refresh']])
       for (const binding of [...row.children.map((metric) => metric.value.$), ...details.items.map(([, value]) => value.$), status.text.$, updated.text.$]) {
         assert.match(binding, /^data(\.[A-Za-z0-9_]+)+$/)
       }
     }
     assert.equal(dshGoPanelView({}, { locale: 'zh-CN' }).children[0].children[0].label, '5 小时')
     assert.equal(dshGoPanelView({}, { locale: 'en-US' }).children[0].children[0].label, '5 hours')
+  })
+
+  it('builds a localized native form that saves an API key and still walks through four steps', () => {
+    for (const locale of ['zh-CN', 'en-US']) {
+      const view = dshGoGuideView({}, { locale })
+      assert.equal(view.v, 2)
+      assert.equal(view.type, 'form')
+      assert.equal(view.submit, 'save')
+      assert.equal(typeof view.submitLabel, 'string')
+      assert.doesNotThrow(() => JSON.stringify(view))
+      const [, status, field, hint, list, actions] = view.children
+      assert.equal(status.text.$, 'data.connection')
+      assert.equal(field.type, 'textField')
+      assert.equal(field.bind, 'data.apiKey')
+      assert.equal(field.required, true)
+      assert.equal(field.maxLength, 2000)
+      assert.equal(hint.type, 'text')
+      assert.equal(list.type, 'list')
+      assert.equal(list.items.length, 4)
+      assert.equal(list.items[0].trailing.$, 'data.step1')
+      assert.equal(list.items[1].trailing.$, 'data.plan')
+      assert.deepEqual(actions.items.map((item) => [item.action, item.icon]), [['refresh', 'refresh']])
+    }
+    assert.match(dshGoGuideView({}, { locale: 'zh-CN' }).children[4].items[0].title, /连接 Command Code 账户/)
+    assert.match(dshGoGuideView({}, { locale: 'en-US' }).children[4].items[0].title, /Connect your Command Code account/)
+    assert.match(dshGoGuideView({}, { locale: 'zh-CN' }).children[4].items[0].subtitle, /在下方粘贴 Command Code API Key/)
+    assert.match(dshGoGuideView({}, { locale: 'zh-CN' }).children[4].items[0].subtitle, /保存密钥/)
+    assert.doesNotMatch(dshGoGuideView({}, { locale: 'zh-CN' }).children[4].items[0].subtitle, /网页版|设置/)
+    assert.equal(dshGoGuideView({}, { locale: 'zh-CN' }).children[2].label, 'API 密钥')
+    assert.equal(dshGoGuideView({}, { locale: 'en-US' }).children[2].label, 'API key')
+  })
+
+  it('reports guide connection state without inventing a key or account', () => {
+    assert.deepEqual(buildGuideData({ locale: 'zh-CN', failure: 'missing', plan: 'goat' }), {
+      apiKey: '', step1: '待配置', plan: '当前 GOAT', connection: '尚未配置 API Key。',
+    })
+    const connected = buildGuideData({ locale: 'zh-CN', report: sampleReport(), plan: 'pro' })
+    assert.equal(connected.step1, '已连接')
+    assert.equal(connected.plan, '当前 PRO')
+    assert.equal(connected.connection, '已连接：Ada · GOAT')
+    const en = buildGuideData({ locale: 'en-US', report: sampleReport(), plan: 'max' })
+    assert.equal(en.step1, 'Connected')
+    assert.equal(en.plan, 'Current MAX')
+    assert.equal(en.connection, 'Connected: Ada · GOAT')
+    const loading = buildGuideData({ locale: 'zh-CN', loading: true, plan: 'goat' })
+    assert.equal(loading.step1, '读取中')
+    assert.match(loading.connection, /正在读取/)
+    const stale = buildGuideData({ locale: 'zh-CN', report: sampleReport(), failure: 'offline', stale: true, plan: 'goat' })
+    assert.equal(stale.step1, '待配置')
+    assert.match(stale.connection, /数据已过期/)
   })
 
   it('formats account quotas, call count, tokens, cost and credits for the native panel and strip', () => {
@@ -380,7 +437,7 @@ describe('dsh-go native usage surfaces', () => {
     assert.equal(dormant.hub.subscriberCount, 0)
     dormant.hub.dispose()
 
-    const registered = { strips: new Map(), panels: new Map(), effects: [] }
+    const registered = { strips: new Map(), panels: new Map(), effects: [], events: {} }
     const go = {
       strip(id, data) { registered.strips.set(id, data) },
       panel(id, def) { registered.panels.set(id, def) },
@@ -390,6 +447,7 @@ describe('dsh-go native usage surfaces', () => {
     const inner = {
       dshGo: go,
       effect(factory) { const dispose = factory(); registered.effects.push(dispose) },
+      on(event, handler) { registered.events[event] = handler },
     }
     const active = {
       inject(deps, callback) { assert.deepEqual(deps, ['dshGo']); callback(inner) },
@@ -399,27 +457,57 @@ describe('dsh-go native usage surfaces', () => {
       now: () => NOW,
       setInterval: timers.setInterval,
       clearInterval: timers.clearInterval,
+      getConfig: () => ({ plan: 'goat', targetApiKeyEnv: 'COMMANDCODE_API_KEY' }),
+      saveApiKey: async (raw) => { registered.saved = [...(registered.saved ?? []), raw.trim()]; return { configured: true } },
     })
     assert.deepEqual([...registered.strips.keys()], [DSH_GO_STRIP_ID])
-    assert.deepEqual([...registered.panels.keys()], [DSH_GO_PANEL_ID])
+    assert.deepEqual([...registered.panels.keys()], [DSH_GO_PANEL_ID, DSH_GO_GUIDE_PANEL_ID])
     const panel = registered.panels.get(DSH_GO_PANEL_ID)
+    const guide = registered.panels.get(DSH_GO_GUIDE_PANEL_ID)
     assert.equal(panel.view({}, { locale: 'zh-CN' }).type, 'stack')
+    assert.equal(guide.view({}, { locale: 'en-US' }).type, 'form')
     const stripValues = []
     const panelValues = []
+    const guideValues = []
     const stopStrip = registered.strips.get(DSH_GO_STRIP_ID)({}, (value) => stripValues.push(value), { locale: 'en-US' })
     const stopPanel = panel.data({ sessionId: 's1' }, (value) => panelValues.push(value), { locale: 'zh-CN' })
+    const stopGuide = guide.data({}, (value) => guideValues.push(value), { locale: 'zh-CN' })
     assert.equal(reader.calls.length, 1)
-    const effects = panel.actions.refresh({ sessionId: 's1' }, { locale: 'en-US' })
-    assert.deepEqual(effects, [{ type: 'toast', text: 'Refreshing usage…' }])
+    assert.equal(guideValues.at(-1).step1, '读取中')
+    assert.equal(panel.actions.refresh({ sessionId: 's1' }, { locale: 'en-US' }), undefined)
+    assert.deepEqual(panel.actions.guide({}, { locale: 'zh-CN' }), [{ type: 'open', page: `panel:${DSH_GO_GUIDE_PANEL_ID}` }])
+    assert.equal(guide.actions.openWeb, undefined, 'native onboarding does not bounce to the web app')
+    assert.equal(guide.actions.refresh({}, { locale: 'zh-CN' }), undefined)
     reader.push(sampleReport())
     await until(() => panelValues.at(-1).hasData === true)
     assert.equal(stripValues.at(-1).text, '5h20% · W10% · M20%')
-    assert.equal(panel.actions.refresh({}, { locale: 'zh-CN' })[0].text, '正在刷新用量…')
-    reader.push(sampleReport())
+    assert.equal(guideValues.at(-1).step1, '已连接')
+    assert.equal(guideValues.at(-1).plan, '当前 GOAT')
+    assert.equal(panel.actions.refresh({}, { locale: 'zh-CN' }), undefined)
     await until(() => reader.calls.length === 2)
     assert.equal(reader.calls.at(-1).options.fresh, true)
+    reader.push(sampleReport({ usage: { ...sampleReport().usage, totalCount: 41 } }))
+    await until(() => panelValues.at(-1).calls.detail.startsWith('共 41 次'))
+    const updated = registered.events['credentials/reference-updated']
+    assert.equal(typeof updated, 'function', 'saving the native credential announces a refresh')
+    updated('SOME_OTHER_KEY')
+    assert.equal(reader.calls.length, 2, 'another credential does not refresh this account')
+    updated('COMMANDCODE_API_KEY')
+    await until(() => reader.calls.length === 3)
+    reader.push(sampleReport({ usage: { ...sampleReport().usage, totalCount: 42 } }))
+    await until(() => panelValues.at(-1).calls.detail.startsWith('共 42 次'))
+    const patch = await guide.actions.save({}, {
+      locale: 'zh-CN', value: { values: { 'data.apiKey': '  sk-native-guide-1234  ' } },
+    })
+    assert.deepEqual(patch, [{ type: 'patch', data: { apiKey: '' } }])
+    assert.deepEqual(registered.saved, ['sk-native-guide-1234'])
+    await until(() => reader.calls.length === 4)
+    reader.push(sampleReport({ usage: { ...sampleReport().usage, totalCount: 43 } }))
+    await until(() => panelValues.at(-1).calls.detail.startsWith('共 43 次'))
+    await assert.rejects(guide.actions.save({}, { locale: 'zh-CN', value: { values: { 'data.apiKey': '   ' } } }), /不能为空/)
     stopStrip()
     stopPanel()
+    stopGuide()
     registered.effects.forEach((dispose) => dispose())
     assert.equal(hub.subscriberCount, 0)
   })

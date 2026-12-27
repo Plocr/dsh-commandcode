@@ -950,7 +950,7 @@ describe('real React DOM: API key card', () => {
     card = document.querySelector('[data-ccg-api-key]')
     link = await within(card).findByRole('link', { name: '打开 Command Code 授权页面' })
     assert.equal(link.getAttribute('href'), pending.authorizeUrl, 'returning to settings resumes the exact pending attempt')
-    assert.match(card.textContent, /离开设置页不会中断授权/)
+    assert.match(card.textContent, /离开此页面不会中断授权/)
     assert.equal(second.calls.filter((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'start').length, 0, 'resuming does not create a second listener or API key request')
     assert.ok(second.calls.some((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'current'))
     await waitFor(() => assert.ok(second.calls.some((call) => call.path === '/manage' && call.body.action === 'browser-auth' && call.body.op === 'status')))
@@ -1188,6 +1188,59 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     await user.click(within(dialog).getByRole('button', { name: '开始使用' }))
     await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
     assert.equal(Boolean(document.querySelector('[data-ccg-onboarding]')), false)
+  })
+
+  it('configures an API key directly inside the quick start without moving steps while typing', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let hasKey = false
+    const fresh = {
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
+      user: { onboardingCompleted: false }, base: {}, revision: 1,
+    }
+    const { calls } = await mountDom({
+      acceptWrites: true, scopeValue: fresh,
+      handler: (path, body) => {
+        if (path === '/describe') {
+          return { ...DESCRIBE, hasKey, keySource: hasKey ? 'store' : 'none', keyCanClear: hasKey,
+            ...(hasKey ? { keyMasked: '••••6789' } : {}) }
+        }
+        if (path === '/usage') return hasKey ? usage() : { fetchedAt: new Date().toISOString(), failures: ['whoami:missing-key'] }
+        if (path === '/manage' && body.action === 'api-key' && body.op === 'save') {
+          hasKey = true
+          return { configured: true, source: 'store', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: true,
+            masked: '••••6789', verifiedAt: Date.now(), verifiedPlan: 'GOAT', verifiedAccount: 'ada' }
+        }
+        if (path === '/manage' && body.action === 'browser-auth') return { status: 'unknown' }
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
+    })
+    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
+    assert.equal(Boolean(dialog.querySelector('[data-ccg-onboarding-connect]')), true)
+    assert.ok(within(dialog).getByRole('button', { name: '使用浏览器授权' }), 'browser sign-in is available in step one')
+    const input = await within(dialog).findByLabelText('API 密钥')
+    assert.equal(input.type, 'password')
+    const SECRET = 'sk-onboarding-secret-6789'
+    input.focus()
+    await user.type(input, SECRET)
+    await user.keyboard('{ArrowRight}')
+    assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), '0',
+      'arrow keys inside the key field do not advance the tutorial')
+    assert.equal(input.type, 'password')
+    const save = within(dialog).getByRole('button', { name: '保存密钥' })
+    assert.equal(save.disabled, false)
+    await user.click(save)
+    const call = await waitFor(() => {
+      const found = calls.find((entry) => entry.path === '/manage' && entry.body.action === 'api-key' && entry.body.op === 'save')
+      assert.ok(found)
+      return found
+    })
+    assert.equal(call.body.apiKey, SECRET)
+    await waitFor(() => assert.match(dialog.textContent, /API 密钥已保存/))
+    await waitFor(() => assert.equal(within(dialog).queryByLabelText('API 密钥'), null, 'the form collapses after the save'))
+    await waitFor(() => assert.match(dialog.textContent, /已检测到可用凭据/))
+    assert.equal(document.body.textContent.includes(SECRET), false, 'the saved secret never comes back into the tutorial DOM')
+    assert.equal(contexts.at(-1).scopeValue.value.onboardingCompleted, false, 'saving a key does not skip the rest of the guide')
   })
 
   it('omits the sync status card in settled idle and successful states', async () => {
