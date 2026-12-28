@@ -625,7 +625,7 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.equal(region.querySelector('[data-ccg-session-range-period]'), null)
     assert.equal(region.querySelector('[data-ccg-session-period]').getAttribute('data-ccg-session-period'), 'report')
     assert.match(region.querySelector('[data-ccg-session-period]').textContent, /任务 Token 145/)
-    assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
+    assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root","includeMinuteBuckets":true}')
     const before = calls.filter((call) => call.path === '/session-usage').length
     await user.click(within(region).getByRole('button', { name: '刷新任务用量' }))
     await waitFor(() => assert.equal(calls.filter((call) => call.path === '/session-usage').length, before + 1))
@@ -1332,6 +1332,34 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     assert.equal(appearance.closest('[data-ccg-section]').hidden, true, 'appearance is only shown on its own tab')
   })
 
+  it('keeps workspace heading levels continuous across all five views', async () => {
+    const user = userEvent.setup({ document: win.document })
+    await mountDom()
+    await screen.findByText('ada')
+    const main = () => screen.getByRole('main')
+    const visible = (selector) => [...main().querySelectorAll(selector)]
+      .filter((element) => !element.closest('[hidden], [aria-hidden="true"]'))
+    const assertContinuous = (view) => {
+      const levels = visible('h1,h2,h3,h4,h5,h6').map((element) => Number(element.tagName.slice(1)))
+      assert.ok(levels.length >= 2, `${view} renders the console title and at least one card heading`)
+      assert.equal(levels[0], 2, `${view} starts at the h2 console title`)
+      for (let index = 1; index < levels.length; index += 1) {
+        assert.ok(levels[index] <= levels[index - 1] + 1, `${view}: h${levels[index - 1]} must not jump to h${levels[index]}`)
+      }
+      for (const title of visible('.ccg-cardTitle')) {
+        assert.equal(title.tagName, 'H3', `${view}: "${title.textContent}" card title sits under the h2 console title`)
+      }
+      assert.equal(visible('.ccg-dashboardSubTitle').every((title) => title.tagName === 'H4'), true,
+        `${view}: the dashboard quick-action subhead sits under its h3 card`)
+    }
+    assertContinuous('overview')
+    for (const [label, id] of [['模型', 'models'], ['用量与提醒', 'account'], ['设置', 'settings'], ['个性化', 'appearance']]) {
+      await user.click(pageTab(label))
+      await waitFor(() => assert.equal(main().getAttribute('data-ccg-active-view'), id))
+      assertContinuous(label)
+    }
+  })
+
   it('walks a new user through the four-step quick start, persists skip, and can reopen it from the header', async () => {
     const user = userEvent.setup({ document: win.document })
     const fresh = {
@@ -1558,6 +1586,12 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     const segmented = overview().querySelector('.ccg-dashboardSegmented')
     assert.ok(segmented)
     assert.equal(segmented.querySelectorAll('.ccg-windowTile').length, 3)
+    assert.equal(segmented.querySelectorAll('article').length, 0, 'quota tiles are no longer articles')
+    for (const tile of segmented.querySelectorAll('.ccg-windowTile')) {
+      assert.equal(tile.tagName, 'DIV')
+      assert.equal(tile.getAttribute('role'), 'group')
+      assert.ok(tile.getAttribute('aria-label'))
+    }
     let bars = within(segmented).getAllByRole('progressbar')
     assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])
     assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-valuenow')), ['20', '10', '20'])
@@ -1574,6 +1608,12 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     const gauge = overview().querySelector('.ccg-dashboardGauge')
     assert.ok(gauge)
     assert.equal(gauge.querySelectorAll('.ccg-gaugeTile').length, 3)
+    assert.equal(gauge.querySelectorAll('article').length, 0, 'quota tiles are no longer articles')
+    for (const tile of gauge.querySelectorAll('.ccg-gaugeTile')) {
+      assert.equal(tile.tagName, 'DIV')
+      assert.equal(tile.getAttribute('role'), 'group')
+      assert.ok(tile.getAttribute('aria-label'))
+    }
     assert.equal(gauge.querySelectorAll('.ccg-gaugeArc').length, 3)
     bars = within(gauge).getAllByRole('progressbar')
     assert.deepEqual(bars.map((bar) => bar.getAttribute('aria-label')), ['5 小时窗口', '每周窗口', '月度额度'])

@@ -12,7 +12,7 @@ real-browser field profiling.
 | Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
 
 The CI release tarball `plocr-dsh-commandcode-0.16.0.tgz` is 2,245,929 bytes
-(local Windows `npm pack` produced 2,245,916 bytes); 1,636,592 bytes of that are the 26 archived visual
+(local Windows `npm pack` produced 2,245,916 bytes); 1,620,910 bytes of that are the 26 archived visual
 verification PNG/JSON files under `assets/workspace-0.15-main/` (not browser
 runtime code). The runtime browser bundle remains 655,289 bytes.
 

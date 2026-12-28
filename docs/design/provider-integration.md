@@ -81,8 +81,10 @@ Update (post-0.15 main): `lib/multi-account-host.js` now implements the composit
 Each enabled pool account gets one internal pi-ai profile cloned from the current Command Code source profile
 with only `apiKeyEnv` replaced by the account's credentialRef. The composite adapter routes each attempt with
 `account-pool.select()` and `ctx.llm.stream({ provider: internalRoute })`; the existing router switches only on an
-explicit RATE_LIMIT/QUOTA/AUTH rejection before any visible output. `tests/multi-account-host.test.mjs` has 9 tests
-(8 host-module + 1 apply/manage wiring test). Cordis `llm/stream` waterfall `next()` may be called only once, so
+explicit RATE_LIMIT/QUOTA/AUTH rejection before any visible output. `tests/multi-account-host.test.mjs` has 14 tests
+(13 host-module + 1 apply/manage wiring test) and `tests/multi-account-router.test.mjs` has 14 tests; the host module
+also supports optional multi-protocol `getSourceProfiles()` composition and `skipMissingCredentials` opt-in (both
+implemented and tested in the module, not yet passed by `lib/index.js`; see `multi-account.md` §10.3). Cordis `llm/stream` waterfall `next()` may be called only once, so
 the supported seam is the composite adapter calling `llm.stream()` afresh for every attempt (not replaying
 inside one waterfall listener).
 

@@ -1425,6 +1425,9 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
         h('span', null, label))
       const number = (label, value, onCommit, options = {}, ariaLabel) =>
         h(NumberField, { t, label, ariaLabel, value, onCommit, disabled: busy, ...options })
+      // The workspace page title is an h2, so section cards are h3 there;
+      // embedded seats titled with an h3 keep section cards at h4.
+      const sectionHeading = props.workspace === true ? 'h3' : 'h4'
       const section = (id, title, ...children) => {
         const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', zdr: 'account', goCompat: 'settings', transfer: 'settings', context: 'settings', update: 'settings' })[id]
         const folded = ['diagnostic', 'transfer', 'context'].includes(id)
@@ -1438,7 +1441,7 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
         folded
           ? h('details', { className: 'ccg-fold' }, h('summary', null, title), h('div', { className: 'ccg-cardBody' }, ...children))
           : [
-            h('div', { key: 'heading', className: 'ccg-cardHead' }, h('h4', { id: headingId, className: 'ccg-cardTitle' }, title)),
+            h('div', { key: 'heading', className: 'ccg-cardHead' }, h(sectionHeading, { id: headingId, className: 'ccg-cardTitle' }, title)),
             h('div', { key: 'body', className: 'ccg-cardBody' }, ...children),
           ])
       }

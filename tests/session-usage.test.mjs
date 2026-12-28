@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createSessionUsageAccumulator, summarizeSessionUsage, normalizeReportedUsage, usageSampleFromEvent, outcomeObservationFromEvent, USAGE_WINDOWS } from '../lib/session-usage.js'
+import { createSessionUsageAccumulator, summarizeSessionUsage, normalizeReportedUsage, usageSampleFromEvent, outcomeObservationFromEvent, USAGE_WINDOWS, MAX_MINUTE_BUCKETS } from '../lib/session-usage.js'
 
 const NOW = Date.UTC(2026, 11, 26, 12, 0, 0)
 const DAY = 24 * 60 * 60 * 1000
@@ -411,5 +411,24 @@ describe('session and task usage accounting', () => {
     assert.equal(report.byHour[0].totalTokens, 4)
     assert.equal(report.timeRange.from, NOW)
     assert.equal(report.timeRange.to, NOW)
+  })
+
+  it('bounds opt-in minute rows and reports the omitted tail without affecting totals', () => {
+    const total = MAX_MINUTE_BUCKETS + 3
+    const start = NOW - total * 60_000
+    const events = Array.from({ length: total }, (_, index) => (
+      assistant(start + index * 60_000, 'commandcode-goat-autosync', 'bounded-model', usage(1, 0))
+    ))
+    const report = summarizeSessionUsage([{
+      id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events,
+    }], { targetId: 'root', now: start + total * 60_000, includeMinuteBuckets: true })
+
+    assert.equal(report.byMinute.length, MAX_MINUTE_BUCKETS)
+    assert.equal(report.byMinute[0].minute, new Date(start + 3 * 60_000).toISOString().slice(0, 16) + 'Z')
+    assert.equal(report.byMinute.at(-1).minute, new Date(start + (total - 1) * 60_000).toISOString().slice(0, 16) + 'Z')
+    assert.deepEqual(report.minuteBuckets, { limit: MAX_MINUTE_BUCKETS, total, omitted: 3 })
+    assert.equal(report.totals.totalTokens, total, 'capping minute rows never changes the usage totals')
+    assert.equal(report.coverage.complete, true)
+    assert.ok(JSON.stringify(report).length < 1024 * 1024, 'the opt-in minute payload stays bounded')
   })
 })

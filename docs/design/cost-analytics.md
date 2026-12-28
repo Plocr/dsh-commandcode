@@ -18,9 +18,14 @@ no conversation text is read into the report or exported.
   - adds opt-in `byMinute` UTC minute rows (`YYYY-MM-DDTHH:MMZ`) with the same
     usage fields when the accumulator/summarizer is called with
     `includeMinuteBuckets: true`. The default is off to bound bridge payloads;
-    `includeHourBuckets: false` can omit hourly rows. The current host caller
-    in `lib/index.js` does not pass either option, so `byHour` is emitted by
-    default while `byMinute` requires that wiring;
+    `includeHourBuckets: false` can omit hourly rows. In the real host,
+    `lib/index.js` `readSessionUsage` passes a request-scoped opt-in to the
+    accumulator and the bridge `/session-usage` route forwards only an explicit
+    boolean `includeMinuteBuckets: true` (any other value is dropped); the
+    client task-usage panel requests it, so real-host reports carry `byMinute`.
+    Minute rows are bounded: at most `MAX_MINUTE_BUCKETS` (1440) most-recent UTC
+    minutes are returned, and `minuteBuckets: { limit, total, omitted }` reports
+    how many older rows were dropped;
   - hour/minute rows are usage-only ledgers: outcomes, sanitized error classes,
     retry counters and observed stream spans remain UTC daily only;
   - each host `periods[7|30|90]` now also carries `samples`,
@@ -195,16 +200,26 @@ no conversation text is read into the report or exported.
   `includeMinuteBuckets` (see wiring above). This is a day/hour/minute usage
   ledger only: outcomes/retries/stream span remain daily, and events/samples
   without timestamps still stay outside daily/hour/minute rows and range
-  filters. The account dimension remains missing. Enabling minute rows in
-  the real host requires `lib/index.js` `readSessionUsage` to pass
-  `includeMinuteBuckets: true` (or a request-scoped opt-in) to
-  `createSessionUsageAccumulator`, and larger account reports should bound
-  that payload; that file was not changed in this step.
-- **Automatic snapshot repair**: the cost report carries the dated evidence
-  and freshness status, but it still does not refetch or repair a stale
-  catalog snapshot in the background. `lib/model-economics.js` now exposes
-  `pricingRefreshDecision(...)` for that host wiring (see model-display.md);
-  no timer or network refresh was started from this module.
+  filters. The account dimension remains missing. Minute rows are enabled in
+  the real host: `lib/index.js` `readSessionUsage` passes the request-scoped
+  `includeMinuteBuckets` opt-in to `createSessionUsageAccumulator`, the bridge
+  forwards only explicit `true`, the client task-usage panel requests it, and
+  the accumulator bounds the payload with `MAX_MINUTE_BUCKETS` (1440) rows plus
+  the `minuteBuckets` dropped-row counter. `scope: 'all'` account reports do
+  not request minute rows.
+- **Automatic snapshot repair**: `lib/index.js` now ships an opt-in
+  `pricingRefreshEnabled` config (default `false`). When enabled,
+  `createPricingRefreshLoop` arms one unref'd timer (first run 15s after ready,
+  then `PRICING_REFRESH_COOLDOWN_MS` / 6h), calls the pure
+  `pricingRefreshDecision(...)` with the same `capturedAt` evidence used for
+  `pricingContext`, and on `action: 'refresh'` runs `refreshPricingSnapshot()`:
+  it reads only the public capability/pricing catalog (`readCatalog`, cached),
+  persists refreshed `economics` and `facts` for the current plan, and never
+  touches the live model list or generated provider routes. It is single-flight,
+  records the attempt time before I/O so failures share the cooldown, skips
+  while another provider write or catalog warmup is active, stops on dispose,
+  and leaves the previous snapshot untouched on failure. Missing vendor price
+  facts remain unknown; see model-display.md and `tests/pricing-refresh.test.mjs`.
 
 ## Future data model
 

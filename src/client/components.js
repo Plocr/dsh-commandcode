@@ -192,6 +192,10 @@
     function UsagePanel(props) {
       const t = props.t
       const usage = props.usage
+      // Inside the top-level workspace the page title is an h2, so card
+      // titles sit one level below it (h3). Embedded seats that still carry
+      // the plugin header (h3) keep the card titles at h4.
+      const cardHeading = props.workspace === true ? 'h3' : 'h4'
       const report = usage.report !== null && typeof usage.report === 'object' ? usage.report : undefined
       const busy = usage.phase === 'loading'
       const delayed = useDelayedBusy(busy && report === undefined, 400)
@@ -313,7 +317,7 @@
         'aria-busy': busy ? 'true' : undefined,
       },
         h('div', { className: 'ccg-cardHead' },
-          h('h4', { className: 'ccg-cardTitle' }, t.usage),
+          h(cardHeading, { className: 'ccg-cardTitle' }, t.usage),
           fetchedKnown ? h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)) : null,
           fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
           h('span', { className: 'ccg-spacer' }),
@@ -721,6 +725,11 @@
 
     function CommandCodeCard(props) {
       const t = props.t
+      // Heading levels follow the containing page: the workspace console is
+      // titled with an h2, so its cards are h3 (and the quick-action subhead
+      // is h4); embedded seats titled with an h3 keep cards at h4/h5.
+      const cardHeading = props.workspace === true ? 'h3' : 'h4'
+      const cardSubHeading = props.workspace === true ? 'h4' : 'h5'
       // The single workspace shows one tab at a time; older embedded seats
       // kept every pane mounted and merely hid the inactive ones. For the
       // workspace, unmounting inactive panes avoids duplicate account values
@@ -948,7 +957,7 @@
         const runNow = () => props.management ? props.management.actions.preview() : actions.sync()
         return h('section', { className: 'ccg-card ccg-syncCard', 'data-ccg-sync-status': true },
           h('div', { className: 'ccg-cardHead' },
-            h('h4', { className: 'ccg-cardTitle' }, t.syncStatusTitle),
+            h(cardHeading, { className: 'ccg-cardTitle' }, t.syncStatusTitle),
             h('span', { className: 'ccg-spacer' }),
             retry
               ? h(Button, {
@@ -981,7 +990,7 @@
         const verifiedAt = Number.isFinite(status?.keyVerifiedAt) ? status.keyVerifiedAt : null
         return h('section', { className: 'ccg-card', 'data-ccg-api-key': true },
           h('div', { className: 'ccg-cardHead' },
-            h('h4', { className: 'ccg-cardTitle' }, t.apiKey),
+            h(cardHeading, { className: 'ccg-cardTitle' }, t.apiKey),
             h('span', { className: 'ccg-spacer' }),
             knownStatus
               ? status.hasKey === true
@@ -1411,7 +1420,7 @@
         if (props.pageView !== 'overview' || status === undefined || status === null) return null
         if (status.hasKey !== true) {
           return h('section', { className: 'ccg-card', 'data-ccg-dashboard': 'onboarding' },
-            h('div', { className: 'ccg-cardHead' }, h('h4', { className: 'ccg-cardTitle' }, t.setupTitle)),
+            h('div', { className: 'ccg-cardHead' }, h(cardHeading, { className: 'ccg-cardTitle' }, t.setupTitle)),
             h('div', { className: 'ccg-cardBody' },
               h('ol', { className: 'ccg-onboardingSteps' },
                 h('li', null, t.setupStep1), h('li', null, t.setupStep2), h('li', null, t.setupStep3)),
@@ -1431,7 +1440,7 @@
           'data-ccg-dashboard-style': dashboardStyle,
         },
           h('div', { className: 'ccg-cardHead' },
-            h('h4', { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
+            h(cardHeading, { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
             fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
             fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
             h('span', { className: 'ccg-spacer' }),
@@ -1447,7 +1456,7 @@
             props.workspace || state.usage.error === undefined || state.usage.error === null ? null
               : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${state.usage.error}`),
             h('div', { className: 'ccg-dashboardActions' },
-              h('h5', { className: 'ccg-dashboardSubTitle' }, t.dashboardQuick),
+              h(cardSubHeading, { className: 'ccg-dashboardSubTitle' }, t.dashboardQuick),
               h(Button, { variant: 'outline', size: 'sm', onClick: () => go('models') }, t.dashboardModels),
               h(Button, { variant: 'outline', size: 'sm', onClick: () => go('account') }, t.dashboardUsage),
               h(Button, { variant: 'outline', size: 'sm', onClick: () => go('settings') }, t.dashboardSettings),
@@ -1575,7 +1584,7 @@
 
         surface('overview', h('section', { className: 'ccg-card' },
           h('div', { className: 'ccg-cardHead' },
-            h('h4', { className: 'ccg-cardTitle' }, t.plan),
+            h(cardHeading, { className: 'ccg-cardTitle' }, t.plan),
             state.overrides.plan === true ? h(Tag, { tone: 'neutral' }, t.overridden) : null,
             h('span', { className: 'ccg-spacer' }),
             h('span', { className: state.phase === 'saved' ? 'ccg-ok' : 'ccg-srOnly', role: 'status', 'aria-live': 'polite' },
@@ -1606,14 +1615,14 @@
           ),
         )),
 
-        surface('account', h(UsagePanel, { t, usage: state.usage, onRefresh: () => actions.refreshUsage() })),
+        surface('account', h(UsagePanel, { t, workspace: props.workspace, usage: state.usage, onRefresh: () => actions.refreshUsage() })),
 
         // ── API key: write-only input backed by DSH's credential store ──────
         surface('settings', apiKeyCard()),
 
         // ── the switches ───────────────────────────────────────────────────
         surface('settings', h('section', { className: 'ccg-card' },
-          h('div', { className: 'ccg-cardHead' }, h('h4', { className: 'ccg-cardTitle' }, t.options)),
+          h('div', { className: 'ccg-cardHead' }, h(cardHeading, { className: 'ccg-cardTitle' }, t.options)),
           h('div', { className: 'ccg-cardBody' },
             toggle('webSearch'),
             toggle('autoSync'),
@@ -1843,7 +1852,7 @@
         if (style === 'segmented') {
           return h('div', baseAttrs,
             identityNode,
-            h('div', { className: 'ccg-windowGrid' }, ...tiles.map((item) => h('article', {
+            h('div', { className: 'ccg-windowGrid' }, ...tiles.map((item) => h('div', {
                 key: item.key, className: `ccg-windowTile${item.exceeded ? ' ccg-windowTileOver' : ''}`,
                 'data-ccg-quota-window': item.key, role: 'group', 'aria-label': item.label,
               },
@@ -1868,7 +1877,7 @@
         const circumference = 2 * Math.PI * 38
         return h('div', baseAttrs,
           identityNode,
-          h('div', { className: 'ccg-gaugeGrid' }, ...tiles.map((item) => h('article', {
+          h('div', { className: 'ccg-gaugeGrid' }, ...tiles.map((item) => h('div', {
               key: item.key, className: `ccg-gaugeTile${item.exceeded ? ' ccg-gaugeTileOver' : ''}`,
               'data-ccg-quota-window': item.key, role: 'group', 'aria-label': item.label,
             },
@@ -2878,7 +2887,7 @@
         let live = true
         const controller = typeof AbortController === 'function' ? new AbortController() : undefined
         setState((previous) => ({ phase: 'loading', report: previous.report, error: null }))
-        Promise.resolve(callBridge('/session-usage', { sessionId }, controller?.signal)).then((report) => {
+        Promise.resolve(callBridge('/session-usage', { sessionId, includeMinuteBuckets: true }, controller?.signal)).then((report) => {
           if (live) setState({ phase: 'ready', report, error: null })
         }).catch((error) => {
           if (!live || controller?.signal.aborted === true) return

@@ -45,7 +45,7 @@ function finishOf(chunks) {
   return chunks.at(-1)
 }
 
-function harness({ accounts = ACCOUNTS, keys = KEYS, script, maxAttempts, resolve } = {}) {
+function harness({ accounts = ACCOUNTS, keys = KEYS, script, maxAttempts, resolve, skipMissingCredentials } = {}) {
   const pool = createAccountPool({ accounts, now: () => 1_000_000 })
   const calls = []
   const resolvedRefs = []
@@ -71,6 +71,7 @@ function harness({ accounts = ACCOUNTS, keys = KEYS, script, maxAttempts, resolv
       })()
     },
     ...maxAttempts === undefined ? {} : { maxAttempts },
+    ...skipMissingCredentials === undefined ? {} : { skipMissingCredentials },
     instanceId: 'test-router',
   })
   return { router, pool, calls, resolvedRefs }
@@ -302,5 +303,170 @@ describe('composite multi-account stream router prototype', () => {
     assert.equal(finishOf(noEligible).reason.failure.code, 'NO_ELIGIBLE_ACCOUNT')
     assert.equal(disabled.calls.length, 0)
     assert.equal(disabled.resolvedRefs.length, 0)
+  })
+
+  it('skips a selected account with an unusable credential before upstream only when explicitly enabled', async () => {
+    for (const mode of ['undefined', 'throw', 'control']) {
+      let upstreamCalls = 0
+      const calls = []
+      const resolvedRefs = []
+      const pool = createAccountPool({ accounts: ACCOUNTS, now: () => 1_000_000 })
+      const router = createMultiAccountRouter({
+        pool,
+        skipMissingCredentials: true,
+        resolveApiKey: async (ref) => {
+          resolvedRefs.push(ref)
+          if (ref === 'PRIMARY_KEY') {
+            if (mode === 'throw') throw new Error(`credential store failed with ${KEYS.PRIMARY_KEY}`)
+            if (mode === 'control') return 'sk-primary\nmalformed'
+            return undefined
+          }
+          return KEYS[ref]
+        },
+        streamUpstream: (attempt) => {
+          upstreamCalls += 1
+          calls.push({
+            accountId: attempt.account.id,
+            apiKey: attempt.apiKey,
+            requestId: attempt.requestId,
+            attempt: attempt.attempt,
+          })
+          return (async function* () {
+            for (const chunk of textChunks(`served by ${attempt.account.id}:${attempt.request.model}`)) yield chunk
+          })()
+        },
+        instanceId: 'skip-missing-router',
+      })
+      const chunks = await collect(router.stream({ provider: MULTI_ACCOUNT_ROUTE_ID, model: 'm' }))
+      assert.equal(finishOf(chunks).reason.kind, 'stop', mode)
+      assert.equal(chunks.find((chunk) => chunk.type === 'text-delta').text, 'served by backup:m', mode)
+      assert.equal(upstreamCalls, 1, mode)
+      assert.deepEqual(calls.map((call) => call.accountId), ['backup'], mode)
+      assert.equal(calls[0].apiKey, KEYS.BACKUP_KEY, mode)
+      assert.equal(calls[0].attempt, 1, mode)
+      assert.deepEqual(resolvedRefs, ['PRIMARY_KEY', 'BACKUP_KEY'], mode)
+      assert.equal(pool.get('primary').status.state, 'ready', mode)
+      assert.equal(pool.get('backup').status.state, 'ready', mode)
+      const text = JSON.stringify(chunks)
+      assert.equal(text.includes(KEYS.PRIMARY_KEY), false, mode)
+      assert.equal(text.includes(KEYS.BACKUP_KEY), false, mode)
+      assert.equal(text.includes('credential store failed'), false, mode)
+      assert.equal(text.includes('sk-primary\\nmalformed'), false, mode)
+    }
+  })
+
+  it('reports MISSING_CREDENTIAL for every eligible account without marking any account failed', async () => {
+    let upstreamCalls = 0
+    const resolvedRefs = []
+    const pool = createAccountPool({ accounts: ACCOUNTS, now: () => 1_000_000 })
+    const router = createMultiAccountRouter({
+      pool,
+      skipMissingCredentials: true,
+      resolveApiKey: async (ref) => { resolvedRefs.push(ref); return undefined },
+      streamUpstream: async function* () {
+        upstreamCalls += 1
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+      instanceId: 'all-missing-router',
+    })
+    const chunks = await collect(router.stream({ provider: MULTI_ACCOUNT_ROUTE_ID, model: 'm' }))
+    assert.equal(chunks.length, 1)
+    assert.equal(chunks[0].type, 'finish')
+    assert.equal(chunks[0].reason.kind, 'error')
+    assert.equal(chunks[0].reason.failure.code, 'MISSING_CREDENTIAL')
+    assert.match(chunks[0].reason.failure.message, /No eligible account has a usable credential/)
+    assert.match(chunks[0].reason.failure.message, /Primary/)
+    assert.match(chunks[0].reason.failure.message, /PRIMARY_KEY/)
+    assert.match(chunks[0].reason.failure.message, /Backup/)
+    assert.match(chunks[0].reason.failure.message, /BACKUP_KEY/)
+    assert.deepEqual(resolvedRefs, ['PRIMARY_KEY', 'BACKUP_KEY'])
+    assert.equal(upstreamCalls, 0)
+    assert.deepEqual(pool.get('primary').status, { state: 'ready' })
+    assert.deepEqual(pool.get('backup').status, { state: 'ready' })
+  })
+
+  it('never skips missing credentials into cooled or unauthorized accounts', async () => {
+    const accounts = [
+      { id: 'primary', label: 'Primary', credentialRef: 'PRIMARY_KEY', priority: 0, modelRules: '*' },
+      { id: 'locked', label: 'Locked', credentialRef: 'LOCKED_KEY', priority: 1, modelRules: '*', status: { state: 'unauthorized', reason: 'unauthorized' } },
+      {
+        id: 'cooled', label: 'Cooled', credentialRef: 'COOLED_KEY', priority: 2, modelRules: '*',
+        status: { state: 'cooldown', reason: 'rate-limit', cooldownUntil: 2_000_000, lastStatus: 429, lastCode: 'RATE_LIMIT' },
+      },
+      { id: 'backup', label: 'Backup', credentialRef: 'BACKUP_KEY', priority: 3, modelRules: '*' },
+    ]
+    const keys = {
+      PRIMARY_KEY: undefined,
+      LOCKED_KEY: 'sk-locked-never-use',
+      COOLED_KEY: 'sk-cooled-never-use',
+      BACKUP_KEY: 'sk-backup-ready',
+    }
+    const h = harness({
+      accounts,
+      keys,
+      skipMissingCredentials: true,
+      resolve: async (ref) => keys[ref],
+      script: (a) => textChunks(`served by ${a.account.id}`),
+    })
+    const chunks = await collect(h.router.stream({ provider: MULTI_ACCOUNT_ROUTE_ID, model: 'm' }))
+    assert.equal(finishOf(chunks).reason.kind, 'stop')
+    assert.equal(chunks.find((chunk) => chunk.type === 'text-delta').text, 'served by backup')
+    assert.deepEqual(h.calls.map((call) => call.accountId), ['backup'])
+    assert.equal(h.pool.get('locked').status.state, 'unauthorized')
+    assert.equal(h.pool.get('cooled').status.state, 'cooldown')
+    assert.equal(h.pool.get('primary').status.state, 'ready')
+  })
+
+  it('skips a credential failure reported by the internal route before output only when opted in', async () => {
+    const missingChunks = (attempt) => [
+      { type: 'usage', usage: { inputTokens: 99, outputTokens: 0, totalTokens: 99 } },
+      {
+        type: 'finish',
+        reason: { kind: 'error', failure: { code: 'MISSING_CREDENTIAL', message: `no credential for ${attempt.apiKey}` } },
+      },
+    ]
+    const strict = harness({
+      script: (a) => a.account.id === 'primary' ? missingChunks(a) : textChunks('backup'),
+    })
+    const strictChunks = await collect(strict.router.stream({ provider: MULTI_ACCOUNT_ROUTE_ID, model: 'm' }))
+    assert.equal(finishOf(strictChunks).reason.kind, 'error')
+    assert.equal(finishOf(strictChunks).reason.failure.code, 'MISSING_CREDENTIAL')
+    assert.deepEqual(strict.calls.map((call) => call.accountId), ['primary'])
+    assert.equal(strict.pool.get('primary').status.state, 'ready')
+    assert.equal(finishOf(strictChunks).reason.failure.message.includes(KEYS.PRIMARY_KEY), false)
+
+    const lenient = harness({
+      script: (a) => a.account.id === 'primary' ? missingChunks(a) : textChunks('backup'),
+      skipMissingCredentials: true,
+    })
+    const chunks = await collect(lenient.router.stream({ provider: MULTI_ACCOUNT_ROUTE_ID, model: 'm' }))
+    assert.equal(finishOf(chunks).reason.kind, 'stop')
+    assert.deepEqual(chunks.map((chunk) => chunk.type), ['block-start', 'text-delta', 'block-end', 'usage', 'finish'])
+    assert.equal(chunks.find((chunk) => chunk.type === 'usage').usage.totalTokens, 6)
+    assert.deepEqual(lenient.calls.map((call) => call.accountId), ['primary', 'backup'])
+    assert.deepEqual(lenient.resolvedRefs, ['PRIMARY_KEY', 'BACKUP_KEY'])
+    assert.equal(lenient.pool.get('primary').status.state, 'ready')
+    assert.equal(JSON.stringify(chunks).includes(KEYS.PRIMARY_KEY), false)
+    assert.equal(JSON.stringify(chunks).includes(KEYS.BACKUP_KEY), false)
+
+    const thrown = harness({
+      script: (a) => a.account.id === 'primary'
+        ? [Object.assign(new Error('internal credential unavailable'), { code: 'INVALID_CREDENTIAL' })]
+        : textChunks('backup'),
+      skipMissingCredentials: true,
+    })
+    const thrownChunks = await collect(thrown.router.stream({ provider: MULTI_ACCOUNT_ROUTE_ID, model: 'm' }))
+    assert.equal(finishOf(thrownChunks).reason.kind, 'stop')
+    assert.deepEqual(thrown.calls.map((call) => call.accountId), ['primary', 'backup'])
+    assert.equal(thrown.pool.get('primary').status.state, 'ready')
+  })
+
+  it('rejects a non-boolean skipMissingCredentials option', () => {
+    assert.throws(() => createMultiAccountRouter({
+      pool: createAccountPool({ accounts: ACCOUNTS }),
+      resolveApiKey: async () => 'key',
+      streamUpstream: async function* () {},
+      skipMissingCredentials: 'yes',
+    }), /skipMissingCredentials must be a boolean/)
   })
 })

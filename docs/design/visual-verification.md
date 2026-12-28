@@ -65,15 +65,16 @@ runs (existing screenshots/JSON were not regenerated or overwritten).
     deprecated, 4 experimental, and the page-level `bypass` rule (skipped by
     axe for element-scoped contexts). Recorded under `wcagRules.notRun`.
   - Result (identical in dark and light): **0 WCAG A/AA violations, 0
-    serious/critical violations** across the five views. The only axe
-    violations are best-practice advisories: `aria-allowed-role` (minor,
-    3 nodes on overview) and `heading-order` (moderate, 1 node on each view) —
-    6 rule results / 8 nodes per theme. These are left open, not WCAG A/AA
-    failures; fixing them requires `src/client` changes and was reported to
-    the lead.
+    serious/critical violations and 0 violations of any rule** across the five
+    views in the 2026-12-29 real-host re-scan (65 checks passed per theme).
+    The first scan had 6 best-practice rule results / 8 nodes per theme —
+    `aria-allowed-role` (minor, 3 nodes on overview) and `heading-order`
+    (moderate, 1 node on each view); both were fixed in `src/client`
+    (workspace heading levels h3/h4, quota tiles as `div[role="group"]`) and
+    now pass.
   - `target-size` executed on every view (22/25/20/26/23 pass nodes for
     overview/models/account/settings/appearance). Passing rule nodes total
-    **1635 per theme** (335/338/276/317/369 per view).
+    **1643 per theme** (339/339/277/318/370 per view).
   - `color-contrast`: **0 violations, 71 passing nodes, 270 incomplete nodes
     per theme** (overview 53, models 55, account 57, settings 36,
     appearance 69). Incomplete reasons: `bgOverlap` 227, `pseudoContent` 30,
@@ -92,16 +93,19 @@ runs (existing screenshots/JSON were not regenerated or overwritten).
     - `reflow-<theme>.json`
     - `axe-dark.json` / `axe-light.json` (one file per theme folder; the
       axe-core 4.14.1 report)
-  - 26 files total, 1,636,592 bytes (dark 13 files / 818,982 bytes; light
-    13 files / 817,610 bytes).
+  - 26 files total, 1,620,910 bytes (dark 13 files / 811,141 bytes; light
+    13 files / 809,769 bytes). The two `axe-<theme>.json` files are the
+    2026-12-29 re-scan results (0 violations of any rule).
 
 ## What this evidence is not
 
 - Not a v0.15.0 release artifact: the frozen release predates post-0.15 main
   changes (including range filters/TUI/etc.). README labels this subsection
   explicitly as **current main, not in v0.15.0 tag**.
-- No Web-host video recording. Android/dsh-go real-device screenshots and a
-  19.793 s screen recording are archived separately in
+- No Web-host video recording is part of this 0.15-main evidence set (a separate
+  Web-host walkthrough video was recorded on 2026-12-29; see below).
+  Android/dsh-go real-device screenshots and a 19.793 s screen recording are
+  archived separately in
   [android-verification.md](android-verification.md) (vivo V2324A / Android
   17 / dsh-go 2.3.3). A later real-key follow-up verified save/refresh/usage
   and restart persistence on device; raw screenshots from that follow-up are
@@ -119,6 +123,37 @@ runs (existing screenshots/JSON were not regenerated or overwritten).
   settings dialog and other themes were not scanned by axe.
 - Still no real screen-reader pass (NVDA / VoiceOver / TalkBack); it needs a
   physical device or a human tester and cannot be automated.
-- Still no Web-host video, no onboarding completion-rate metric (no telemetry)
-  and no dsh-market directory update in this round. Android 0.15 real-device
-  evidence was not overwritten by the accessibility work.
+- No onboarding completion-rate metric (no telemetry) and no dsh-market
+  directory update in this round. Android 0.15 real-device evidence was not
+  overwritten by the accessibility work. A Web-host walkthrough video was
+  recorded separately on 2026-12-29 (see the section below).
+
+## Web host walkthrough video (post-0.16 main, 2026-12-29)
+
+`scripts/record-web-video.mjs` records the real DSH **Web** management workspace
+(not Android/dsh-go, not DSH Desktop) in a disposable `DSH_HOME` with a linked
+checkout, a loopback fixture upstream (no real key, account or browser profile),
+real headless Chrome over CDP and an ffmpeg H.264 encode:
+
+```powershell
+node scripts/record-web-video.mjs   # optional: --theme light --out <dir> --fps 15 --keep
+```
+
+Result (dark theme, 2026-12-29):
+
+- `assets/workspace-0.16-web-video/web-host-management-walkthrough.mp4` —
+  2,007,201 bytes, 37.333 s, 1440×900, H.264 High, 15/1 fps, 560 sampled
+  frames, no audio stream; SHA-256
+  `4f34dd71b70e721579c731ba8f7ac03860c51fa93a2a07652e370c4ba3367897`.
+- `assets/workspace-0.16-web-video/observations.json` — environment (DSH
+  0.4.0-rc.1, linked `@plocr/dsh-commandcode@0.16.0`, Chrome 159, ffmpeg 9.0.2,
+  gitHead `8d3a7b2`), fixture description, per-view walk timestamps, pointer
+  interactions, dashboard styles observed (`terminal`, `segmented`, `gauge`),
+  runtime exceptions 0, console errors 0.
+- Views walked: overview(terminal)@0.2s, models@4.3s, account@7.7s,
+  settings@11.3s, appearance@16.4s, overview(segmented)@20.9s,
+  overview(gauge)@27.7s, overview(terminal)@34.4s.
+- Runs cleanly after the scoped-package client-module id fix (registration id
+  `@plocr/dsh-commandcode`, matching the boot entry id); the script's combined
+  workspace selector and the overview marker order were corrected to match the
+  real DOM.

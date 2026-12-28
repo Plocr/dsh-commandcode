@@ -96,9 +96,9 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0
 - **ZDR**：**已接入**，默认关闭，详见下方第 22 问。
 - **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**仍无账号池 UI、仅支持首选协议 profile、未用两个真实账号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
 - **Go 档位实验兼容**：守门/同意/kill switch、`commandcode-go` runtime/adapter、设置页同意 UI 已接线；官方匿名目录端点筛出 70 个 Go 模型并冻结为快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）只读分类与 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均通过 HTTP 200，NDJSON→StreamChunk/usage/finish 映射已验证。仍默认关闭且需显式同意；未测纯文本 text-delta、取消/超时、错误体、图片、长输出续跑、多轮 tool-result 回传与真实宿主 retry-coordinator；旧 GOAT 账户仍判非 Go（见第 3 问与 [go-provider](design/go-provider.md)）。
-- **成本/模型分析**：0.16.0 已包含 byDay/byTurn/byHour 汇总、显式 opt-in 的 byMinute（`lib/index.js` 尚未传入 `includeMinuteBuckets`）、UTC 日期范围、范围 CSV 与面板明细、失败/重试/未上报调用事件、价格证据/新鲜度/14 天提示和条件性 `deal.expiresAt`；仍缺账户维度、真实延迟/TTFB、实际账单、后台自动重抓与节假日/特殊价格规则。
+- **成本/模型分析**：0.16.0 已包含 byDay/byTurn/byHour 汇总、显式 opt-in 的 byMinute（post-0.16 工作树已接线 `lib/index.js`/bridge/客户端请求并加 1440 行上限）、UTC 日期范围、范围 CSV 与面板明细、失败/重试/未上报调用事件、价格证据/新鲜度/14 天提示和条件性 `deal.expiresAt`；post-0.16 工作树补上可选后台价格快照刷新（`pricingRefreshEnabled`，默认关）；仍缺账户维度、真实延迟/TTFB、实际账单与节假日/特殊价格规则。
 - **TUI**：0.16.0 包含只读 `commandcode-tui`（env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试通过）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做。
-- **跨协议 Vision / 无障碍**：0.16.0 包含三协议图片预算/Go 图片拒绝审计（真实图片端到端未做）、Android 真机截图/录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图 dark/light 扫描（每个主题 65 项；WCAG A/AA 违规 0，仍有 6 条 best-practice/8 节点建议与 color-contrast incomplete）；真实读屏/Web 宿主视频/onboarding 完成率/人工 WCAG 等仍缺。详见 [roadmap](roadmap.md) 与 [docs/README](README.md)。
+- **跨协议 Vision / 无障碍**：0.16.0 包含三协议图片预算/Go 图片拒绝审计（真实图片端到端未做）、Android 真机截图/录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图 dark/light 扫描（每个主题 65 项；WCAG A/AA 违规 0，仍有 6 条 best-practice/8 节点建议与 color-contrast incomplete）；post-0.16 工作树已归档 Web 宿主走查视频（`assets/workspace-0.16-web-video/`）并修掉两类 best-practice 建议；真实读屏/onboarding 完成率/人工 WCAG 等仍缺。详见 [roadmap](roadmap.md) 与 [docs/README](README.md)。
 
 详见 [roadmap](roadmap.md)、[experimental](experimental.md)。
 

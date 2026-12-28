@@ -54,14 +54,14 @@
 - `toWireMessages` / `toWireToolName` / `toWireTools` / `toWireSystem`：工具名 `tool_search` → `search_tools`、`providerExecuted` 跳过、`tool_result` 拆为独立 `tool` turn、图片 data URL、工具输出文本块、system sections 与 ephemeral cache 等转换；输入不被修改。
 - `buildGenerateRequest(input)`：生成 `{ config, memory, taste, skills, permissionMode, threadId?, mode?, promptCache?, subagent?, params }` 信封；默认 `max_tokens=64000`、`stream:true`；只保留合法 UUID threadId 与合法 reasoning effort。
 - `parseGenerateEventLine` / `createGenerateEventParser` / `parseGenerateEventStream`：裸 NDJSON 行/增量 UTF-8 解析（跨 chunk、CRLF、无换行末行）；**不按标准 SSE 处理**。
-- `classifyGenerateHttpError(status, bodyText)`：返回保留原始 status/body 的结果，`preserveStatus: true`、`preserveBody: true`、`fallbackAllowed: false`；`GO_COMPAT_FALLBACK_POLICY` 明确：付费账号不回退 CLI 伪装、Go 不回退 Provider API、鉴权错误不回退、保留鉴权状态与 body（调用方展示时需自行脱敏）。
+- `classifyGenerateHttpError(status, bodyText)`：返回保留原始 status/body 的结果，`preserveStatus: true`、`preserveBody: true`、`fallbackAllowed: false`；`GO_COMPAT_FALLBACK_POLICY` 明确：付费账号不回退 CLI 伪装、Go 不回退 Provider API、鉴权错误不回退、保留鉴权状态与 body（调用方展示时需自行脱敏）。错误分类已细化：401 → `unauthorized`；402 → `quota-exhausted`；403 携配额文案且非 `upgrade_required` → `quota-exhausted`，否则 `forbidden`；429 携配额文案（`insufficient_quota` / `quota exhausted|exceeded|limit` / `credit balance` / `out of credits` / `billing limit` 等）→ `quota-exhausted`，否则 `rate-limit`；5xx → `server`；400 → `invalid-request`。
 
 ## 5. 测试与验证
 
 - 命令：`node --test --test-timeout=60000 tests/go-compatibility.test.mjs`。
 - 结果（2026-12-28）：**20 passed / 0 failed**。
 - 覆盖：默认关闭、未预勾选、非 Go 隐藏、`individual-go-v1` 与 `planId` 识别/冲突/未确认/blocked 的 fail-closed、显式同意参数校验、三版本匹配与任一版本变化重确认、密钥不落盘、已同意后付费账户隔离、disable 撤销、kill switch 抑制/释放、序列化往返与损坏状态拒绝、中英文风险文案、URL/头 profile、消息/工具/系统转换、请求信封、NDJSON 行/增量/UTF-8 拆分流解析、401/403 原样保留与禁止回退。
-- 相关测试（2026-12-28）：`tests/go-compatibility.test.mjs` 20 项、`tests/go-provider.test.mjs` 9 项、`tests/go-runtime.test.mjs` 8 项、`tests/go-models.test.mjs` 3 项、`tests/management-host.test.mjs` 的 Go host wiring 场景全部通过。真实 Go 账户已完成 2 次最小 `/v1/generate` 验收（见 [go-provider.md](go-provider.md)）；未执行真实纯文本/取消/401/403/429/quota/图片/多轮工具回传与真实宿主 retry 演练。全仓库测试以最近一次运行结果为准；0.15.0 隔离宿主与发布验证记录保留在前一版本文档。
+- 相关测试（2026-12-29 增补）：`tests/go-compatibility.test.mjs` 20 项、`tests/go-provider.test.mjs` **21 项**（新增纯文本流、usage 缺失/不完整、`pause_turn`/空 stop fail-closed、工具输入增量、长输出 max-tokens、401/402/403/429/quota 分类与密钥脱敏、超时/取消清理、断连 TRANSPORT、abort 收敛待处理查询、多轮 tool-result 信封、unsupported content 预检等边界）、`tests/go-runtime.test.mjs` 8 项、`tests/go-models.test.mjs` 3 项、`tests/management-host.test.mjs` 的 Go host wiring 场景全部通过。真实 Go 账户已完成 2 次最小 `/v1/generate` 验收（见 [go-provider.md](go-provider.md)）；未执行真实纯文本/取消/401/403/429/quota/图片/多轮工具回传与真实宿主 retry 演练。全仓库测试以最近一次运行结果为准；0.15.0 隔离宿主与发布验证记录保留在前一版本文档。
 
 ## 6. 接入独立 `commandcode-go` Provider 仍需的工作
 

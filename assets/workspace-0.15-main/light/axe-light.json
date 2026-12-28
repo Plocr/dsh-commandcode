@@ -84,7 +84,7 @@
     "height": 1000
   },
   "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
-  "generatedAt": "2026-12-28T13:53:57.252Z",
+  "generatedAt": "2026-12-28T22:50:02.578Z",
   "tabs": {
     "overview": {
       "tab": "overview",
@@ -94,8 +94,8 @@
         "height": 1000
       },
       "counts": {
-        "passes": 335,
-        "violations": 4,
+        "passes": 339,
+        "violations": 0,
         "incomplete": 53,
         "rulesInapplicable": 61
       },
@@ -117,13 +117,13 @@
         },
         {
           "id": "aria-allowed-role",
-          "impact": "minor",
+          "impact": null,
           "tags": [
             "cat.aria",
             "best-practice"
           ],
           "help": "ARIA role should be appropriate for the element",
-          "nodes": 31
+          "nodes": 34
         },
         {
           "id": "aria-conditional-attr",
@@ -371,13 +371,13 @@
         },
         {
           "id": "heading-order",
-          "impact": "moderate",
+          "impact": null,
           "tags": [
             "cat.semantics",
             "best-practice"
           ],
           "help": "Heading levels should only increase by one",
-          "nodes": 4
+          "nodes": 5
         },
         {
           "id": "landmark-main-is-top-level",
@@ -518,112 +518,7 @@
           "nodes": 22
         }
       ],
-      "violations": [
-        {
-          "id": "aria-allowed-role",
-          "impact": "minor",
-          "tags": [
-            "cat.aria",
-            "best-practice"
-          ],
-          "description": "Ensure role attribute has an appropriate value for the element",
-          "help": "ARIA role should be appropriate for the element",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/aria-allowed-role?application=axeAPI",
-          "nodes": [
-            {
-              "html": "<article class=\"ccg-gaugeTile\" data-ccg-quota-window=\"fiveHour\" role=\"group\" aria-label=\"5 小时窗口\">",
-              "target": [
-                "article[data-ccg-quota-window=\"fiveHour\"]"
-              ],
-              "failureSummary": null,
-              "impact": "minor",
-              "any": [
-                {
-                  "id": "aria-allowed-role",
-                  "impact": "minor",
-                  "message": "ARIA role group is not allowed for given element",
-                  "data": [
-                    "group"
-                  ]
-                }
-              ],
-              "all": [],
-              "none": []
-            },
-            {
-              "html": "<article class=\"ccg-gaugeTile\" data-ccg-quota-window=\"weekly\" role=\"group\" aria-label=\"每周窗口\">",
-              "target": [
-                "article[data-ccg-quota-window=\"weekly\"]"
-              ],
-              "failureSummary": null,
-              "impact": "minor",
-              "any": [
-                {
-                  "id": "aria-allowed-role",
-                  "impact": "minor",
-                  "message": "ARIA role group is not allowed for given element",
-                  "data": [
-                    "group"
-                  ]
-                }
-              ],
-              "all": [],
-              "none": []
-            },
-            {
-              "html": "<article class=\"ccg-gaugeTile\" data-ccg-quota-window=\"monthly\" role=\"group\" aria-label=\"月度额度\">",
-              "target": [
-                "article[data-ccg-quota-window=\"monthly\"]"
-              ],
-              "failureSummary": null,
-              "impact": "minor",
-              "any": [
-                {
-                  "id": "aria-allowed-role",
-                  "impact": "minor",
-                  "message": "ARIA role group is not allowed for given element",
-                  "data": [
-                    "group"
-                  ]
-                }
-              ],
-              "all": [],
-              "none": []
-            }
-          ]
-        },
-        {
-          "id": "heading-order",
-          "impact": "moderate",
-          "tags": [
-            "cat.semantics",
-            "best-practice"
-          ],
-          "description": "Ensure the order of headings is semantically correct",
-          "help": "Heading levels should only increase by one",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/heading-order?application=axeAPI",
-          "nodes": [
-            {
-              "html": "<h4 class=\"ccg-cardTitle\">额度概览</h4>",
-              "target": [
-                ".ccg-consoleCard > .ccg-cardHead > h4"
-              ],
-              "failureSummary": null,
-              "impact": "moderate",
-              "any": [
-                {
-                  "id": "heading-order",
-                  "impact": "moderate",
-                  "message": "Heading order invalid",
-                  "data": null
-                }
-              ],
-              "all": [],
-              "none": []
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": [
         {
           "id": "color-contrast",
@@ -741,7 +636,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">v0.15.0</span>",
+              "html": "<span class=\"ccg-muted\">v0.16.0</span>",
               "target": [
                 ".ccg-consoleActions > .ccg-muted"
               ],
@@ -957,9 +852,9 @@
               "none": []
             },
             {
-              "html": "<h4 class=\"ccg-cardTitle\">额度概览</h4>",
+              "html": "<h3 class=\"ccg-cardTitle\">额度概览</h3>",
               "target": [
-                ".ccg-consoleCard > .ccg-cardHead > h4"
+                ".ccg-consoleCard > .ccg-cardHead > h3"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -981,7 +876,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">数据时间 12月28日 21:53</span>",
+              "html": "<span class=\"ccg-muted\">数据时间 12月29日 06:49</span>",
               "target": [
                 ".ccg-cardHead > .ccg-muted"
               ],
@@ -1079,7 +974,7 @@
             {
               "html": "<span class=\"ccg-gaugeLabel\">5 小时窗口</span>",
               "target": [
-                "article[data-ccg-quota-window=\"fiveHour\"] > .ccg-gaugeLabel"
+                "div[data-ccg-quota-window=\"fiveHour\"] > .ccg-gaugeLabel"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1103,7 +998,7 @@
             {
               "html": "<p class=\"ccg-gaugeDetail\">已用 90 积分 / 上限 100 积分</p>",
               "target": [
-                "article[data-ccg-quota-window=\"fiveHour\"] > .ccg-gaugeDetail"
+                "div[data-ccg-quota-window=\"fiveHour\"] > .ccg-gaugeDetail"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1151,7 +1046,7 @@
             {
               "html": "<span class=\"ccg-gaugeLabel\">每周窗口</span>",
               "target": [
-                "article[data-ccg-quota-window=\"weekly\"] > .ccg-gaugeLabel"
+                "div[data-ccg-quota-window=\"weekly\"] > .ccg-gaugeLabel"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1175,7 +1070,7 @@
             {
               "html": "<p class=\"ccg-gaugeDetail\">用量与上限暂缺</p>",
               "target": [
-                "article[data-ccg-quota-window=\"weekly\"] > .ccg-gaugeDetail"
+                "div[data-ccg-quota-window=\"weekly\"] > .ccg-gaugeDetail"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1223,7 +1118,7 @@
             {
               "html": "<span class=\"ccg-gaugeLabel\">月度额度</span>",
               "target": [
-                "article[data-ccg-quota-window=\"monthly\"] > .ccg-gaugeLabel"
+                "div[data-ccg-quota-window=\"monthly\"] > .ccg-gaugeLabel"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1247,7 +1142,7 @@
             {
               "html": "<p class=\"ccg-gaugeDetail\">可用 4 积分 · 本期已用 66 积分</p>",
               "target": [
-                "article[data-ccg-quota-window=\"monthly\"] > .ccg-gaugeDetail"
+                "div[data-ccg-quota-window=\"monthly\"] > .ccg-gaugeDetail"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1413,9 +1308,9 @@
               "none": []
             },
             {
-              "html": "<h5 class=\"ccg-dashboardSubTitle\">快捷入口</h5>",
+              "html": "<h4 class=\"ccg-dashboardSubTitle\">快捷入口</h4>",
               "target": [
-                "h5"
+                "h4"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1533,9 +1428,9 @@
               "none": []
             },
             {
-              "html": "<h4 class=\"ccg-cardTitle\">订阅档位</h4>",
+              "html": "<h3 class=\"ccg-cardTitle\">订阅档位</h3>",
               "target": [
-                ".ccg-surface:nth-child(3) > .ccg-card > .ccg-cardHead > h4"
+                ".ccg-surface:nth-child(3) > .ccg-card > .ccg-cardHead > h3"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -1893,7 +1788,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">更新于 21:53</span>",
+              "html": "<span class=\"ccg-muted\">更新于 06:49</span>",
               "target": [
                 ".ccg-mgmtMeta > .ccg-muted"
               ],
@@ -2149,8 +2044,8 @@
         "height": 1000
       },
       "counts": {
-        "passes": 338,
-        "violations": 1,
+        "passes": 339,
+        "violations": 0,
         "incomplete": 55,
         "rulesInapplicable": 58
       },
@@ -2428,13 +2323,13 @@
         },
         {
           "id": "heading-order",
-          "impact": "moderate",
+          "impact": null,
           "tags": [
             "cat.semantics",
             "best-practice"
           ],
           "help": "Heading levels should only increase by one",
-          "nodes": 2
+          "nodes": 3
         },
         {
           "id": "label-content-name-mismatch",
@@ -2618,39 +2513,7 @@
           "nodes": 25
         }
       ],
-      "violations": [
-        {
-          "id": "heading-order",
-          "impact": "moderate",
-          "tags": [
-            "cat.semantics",
-            "best-practice"
-          ],
-          "description": "Ensure the order of headings is semantically correct",
-          "help": "Heading levels should only increase by one",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/heading-order?application=axeAPI",
-          "nodes": [
-            {
-              "html": "<h4 id=\"_r_1k_-section-preview\" class=\"ccg-cardTitle\">同步预览</h4>",
-              "target": [
-                "#_r_1k_-section-preview"
-              ],
-              "failureSummary": null,
-              "impact": "moderate",
-              "any": [
-                {
-                  "id": "heading-order",
-                  "impact": "moderate",
-                  "message": "Heading order invalid",
-                  "data": null
-                }
-              ],
-              "all": [],
-              "none": []
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": [
         {
           "id": "color-contrast",
@@ -2768,7 +2631,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">v0.15.0</span>",
+              "html": "<span class=\"ccg-muted\">v0.16.0</span>",
               "target": [
                 ".ccg-consoleActions > .ccg-muted"
               ],
@@ -2984,7 +2847,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">更新于 21:53</span>",
+              "html": "<span class=\"ccg-muted\">更新于 06:49</span>",
               "target": [
                 ".ccg-mgmtMeta > .ccg-muted"
               ],
@@ -3008,7 +2871,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-preview\" class=\"ccg-cardTitle\">同步预览</h4>",
+              "html": "<h3 id=\"_r_1k_-section-preview\" class=\"ccg-cardTitle\">同步预览</h3>",
               "target": [
                 "#_r_1k_-section-preview"
               ],
@@ -3200,7 +3063,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-models\" class=\"ccg-cardTitle\">模型管理</h4>",
+              "html": "<h3 id=\"_r_1k_-section-models\" class=\"ccg-cardTitle\">模型管理</h3>",
               "target": [
                 "#_r_1k_-section-models"
               ],
@@ -4201,8 +4064,8 @@
         "height": 1000
       },
       "counts": {
-        "passes": 276,
-        "violations": 1,
+        "passes": 277,
+        "violations": 0,
         "incomplete": 57,
         "rulesInapplicable": 57
       },
@@ -4495,13 +4358,13 @@
         },
         {
           "id": "heading-order",
-          "impact": "moderate",
+          "impact": null,
           "tags": [
             "cat.semantics",
             "best-practice"
           ],
           "help": "Heading levels should only increase by one",
-          "nodes": 4
+          "nodes": 5
         },
         {
           "id": "label-title-only",
@@ -4680,39 +4543,7 @@
           "nodes": 20
         }
       ],
-      "violations": [
-        {
-          "id": "heading-order",
-          "impact": "moderate",
-          "tags": [
-            "cat.semantics",
-            "best-practice"
-          ],
-          "description": "Ensure the order of headings is semantically correct",
-          "help": "Heading levels should only increase by one",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/heading-order?application=axeAPI",
-          "nodes": [
-            {
-              "html": "<h4 class=\"ccg-cardTitle\">账户用量</h4>",
-              "target": [
-                ".ccg-card[data-ccg-usage=\"true\"] > .ccg-cardHead > h4"
-              ],
-              "failureSummary": null,
-              "impact": "moderate",
-              "any": [
-                {
-                  "id": "heading-order",
-                  "impact": "moderate",
-                  "message": "Heading order invalid",
-                  "data": null
-                }
-              ],
-              "all": [],
-              "none": []
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": [
         {
           "id": "color-contrast",
@@ -4830,7 +4661,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">v0.15.0</span>",
+              "html": "<span class=\"ccg-muted\">v0.16.0</span>",
               "target": [
                 ".ccg-consoleActions > .ccg-muted"
               ],
@@ -5046,9 +4877,9 @@
               "none": []
             },
             {
-              "html": "<h4 class=\"ccg-cardTitle\">账户用量</h4>",
+              "html": "<h3 class=\"ccg-cardTitle\">账户用量</h3>",
               "target": [
-                ".ccg-card[data-ccg-usage=\"true\"] > .ccg-cardHead > h4"
+                ".ccg-card[data-ccg-usage=\"true\"] > .ccg-cardHead > h3"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -5070,7 +4901,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">数据时间 12月28日 21:53</span>",
+              "html": "<span class=\"ccg-muted\">数据时间 12月29日 06:49</span>",
               "target": [
                 ".ccg-cardHead > .ccg-muted"
               ],
@@ -5621,7 +5452,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">更新于 21:53</span>",
+              "html": "<span class=\"ccg-muted\">更新于 06:49</span>",
               "target": [
                 ".ccg-mgmtMeta > .ccg-muted"
               ],
@@ -5645,7 +5476,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-preview\" class=\"ccg-cardTitle\">同步预览</h4>",
+              "html": "<h3 id=\"_r_1k_-section-preview\" class=\"ccg-cardTitle\">同步预览</h3>",
               "target": [
                 "#_r_1k_-section-preview"
               ],
@@ -5837,7 +5668,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-alerts\" class=\"ccg-cardTitle\">通知</h4>",
+              "html": "<h3 id=\"_r_1k_-section-alerts\" class=\"ccg-cardTitle\">通知</h3>",
               "target": [
                 "#_r_1k_-section-alerts"
               ],
@@ -5957,7 +5788,7 @@
               "none": []
             },
             {
-              "html": "<li><span aria-hidden=\"true\">● </span><span class=\"ccg-srOnly\">未读 </span>2026/12/28 21:52:50 — 5 小时用量: 90.00% (80)</li>",
+              "html": "<li><span aria-hidden=\"true\">● </span><span class=\"ccg-srOnly\">未读 </span>2026/12/29 06:48:49 — 5 小时用量: 90.00% (80)</li>",
               "target": [
                 "li:nth-child(1)"
               ],
@@ -6001,7 +5832,7 @@
               "none": []
             },
             {
-              "html": "<li><span aria-hidden=\"true\">● </span><span class=\"ccg-srOnly\">未读 </span>2026/12/28 21:52:50 — 余额: 4.00 积分 (5)</li>",
+              "html": "<li><span aria-hidden=\"true\">● </span><span class=\"ccg-srOnly\">未读 </span>2026/12/29 06:48:49 — 余额: 4.00 积分 (5)</li>",
               "target": [
                 "li:nth-child(2)"
               ],
@@ -6045,7 +5876,7 @@
               "none": []
             },
             {
-              "html": "<li><span aria-hidden=\"true\">● </span><span class=\"ccg-srOnly\">未读 </span>2026/12/28 21:52:50 — 5 小时用量: 90.00% (80)</li>",
+              "html": "<li><span aria-hidden=\"true\">● </span><span class=\"ccg-srOnly\">未读 </span>2026/12/29 06:48:49 — 5 小时用量: 90.00% (80)</li>",
               "target": [
                 "li:nth-child(3)"
               ],
@@ -6317,8 +6148,8 @@
         "height": 1000
       },
       "counts": {
-        "passes": 317,
-        "violations": 1,
+        "passes": 318,
+        "violations": 0,
         "incomplete": 36,
         "rulesInapplicable": 60
       },
@@ -6596,13 +6427,13 @@
         },
         {
           "id": "heading-order",
-          "impact": "moderate",
+          "impact": null,
           "tags": [
             "cat.semantics",
             "best-practice"
           ],
           "help": "Heading levels should only increase by one",
-          "nodes": 4
+          "nodes": 5
         },
         {
           "id": "label-title-only",
@@ -6751,39 +6582,7 @@
           "nodes": 26
         }
       ],
-      "violations": [
-        {
-          "id": "heading-order",
-          "impact": "moderate",
-          "tags": [
-            "cat.semantics",
-            "best-practice"
-          ],
-          "description": "Ensure the order of headings is semantically correct",
-          "help": "Heading levels should only increase by one",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/heading-order?application=axeAPI",
-          "nodes": [
-            {
-              "html": "<h4 class=\"ccg-cardTitle\">API 密钥</h4>",
-              "target": [
-                "section[data-ccg-api-key=\"true\"] > .ccg-cardHead > h4"
-              ],
-              "failureSummary": null,
-              "impact": "moderate",
-              "any": [
-                {
-                  "id": "heading-order",
-                  "impact": "moderate",
-                  "message": "Heading order invalid",
-                  "data": null
-                }
-              ],
-              "all": [],
-              "none": []
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": [
         {
           "id": "color-contrast",
@@ -6901,7 +6700,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">v0.15.0</span>",
+              "html": "<span class=\"ccg-muted\">v0.16.0</span>",
               "target": [
                 ".ccg-consoleActions > .ccg-muted"
               ],
@@ -7117,9 +6916,9 @@
               "none": []
             },
             {
-              "html": "<h4 class=\"ccg-cardTitle\">API 密钥</h4>",
+              "html": "<h3 class=\"ccg-cardTitle\">API 密钥</h3>",
               "target": [
-                "section[data-ccg-api-key=\"true\"] > .ccg-cardHead > h4"
+                "section[data-ccg-api-key=\"true\"] > .ccg-cardHead > h3"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -7333,9 +7132,9 @@
               "none": []
             },
             {
-              "html": "<h4 class=\"ccg-cardTitle\">选项</h4>",
+              "html": "<h3 class=\"ccg-cardTitle\">选项</h3>",
               "target": [
-                ".ccg-surface:nth-child(2) > .ccg-card > .ccg-cardHead > h4"
+                ".ccg-surface:nth-child(2) > .ccg-card > .ccg-cardHead > h3"
               ],
               "failureSummary": null,
               "impact": "serious",
@@ -7900,8 +7699,8 @@
         "height": 1000
       },
       "counts": {
-        "passes": 369,
-        "violations": 1,
+        "passes": 370,
+        "violations": 0,
         "incomplete": 69,
         "rulesInapplicable": 63
       },
@@ -8162,13 +7961,13 @@
         },
         {
           "id": "heading-order",
-          "impact": "moderate",
+          "impact": null,
           "tags": [
             "cat.semantics",
             "best-practice"
           ],
           "help": "Heading levels should only increase by one",
-          "nodes": 4
+          "nodes": 5
         },
         {
           "id": "landmark-main-is-top-level",
@@ -8287,39 +8086,7 @@
           "nodes": 23
         }
       ],
-      "violations": [
-        {
-          "id": "heading-order",
-          "impact": "moderate",
-          "tags": [
-            "cat.semantics",
-            "best-practice"
-          ],
-          "description": "Ensure the order of headings is semantically correct",
-          "help": "Heading levels should only increase by one",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/heading-order?application=axeAPI",
-          "nodes": [
-            {
-              "html": "<h4 id=\"_r_1k_-section-sidebarQuota\" class=\"ccg-cardTitle\">侧栏额度卡</h4>",
-              "target": [
-                "#_r_1k_-section-sidebarQuota"
-              ],
-              "failureSummary": null,
-              "impact": "moderate",
-              "any": [
-                {
-                  "id": "heading-order",
-                  "impact": "moderate",
-                  "message": "Heading order invalid",
-                  "data": null
-                }
-              ],
-              "all": [],
-              "none": []
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": [
         {
           "id": "color-contrast",
@@ -8437,7 +8204,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">v0.15.0</span>",
+              "html": "<span class=\"ccg-muted\">v0.16.0</span>",
               "target": [
                 ".ccg-consoleActions > .ccg-muted"
               ],
@@ -8653,7 +8420,7 @@
               "none": []
             },
             {
-              "html": "<span class=\"ccg-muted\">更新于 21:53</span>",
+              "html": "<span class=\"ccg-muted\">更新于 06:50</span>",
               "target": [
                 ".ccg-mgmtMeta > .ccg-muted"
               ],
@@ -8677,7 +8444,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-sidebarQuota\" class=\"ccg-cardTitle\">侧栏额度卡</h4>",
+              "html": "<h3 id=\"_r_1k_-section-sidebarQuota\" class=\"ccg-cardTitle\">侧栏额度卡</h3>",
               "target": [
                 "#_r_1k_-section-sidebarQuota"
               ],
@@ -9127,7 +8894,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-composerQuota\" class=\"ccg-cardTitle\">底栏 mini 用量</h4>",
+              "html": "<h3 id=\"_r_1k_-section-composerQuota\" class=\"ccg-cardTitle\">底栏 mini 用量</h3>",
               "target": [
                 "#_r_1k_-section-composerQuota"
               ],
@@ -9780,7 +9547,7 @@
               "none": []
             },
             {
-              "html": "<h4 id=\"_r_1k_-section-appearance\" class=\"ccg-cardTitle\">仪表盘风格</h4>",
+              "html": "<h3 id=\"_r_1k_-section-appearance\" class=\"ccg-cardTitle\">仪表盘风格</h3>",
               "target": [
                 "#_r_1k_-section-appearance"
               ],
@@ -10201,8 +9968,8 @@
   },
   "summary": {
     "tabs": 5,
-    "violationRules": 6,
-    "violationNodes": 8,
+    "violationRules": 0,
+    "violationNodes": 0,
     "wcagA_AA": {
       "rules": 0,
       "nodes": 0
@@ -10222,6 +9989,6 @@
     "targetSizeExecuted": true,
     "incompleteRules": 5,
     "incompleteNodes": 270,
-    "passesNodes": 1635
+    "passesNodes": 1643
   }
 }

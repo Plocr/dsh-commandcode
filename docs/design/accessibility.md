@@ -67,13 +67,16 @@ certification.
       serious/critical violations** of any rule across the 5 views in each
       theme. `target-size` executed on every view (22/25/20/26/23 pass nodes
       for overview/models/account/settings/appearance; 0 violations).
-    - Best-practice advisories (not WCAG A/AA, left open): **6 rule results /
-      8 nodes per theme** — `aria-allowed-role` (minor, 3 nodes on overview:
+    - Best-practice advisories: **0 violations of any rule** in the
+      2026-12-29 real-host re-scan (dark and light; 65 checks passed per
+      theme). The first scan had 6 best-practice rule results / 8 nodes per
+      theme — `aria-allowed-role` (minor, 3 nodes on overview:
       `<article role="group">` gauge tiles) and `heading-order` (moderate,
       1 node on each view: `<h4>` card titles after the `<h2>` console title).
-      Both are best-practice rules; fixing them needs `src/client` changes,
-      which are outside this script/doc/test round and have been reported to
-      the lead.
+      `src/client` was fixed (workspace cards/sections follow the host
+      heading level h3/h4; quota tiles are `div[role="group"]`) and both
+      rules now pass. The archived `axe-<theme>.json` files are from this
+      re-scan.
     - `color-contrast` rule: **0 violations, 71 passing nodes and 270
       incomplete nodes per theme** (overview 53, models 55, account 57,
       settings 36, appearance 69). axe marks them incomplete (not pass) with
@@ -81,8 +84,8 @@ certification.
       `shortTextContent` (5), `emptyValue` (1); it cannot resolve the effective
       background for those nodes. Contrast evidence therefore remains the
       computed 145-sample probe above, not an axe pass.
-    - Passing rule nodes: **1635 per theme** — per view 335 / 338 / 276 / 317 /
-      369 for overview / models / account / settings / appearance.
+    - Passing rule nodes: **1643 per theme** — per view 339 / 339 / 277 / 318 /
+      370 for overview / models / account / settings / appearance.
     - Archived: `assets/workspace-0.15-main/dark/axe-dark.json` and
       `assets/workspace-0.15-main/light/axe-light.json` (full violations,
       incomplete nodes with axe reason data, summarized passes, inapplicable
@@ -115,9 +118,11 @@ certification.
 - Primary interactive primitives already have visible focus styling in the
   generated CSS; inputs intentionally replace the outline with a border-color
   focus cue, while buttons/tabs/switches/checkboxes keep an outline.
-- The only axe violations are the best-practice advisories listed above
-  (`aria-allowed-role`, `heading-order`); they are not WCAG 2.0/2.1/2.2 A/AA
-  failures and remain open.
+- The first axe scan's only violations were two best-practice advisories
+  (`aria-allowed-role`, `heading-order`, 6 rule results / 8 nodes per theme);
+  they were never WCAG 2.0/2.1/2.2 A/AA failures, and after the `src/client`
+  fixes the 2026-12-29 re-scan reports **0 violations of any rule** in both
+  themes.
 
 ## Still missing / limits
 

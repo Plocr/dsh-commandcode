@@ -37,10 +37,10 @@
 
 ## 0.15.0 发布包未交付、post-0.15 main 已推进/剩余（继续规划）
 
-- **成本/模型分析**：post-0.15 main 已实现 byDay/byTurn/byHour（byMinute opt-in）、范围 periods、范围/CSV 行、events/unreportedCalls、outcome/error/retry/streamSpan、价格快照 freshness/14天提示与未知 schedule 修复；仍缺账户维度（事件无 serving-account）、真实请求延迟/TTFB（仅流记录跨度）、实际账单费用、`byMinute` host 接线、自动后台快照重抓、当前目录 `deal.expiresAt` 与节假日/特殊价格规则。
+- **成本/模型分析**：post-0.15 main 已实现 byDay/byTurn/byHour（byMinute opt-in）、范围 periods、范围/CSV 行、events/unreportedCalls、outcome/error/retry/streamSpan、价格快照 freshness/14天提示与未知 schedule 修复；post-0.16 工作树补上 `byMinute` host 接线（`lib/index.js`/bridge 请求级 opt-in + 客户端任务用量请求 + 1440 行上限）与可选后台价格快照刷新（`pricingRefreshEnabled`，默认关，14 天新鲜度/6 小时冷却，仅读公共目录，不改写生成路由；`tests/pricing-refresh.test.mjs`/`tests/session-usage-host.test.mjs`）；仍缺账户维度（事件无 serving-account）、真实请求延迟/TTFB（仅流记录跨度）、实际账单费用、当前目录 `deal.expiresAt` 与节假日/特殊价格规则。
 - **TUI**：post-0.15 main 已实现 `commandcode-tui`（只读、env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 宿主集成未做。
 - **跨协议 Vision 审计**：post-0.15 main 已有三协议图片预算/能力测试、Go 图片前置拒绝、内联 MIME/严格 base64 校验；真实图片端到端与 Go CLI 图片路径未验收。
-- **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（每个主题 65 项检查，0 WCAG A/AA 违规，仍有 6 条 best-practice/8 节点建议与 color-contrast incomplete）；仍缺真实读屏、Web 宿主视频、onboarding 完成率、dsh-market 更新与人工 WCAG 全扫描。
+- **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（每个主题 65 项检查，0 WCAG A/AA 违规）；post-0.16 工作树归档 Web 宿主 37.333s 走查视频（`assets/workspace-0.16-web-video/`，`scripts/record-web-video.mjs`，loopback fixture）并修掉两类 best-practice 建议（工作区卡片标题按层级 h3/h4、配额瓦片改 `div[role=group]`）；仍缺真实读屏、onboarding 完成率、dsh-market 更新与人工 WCAG 全扫描。
 - **npm 正式分发（0.16.0 已解决）**：0.16.0 已发布 `@plocr/dsh-commandcode@0.16.0` 到 npm 并同步 GitHub Release；无 scope 的 `dsh-commandcode` 0.3.0 仍属于 `code_tin` 的另一项目。后续只需补记发布后 workflow 与真实宿主 npm 更新验收。
 - **宿主与设备验证扩展**：0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI（run `52197020355`）与 tag Release workflow（run `52198160587`）已通过；**真实 Desktop 会话 0.15 复验仍待验证**；Android 真机 0.15 复验已在发布后补做（vivo V2324A / Android 17 / dsh-go 2.3.3；真实 GOAT Key 保存/刷新/账户用量/重启持久化见 [Android 真机复验](design/android-verification.md)，仍未覆盖浏览器授权/真实账单/Go 订阅/Key 撤销）；后续扩展 DSH 0.4 后续/0.5 预发布适配与更多 dsh-go 机型/版本（见 [compatibility](compatibility.md)）。
 - **dsh-go 上游设置页跟进**：跟进 [dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)，修复后验证标准 `apiKey` 字段渲染；当前继续用原生「新手引导」。

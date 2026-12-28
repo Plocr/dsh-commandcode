@@ -88,14 +88,17 @@ later versioned release includes this work.
 
 ## Still missing from the objective
 
-- no automatic background refetch/repair is wired yet: the pure
-  `pricingRefreshDecision` helper exists, but `lib/index.js` still only
-  detects expiry and the UI prompts a manual catalog refresh (plus any
-  normal sync the user configured). Wiring needs the host to track
-  `lastAttemptAt`/`inFlight`, call the helper with the same `capturedAt` used
-  for `pricingContext`, and start the existing catalog refresh when
-  `action === 'refresh'`; missing vendor price facts remain unknown rather
-  than guessed. No timer/network refresh was added by this step;
+- background snapshot refresh is wired behind an opt-in config but disabled
+  by default: `lib/index.js` adds `pricingRefreshEnabled` (default `false`)
+  and `createPricingRefreshLoop` (single-flight, unref'd timer, 15s first
+  delay, 6h cooldown interval, stops on dispose). It calls the pure
+  `pricingRefreshDecision` with the same evidence timestamp as
+  `pricingContext`, records the attempt before I/O, and on `refresh` runs
+  `refreshPricingSnapshot()` reading only the public catalog and persisting
+  refreshed economics/facts; it never rewrites generated routes and leaves the
+  previous snapshot on failure. With the default `false` the UI still prompts
+  a manual catalog refresh (plus any configured normal sync). Missing vendor
+  price facts remain unknown rather than guessed;
 - the catalog itself does not supply a machine-readable `expiresAt` today,
   so production Models rows still have no absolute discount deadline; the
   snapshot client/UI supports one when upstream provides it. There is no

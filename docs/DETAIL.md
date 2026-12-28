@@ -141,6 +141,7 @@ The compact usage panel, the **Models & tier** panel, and the updated **Quick st
 | `plan` | `goat` | Subscription tier used for generated routes (`goat`, `pro`, `max`). |
 | `autoSync` | `true` | Create and refresh routes on load and on the configured interval. |
 | `autoSyncIntervalMs` | 21600000 | Auto-sync cadence, at least 60000 ms. |
+| `pricingRefreshEnabled` | `false` | Background refresh of a stale (>14 days) official pricing snapshot: reads only the public catalog, 6h cooldown, never rewrites generated routes. |
 | `pruneOtherPlans` | `true` | After a sync, remove this plugin's generated routes for other tiers. |
 | `targetApiKeyEnv` | `COMMANDCODE_API_KEY` | Credential reference used by generated routes and native surfaces. |
 | `webSearch` | `false` | Back `web_search` with this account. |

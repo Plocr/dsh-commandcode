@@ -55,8 +55,18 @@ or printed by these checks.
   the verified model catalog is missing, exposes withdraw-consent and kill
   switch/release buttons, shows version-change re-consent, and shows llm/
   registration errors. No Go marketing is added to README/market keywords.
-- `tests/go-provider.test.mjs` — 9 tests using a fake fetch, fake NDJSON
+- `tests/go-provider.test.mjs` — 21 tests using a fake fetch, fake NDJSON
   streams, fake timers and the real `lib/go-compatibility.js` guard/helpers.
+  Beyond the original 9 core cases they cover: pure text-delta split across
+  byte boundaries; empty stop / missing tool call / `pause_turn` failing closed
+  (never auto-continue); missing/incomplete usage never inventing figures; long
+  multi-chunk output closed on max-tokens; complete tool-call emitted once and
+  invalid arguments rejected; 401/402/403/429/quota classification with echoed
+  credential redaction on every failure surface; stalled fetch/stream timeout
+  and abort cleanup; dropped connection as TRANSPORT with the partial block
+  kept; abort settling pending credential/catalog lookups; multi-turn
+  assistant tool-call + tool-result envelope mapping; unsupported
+  content/role/system preflight rejection before key resolution or fetch.
 - `tests/go-models.test.mjs` — 3 tests: snapshot provenance/filter/frozen
   invariants, default adapter catalog/listModels/resolveModel metadata with
   fail-closed unknown models, and runtime registration only after consent with
@@ -157,7 +167,9 @@ never printed, logged or written to the repository) and verified headers:
 Not yet exercised live: a plain `text-delta` response (both real probes used
 reasoning/tool output; unit tests cover text translation), caller cancellation
 mid-stream, 401/403/429/quota error bodies, image inputs, long-output
-continuation/pause-turn, and a real multi-turn tool-result round trip.
+continuation/pause-turn, and a real multi-turn tool-result round trip. Local
+boundary tests now cover every one of these shapes against fake streams (see
+`tests/go-provider.test.mjs` above), but the live vendor matrix is still open.
 
 ## Verified DSH 0.4.0-rc.1 adapter contract
 

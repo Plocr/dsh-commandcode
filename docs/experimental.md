@@ -11,7 +11,7 @@
 | 价格快照自动过期检查 | **0.16.0 已纳入 freshness/14 天提示与纯函数决策** | — | 提示/检测可用；后台重抓未接线 | 仅当目录提供机器可读 `deal.expiresAt` 时显示到期；未知/节假日 schedule 保持未知 |
 | 独立 TUI | **0.16.0 已纳入 `commandcode-tui`** | — | 可用（只读、env Key、`--once`/交互/`--snapshot`） | 模拟 raw-TTY 测试通过；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做 |
 | 跨协议 Vision 审计 | **0.16.0 已纳入审计与 Go 图片拒绝** | — | 能力/预算纯函数与前置拒绝可用 | 真实图片端到端与 Go CLI 图片路径未验收 |
-| P2 截图 / 视频 / 无障碍 | **0.16.0 已纳入** | — | 证据/自动扫描可用；非运行时开关 | Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距、axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；真实读屏/Web 宿主视频/onboarding 完成率/人工 WCAG 未覆盖 |
+| P2 截图 / 视频 / 无障碍 | **0.16.0 已纳入** | — | 证据/自动扫描可用；非运行时开关 | Android 真机截图+19.793s 录屏、Web 宿主 37.333s 走查视频（`assets/workspace-0.16-web-video/`）、真实宿主 reflow/文本间距、axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规；best-practice 建议已修）；真实读屏/onboarding 完成率/人工 WCAG 未覆盖 |
 
 ## Go 档位实验兼容（默认关闭原型已接真实目录与真实请求验收，完整矩阵仍缺）
 
@@ -37,7 +37,7 @@
 - **价格快照自动过期检查**：post-0.15 main 已实现 freshness/14 天提示与纯函数刷新决策；后台自动重抓未接线，当前目录无 `deal.expiresAt`。
 - **TUI**：post-0.15 main 已实现 `commandcode-tui`（只读、env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试通过）；真实 OS PTY/ConPTY resize 与 DSH session/模型/go runtime 宿主集成未做。
 - **跨协议 Vision 审计**：post-0.15 main 已有三协议图片预算审计、Go 图片前置拒绝与内联图片 MIME/严格 base64 校验；真实图片端到端与 Go CLI 图片路径未验收。
-- **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图/19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；真实读屏、Web 宿主视频、onboarding 完成率与人工 WCAG 全扫描仍未做。
+- **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图/19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；post-0.16 工作树归档 Web 宿主走查视频（`assets/workspace-0.16-web-video/`，`scripts/record-web-video.mjs`）并修掉 axe best-practice 建议（heading-order / aria-allowed-role）；真实读屏、onboarding 完成率与人工 WCAG 全扫描仍未做。
 - **npm 正式分发**：0.16.0 已切换为 `@plocr/dsh-commandcode` 并通过 `NPM_TOKEN` 发布到 npm；无 scope 的 `dsh-commandcode` 仍属于 `code_tin` 的另一个项目，0.15.0 及更早仅通过 GitHub Release 发布。
 
 ## 实验特性的发布约束（如果将来引入）

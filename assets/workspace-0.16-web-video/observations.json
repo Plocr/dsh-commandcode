@@ -1,0 +1,246 @@
+{
+  "capturedAt": "2026-12-28T22:45:48.017Z",
+  "scope": "Real DSH Web host (not Android/dsh-go and not DSH Desktop) in a disposable DSH_HOME; loopback fixture only; no real API key, account, or browser profile.",
+  "command": "node scripts/record-web-video.mjs",
+  "environment": {
+    "os": "win32 node x64",
+    "node": "v24.15.0",
+    "dsh": "0.4.0-rc.1",
+    "plugin": "@plocr/dsh-commandcode@0.16.0 (linked checkout)",
+    "gitHead": "8d3a7b2",
+    "browser": "Chrome/159.0.8154.113",
+    "ffmpeg": "ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "viewport": "1440x900",
+    "deviceScaleFactor": 1,
+    "themeRequested": "dark",
+    "hostDarkTheme": true,
+    "network": "127.0.0.1 loopback only"
+  },
+  "fixture": {
+    "server": "scripts/fixture-server.mjs",
+    "models": [
+      "Fixture Reasoner",
+      "Fixture Vision"
+    ],
+    "account": "offline-fixture / Fixture",
+    "quota": "synthetic fixture: 5h 90/100, monthly 66/70 (4 remaining)",
+    "credential": "COMMANDCODE_API_KEY=synthetic offline fixture string only; never displayed or persisted by the UI in this run"
+  },
+  "recording": {
+    "method": "CDP Page.startScreencast (JPEG quality 85, max 1440x900) sampled at constant fps; ffmpeg libx264 MP4",
+    "sampleFps": 15,
+    "screencastFramesReceived": 545,
+    "sampledFrames": 560,
+    "realElapsedSeconds": 37.34,
+    "interactions": {
+      "sidebarEntryClicked": true,
+      "previewDismissed": true,
+      "onboarding": {
+        "present": true,
+        "skippedBeforeRecording": true
+      },
+      "tabClicks": [
+        "models",
+        "account",
+        "settings",
+        "appearance"
+      ],
+      "dashboardStylesObserved": [
+        "terminal",
+        "segmented",
+        "gauge",
+        "terminal"
+      ],
+      "settingsScroll": {
+        "method": "CDP Input.dispatchMouseEvent mouseWheel",
+        "before": 0,
+        "after": 480,
+        "returned": 0,
+        "clientHeight": 900,
+        "scrollHeight": 1484,
+        "overflowY": "auto"
+      },
+      "screenshotsTaken": 0,
+      "apiKey": "Synthetic environment fallback only; no key entered, revealed, or saved through the UI."
+    },
+    "views": [
+      {
+        "view": "overview",
+        "approxStartSeconds": 0.2,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "terminal",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardTerminal",
+          "progressbars": 2,
+          "knownProgressbars": 2
+        },
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      },
+      {
+        "view": "models",
+        "approxStartSeconds": 4.3,
+        "evidence": [
+          "模型管理",
+          "Fixture Reasoner",
+          "Fixture Vision"
+        ]
+      },
+      {
+        "view": "account",
+        "approxStartSeconds": 7.7,
+        "evidence": [
+          "账户用量",
+          "Fixture",
+          "5 小时窗口",
+          "月度额度",
+          "本期请求"
+        ]
+      },
+      {
+        "view": "settings",
+        "approxStartSeconds": 11.3,
+        "evidence": [
+          "API 密钥",
+          "更换密钥",
+          "验证密钥",
+          "选项",
+          "自动创建与同步",
+          "插件更新"
+        ]
+      },
+      {
+        "view": "appearance",
+        "approxStartSeconds": 16.4,
+        "evidence": {
+          "options": [
+            "terminal",
+            "segmented",
+            "gauge"
+          ],
+          "activeOption": "terminal",
+          "labels": [
+            "终端仪表 正在使用 阈值行、等宽数字、三格概览",
+            "62% 34% 51% 分段看板 三栏周期卡、同尺度条、重置倒计时",
+            "62% 34% 51% 周期仪表 周期环、中心读数、周期明细"
+          ]
+        }
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 20.9,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "segmented",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardVariant ccg-dashboardSegmented",
+          "progressbars": 3,
+          "knownProgressbars": 2
+        },
+        "selectedFromAppearance": "segmented",
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 27.7,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "gauge",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardVariant ccg-dashboardGauge",
+          "progressbars": 3,
+          "knownProgressbars": 2
+        },
+        "selectedFromAppearance": "gauge",
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 34.4,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "terminal",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardTerminal",
+          "progressbars": 2,
+          "knownProgressbars": 2
+        },
+        "selectedFromAppearance": "terminal",
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      }
+    ]
+  },
+  "video": {
+    "file": "web-host-management-walkthrough.mp4",
+    "bytes": 2007201,
+    "sha256": "4f34dd71b70e721579c731ba8f7ac03860c51fa93a2a07652e370c4ba3367897",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "containerLongName": "QuickTime / MOV",
+    "durationSeconds": 37.333333,
+    "width": 1440,
+    "height": 900,
+    "codec": "h264",
+    "profile": "High",
+    "pixelFormat": "yuvj420p",
+    "rFrameRate": "15/1",
+    "avgFrameRate": "15/1",
+    "frameCount": 560,
+    "bitRate": 430114,
+    "audioStreams": 0
+  },
+  "notCovered": [
+    "Android / dsh-go real-device shell and DSH Desktop native shell (covered by separate evidence)",
+    "Real account login, browser authorization callback, real API key entry/validation/clearing, real billing or quota",
+    "Model publish / sync mutations against a real provider (only fixture-backed management views and appearance presets are recorded)",
+    "Command Code quick-start onboarding slides (present on the fresh profile, skipped with the real skip button before recording)",
+    "Light theme in this recording (theme is pinned; post-0.15 screenshots cover dark/light separately)",
+    "Viewport/zoom reflow variants and touch/mobile input",
+    "Audio narration or music (video is silent)",
+    "DSH host Settings dialog and non-Command Code pages"
+  ],
+  "runtime": {
+    "uncaughtRuntimeExceptions": 0,
+    "consoleErrors": 0,
+    "exceptionSamples": [],
+    "consoleErrorSamples": []
+  },
+  "cleanup": {
+    "fixture": {
+      "pid": 31772,
+      "stopped": true,
+      "exitCode": null
+    },
+    "host": {
+      "pid": 35200,
+      "stopped": true,
+      "exitCode": null
+    },
+    "chrome": {
+      "pid": 34952,
+      "stopped": true,
+      "exitCode": null
+    },
+    "temporaryDirectoryRemoved": true,
+    "keptScratch": false
+  }
+}

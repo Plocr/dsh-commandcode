@@ -77,6 +77,92 @@ function finalChunk(chunks) {
   return chunks.at(-1)
 }
 
+function bytesStream(text, sizes = [1]) {
+  const bytes = new TextEncoder().encode(text)
+  return new ReadableStream({
+    start(controller) {
+      let offset = 0
+      let index = 0
+      while (offset < bytes.length) {
+        const size = sizes[index % sizes.length]
+        index += 1
+        controller.enqueue(bytes.subarray(offset, offset + size))
+        offset += size
+      }
+      controller.close()
+    },
+  })
+}
+
+function fakeTimer() {
+  let next = 0
+  const timers = new Map()
+  const cleared = []
+  const scheduled = []
+  return {
+    setTimeout(callback, ms) {
+      const id = ++next
+      timers.set(id, { callback, ms })
+      scheduled.push({ id, ms })
+      return id
+    },
+    clearTimeout(id) {
+      cleared.push(id)
+      timers.delete(id)
+    },
+    fireDue() {
+      for (const [id, timer] of [...timers]) {
+        timers.delete(id)
+        timer.callback()
+      }
+    },
+    get pending() { return timers.size },
+    cleared,
+    scheduled,
+  }
+}
+
+function controlledBody(initialChunks, { failWith } = {}) {
+  const encoder = new TextEncoder()
+  let index = 0
+  const state = { cancelCalls: 0, releaseCalls: 0, reads: 0 }
+  const reader = {
+    async read() {
+      state.reads += 1
+      if (index < initialChunks.length) {
+        const chunk = initialChunks[index]
+        index += 1
+        return { done: false, value: typeof chunk === 'string' ? encoder.encode(chunk) : chunk }
+      }
+      if (failWith !== undefined) throw failWith
+      return new Promise(() => {})
+    },
+    cancel() {
+      state.cancelCalls += 1
+      return Promise.resolve()
+    },
+    releaseLock() {
+      state.releaseCalls += 1
+    },
+  }
+  return { state, body: { getReader() { return reader } } }
+}
+
+async function waitFor(predicate, label = 'condition') {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.fail(`timed out waiting for ${label}`)
+}
+
+function bounded(promise, ms = 1500, label = 'operation') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), ms)),
+  ])
+}
+
 describe('commandcode-go LlmAdapter prototype', () => {
   it('is denied without an opt-in guard, a Go account, or while kill-switched, before key resolution or fetch', async () => {
     for (const scenario of ['no-guard', 'consent', 'kill-switch', 'not-go']) {
@@ -323,5 +409,553 @@ describe('commandcode-go LlmAdapter prototype', () => {
     assert.equal(finalChunk(unknown).reason.failure.code, 'UNKNOWN_MODEL')
     assert.equal(fetchCalls, 0)
     assert.equal(keyCalls, 0, 'option/model refusal happens before a credential is read')
+  })
+
+  it('streams a pure text-delta response split across byte boundaries without reasoning or tool blocks', async () => {
+    const wire = ndjson([
+      { type: 'start' },
+      { type: 'start-step' },
+      { type: 'text-start' },
+      { type: 'text-delta', text: '你' },
+      { type: 'text-delta', text: '好，' },
+      { type: 'text-delta', text: 'world' },
+      { type: 'text-end' },
+      {
+        type: 'finish', finishReason: 'stop',
+        totalUsage: {
+          inputTokens: 12, outputTokens: 3, cacheReadTokens: 2,
+          inputTokenDetails: { noCacheTokens: 10 },
+        },
+      },
+    ]).slice(0, -1)
+    let fetchCalls = 0
+    const adapter = adapterFor(async () => {
+      fetchCalls += 1
+      return new Response(bytesStream(wire, [1, 2, 3, 5, 8, 13, 21]), { status: 200 })
+    })
+    const chunks = await collect(adapter.stream(request()))
+    assert.equal(fetchCalls, 1)
+    assert.deepEqual(chunks.map((chunk) => chunk.type), [
+      'block-start', 'text-delta', 'text-delta', 'text-delta', 'block-end', 'usage', 'finish',
+    ])
+    assert.equal(chunks[0].blockType, 'text')
+    assert.deepEqual(chunks.slice(1, 4).map((chunk) => chunk.text), ['你', '好，', 'world'])
+    assert.deepEqual(chunks[4], { type: 'block-end', index: 0, block: { type: 'text', text: '你好，world' } })
+    assert.deepEqual(chunks[5].usage, { inputTokens: 10, outputTokens: 3, totalTokens: 15, cacheReadTokens: 2 })
+    assert.deepEqual(chunks[6].reason, { kind: 'stop' })
+    assert.equal(JSON.stringify(chunks).includes('reasoning'), false)
+    assert.equal(JSON.stringify(chunks).includes('tool-call'), false)
+
+    const deltaOnly = adapterFor(async () => new Response(streamOf([
+      ndjson([
+        { type: 'text-delta', text: 'A' },
+        { type: 'text-delta', text: 'B' },
+        { type: 'finish', finishReason: 'stop' },
+      ]),
+    ]), { status: 200 }))
+    const deltaChunks = await collect(deltaOnly.stream(request()))
+    assert.deepEqual(deltaChunks.map((chunk) => chunk.type), [
+      'block-start', 'text-delta', 'text-delta', 'block-end', 'finish',
+    ])
+    assert.equal(deltaChunks[3].block.text, 'AB')
+    assert.equal(deltaChunks.some((chunk) => chunk.type === 'usage'), false, 'missing usage stays absent')
+    assert.deepEqual(finalChunk(deltaChunks).reason, { kind: 'stop' })
+  })
+
+  it('fails closed on empty content or missing tool calls and never auto-continues pause_turn', async () => {
+    const cases = [
+      [[{ type: 'text-start' }, { type: 'text-end' }, { type: 'finish', finishReason: 'stop' }], 'EMPTY_RESPONSE'],
+      [[{ type: 'finish', finishReason: 'length' }], 'EMPTY_RESPONSE'],
+      [[
+        { type: 'tool-input-start', toolCallId: 'tu_1', toolName: 'ping' },
+        { type: 'tool-input-delta', toolCallId: 'tu_1', delta: '{' },
+        { type: 'tool-input-end', toolCallId: 'tu_1' },
+        { type: 'finish', finishReason: 'tool_calls' },
+      ], 'MALFORMED_RESPONSE'],
+    ]
+    for (const [events, expectedCode] of cases) {
+      let fetchCalls = 0
+      const adapter = adapterFor(async () => {
+        fetchCalls += 1
+        return new Response(streamOf([ndjson(events)]), { status: 200 })
+      })
+      const chunks = await collect(adapter.stream(request()))
+      assert.equal(fetchCalls, 1)
+      assert.equal(finalChunk(chunks).type, 'finish')
+      assert.equal(finalChunk(chunks).reason.kind, 'error', expectedCode)
+      assert.equal(finalChunk(chunks).reason.failure.code, expectedCode)
+      assert.equal(JSON.stringify(chunks).includes(SECRET), false)
+    }
+
+    let pauseFetchCalls = 0
+    const paused = adapterFor(async () => {
+      pauseFetchCalls += 1
+      return new Response(streamOf([ndjson([
+        { type: 'text-delta', text: 'partial' },
+        { type: 'finish', finishReason: 'pause_turn' },
+      ])]), { status: 200 })
+    })
+    const pauseChunks = await collect(paused.stream(request()))
+    assert.equal(pauseFetchCalls, 1, 'pause_turn must not trigger an automatic continuation request')
+    assert.equal(pauseChunks.some((chunk) => chunk.type === 'block-end'
+      && chunk.block.type === 'text' && chunk.block.text === 'partial'), true)
+    assert.equal(finalChunk(pauseChunks).reason.kind, 'error')
+    assert.equal(finalChunk(pauseChunks).reason.failure.code, 'GO_COMPAT_INCOMPLETE_TURN')
+  })
+
+  it('handles missing and incomplete usage without emitting duplicate or invented figures', async () => {
+    const scenario = async (events) => {
+      const adapter = adapterFor(async () => new Response(streamOf([ndjson(events)]), { status: 200 }))
+      return await collect(adapter.stream(request()))
+    }
+
+    const fromStep = await scenario([
+      { type: 'text-delta', text: 'ok' },
+      { type: 'finish-step', usage: { inputTokens: 10, outputTokens: 2, cacheWriteTokens: 3 } },
+      { type: 'finish', finishReason: 'stop' },
+    ])
+    assert.deepEqual(fromStep.filter((chunk) => chunk.type === 'usage').map((chunk) => chunk.usage), [
+      { inputTokens: 10, outputTokens: 2, cacheWriteTokens: 3, totalTokens: 15 },
+    ])
+    assert.deepEqual(finalChunk(fromStep).reason, { kind: 'stop' })
+
+    const partial = await scenario([
+      { type: 'text-delta', text: 'ok' },
+      { type: 'finish-step', usage: { inputTokens: 10, outputTokens: 2 } },
+      { type: 'finish', finishReason: 'stop', totalUsage: { outputTokens: 4 } },
+    ])
+    assert.deepEqual(partial.filter((chunk) => chunk.type === 'usage').map((chunk) => chunk.usage), [
+      { inputTokens: 0, outputTokens: 4, totalTokens: 4 },
+    ])
+
+    const emptyTotalFallsBack = await scenario([
+      { type: 'text-delta', text: 'ok' },
+      { type: 'finish-step', usage: { inputTokens: 7, outputTokens: 1 } },
+      { type: 'finish', finishReason: 'stop', totalUsage: {} },
+    ])
+    assert.deepEqual(emptyTotalFallsBack.filter((chunk) => chunk.type === 'usage').map((chunk) => chunk.usage), [
+      { inputTokens: 7, outputTokens: 1, totalTokens: 8 },
+    ])
+    assert.equal(emptyTotalFallsBack.filter((chunk) => chunk.type === 'usage').length, 1)
+
+    const none = await scenario([
+      { type: 'text-delta', text: 'ok' },
+      { type: 'finish', finishReason: 'stop' },
+    ])
+    assert.equal(none.some((chunk) => chunk.type === 'usage'), false)
+    assert.deepEqual(finalChunk(none).reason, { kind: 'stop' })
+  })
+
+  it('streams a long multi-chunk text output and closes it on max-tokens without truncation', async () => {
+    const pieces = Array.from({ length: 1500 }, (_, index) => `片段${index % 10}:${'x'.repeat(16)}`)
+    const events = [
+      { type: 'text-start' },
+      ...pieces.map((text) => ({ type: 'text-delta', text })),
+      { type: 'text-end' },
+      { type: 'finish', finishReason: 'length', totalUsage: { inputTokens: 100, outputTokens: 1500 } },
+    ]
+    const expected = pieces.join('')
+    let fetchCalls = 0
+    const adapter = adapterFor(async () => {
+      fetchCalls += 1
+      return new Response(bytesStream(ndjson(events), [7, 19, 113, 409]), { status: 200 })
+    })
+    const chunks = await collect(adapter.stream(request()))
+    assert.equal(fetchCalls, 1)
+    const textDeltas = chunks.filter((chunk) => chunk.type === 'text-delta')
+    assert.equal(textDeltas.length, pieces.length)
+    assert.equal(textDeltas.map((chunk) => chunk.text).join(''), expected)
+    const blockEnd = chunks.find((chunk) => chunk.type === 'block-end' && chunk.block.type === 'text')
+    assert.equal(blockEnd.block.text.length, expected.length)
+    assert.equal(blockEnd.block.text, expected)
+    assert.deepEqual(finalChunk(chunks).reason, { kind: 'max-tokens' })
+    assert.equal(chunks.at(-1), finalChunk(chunks), 'nothing follows finish')
+  })
+
+  it('emits tool calls once from complete tool-call events and rejects invalid arguments', async () => {
+    const wire = ndjson([
+      { type: 'text-delta', text: 'pre' },
+      { type: 'tool-input-start', toolCallId: 'call-9', toolName: 'read_file' },
+      { type: 'tool-input-delta', toolCallId: 'call-9', delta: '{"path":' },
+      { type: 'tool-input-delta', toolCallId: 'call-9', delta: '"a.txt"}' },
+      { type: 'tool-input-end', toolCallId: 'call-9' },
+      { type: 'tool-call', toolCallId: 'call-9', toolName: 'read_file', input: { path: 'a.txt' } },
+      { type: 'finish', finishReason: 'tool_calls' },
+    ])
+    const adapter = adapterFor(async () => new Response(streamOf([wire]), { status: 200 }))
+    const chunks = await collect(adapter.stream(request()))
+    assert.deepEqual(chunks.map((chunk) => chunk.type), [
+      'block-start', 'text-delta', 'block-end',
+      'block-start', 'tool-call-delta', 'block-end', 'finish',
+    ])
+    assert.equal(chunks[2].block.type, 'text')
+    assert.equal(chunks[3].blockType, 'tool-call')
+    assert.equal(chunks.filter((chunk) => chunk.type === 'tool-call-delta').length, 1)
+    assert.equal(chunks[4].name, 'read_file')
+    assert.equal(chunks[4].id, 'call-9')
+    assert.equal(chunks[4].argumentsDelta, '{"path":"a.txt"}')
+    assert.deepEqual(chunks[5].block, {
+      type: 'tool-call', id: 'call-9', name: 'read_file', arguments: '{"path":"a.txt"}',
+    })
+    assert.deepEqual(finalChunk(chunks).reason, { kind: 'tool-calls' })
+
+    const stringInput = adapterFor(async () => new Response(streamOf([ndjson([
+      { type: 'tool-call', toolCallId: 'call-10', toolName: 'bash', input: '{"command":"ls"}' },
+      { type: 'finish', finishReason: 'tool_calls' },
+    ])]), { status: 200 }))
+    const stringChunks = await collect(stringInput.stream(request()))
+    assert.equal(stringChunks[1].argumentsDelta, '{"command":"ls"}')
+    assert.deepEqual(stringChunks[2].block, {
+      type: 'tool-call', id: 'call-10', name: 'bash', arguments: '{"command":"ls"}',
+    })
+
+    for (const input of ['{bad', '[1,2]', 42]) {
+      let fetchCalls = 0
+      const invalid = adapterFor(async () => {
+        fetchCalls += 1
+        return new Response(streamOf([ndjson([
+          { type: 'text-delta', text: 'before' },
+          { type: 'tool-call', toolName: 'bash', input },
+          { type: 'finish', finishReason: 'tool_calls' },
+        ])]), { status: 200 })
+      })
+      const bad = await collect(invalid.stream(request()))
+      assert.equal(fetchCalls, 1)
+      assert.equal(bad.some((chunk) => chunk.type === 'tool-call-delta'), false)
+      assert.equal(bad.some((chunk) => chunk.type === 'block-end' && chunk.block.type === 'text'), true)
+      assert.equal(finalChunk(bad).reason.kind, 'error')
+      assert.equal(finalChunk(bad).reason.failure.code, 'INVALID_TOOL_ARGUMENTS')
+      assert.equal(JSON.stringify(bad).includes('before'), true)
+    }
+
+    const missingName = adapterFor(async () => new Response(streamOf([ndjson([
+      { type: 'tool-call', input: {} },
+      { type: 'finish', finishReason: 'tool_calls' },
+    ])]), { status: 200 }))
+    const malformed = await collect(missingName.stream(request()))
+    assert.equal(finalChunk(malformed).reason.failure.code, 'MALFORMED_RESPONSE')
+  })
+
+  it('classifies 401/403/429/quota failures and redacts echoed credentials from every failure surface', async () => {
+    const cases = [
+      [401, `{"error":"unauthorized","echo":"${SECRET}","authorization":"Bearer ${SECRET}"}`, 'AUTH'],
+      [402, '{"code":"insufficient_quota","message":"credit balance exhausted"}', 'QUOTA'],
+      [403, '{"error":"upgrade_required","message":"Go plan is only usable in Command Code harness"}', 'CLIENT_UPGRADE_REQUIRED'],
+      [403, '{"code":"quota_exceeded","message":"quota exhausted"}', 'QUOTA'],
+      [403, `{"error":"forbidden","echo":"${SECRET}"}`, 'AUTH'],
+      [429, `{"error":"rate_limited","echo":"${SECRET}"}`, 'RATE_LIMIT'],
+      [429, '{"error":"insufficient_quota","message":"out of credits"}', 'QUOTA'],
+      [500, `{"error":"server","echo":"${SECRET}"}`, 'SERVER'],
+    ]
+    for (const [status, body, expectedCode] of cases) {
+      let fetchCalls = 0
+      const adapter = adapterFor(async () => {
+        fetchCalls += 1
+        return new Response(body, { status, headers: { 'content-type': 'application/json' } })
+      })
+      const chunks = await collect(adapter.stream(request()))
+      assert.equal(fetchCalls, 1, String(status))
+      assert.equal(chunks.length, 1, String(status))
+      const failure = finalChunk(chunks).reason.failure
+      assert.equal(finalChunk(chunks).reason.kind, 'error', String(status))
+      assert.equal(failure.status, status, String(status))
+      assert.equal(failure.code, expectedCode, `${status} ${body}`)
+      const serialized = JSON.stringify(chunks)
+      assert.equal(serialized.includes(SECRET), false, `echoed key must be redacted (${status})`)
+      assert.equal(serialized.includes(`Bearer ${SECRET}`), false, `echoed authorization must be redacted (${status})`)
+      if (body.includes(SECRET)) assert.equal(failure.message.includes('[redacted]'), true, String(status))
+      if (status === 403 && body.includes('upgrade_required')) assert.equal(failure.message, body, 'non-sensitive body preserved')
+      if (status === 402) assert.equal(failure.message, body, 'non-sensitive body preserved')
+    }
+
+    const thrown = adapterFor(async () => {
+      throw new Error(`network failed for ${SECRET} with Authorization: Bearer ${SECRET}`)
+    })
+    const thrownChunks = await collect(thrown.stream(request()))
+    assert.equal(finalChunk(thrownChunks).reason.failure.code, 'TRANSPORT')
+    assert.equal(JSON.stringify(thrownChunks).includes(SECRET), false)
+    assert.equal(JSON.stringify(thrownChunks).includes('network failed'), true)
+    assert.equal(finalChunk(thrownChunks).reason.failure.message.includes('[redacted]'), true)
+
+    const streamError = adapterFor(async () => new Response(streamOf([ndjson([
+      { type: 'error', error: { message: `echo ${SECRET}`, body: `Authorization: Bearer ${SECRET}`, code: 'insufficient_quota' } },
+    ])]), { status: 200 }))
+    const streamErrorChunks = await collect(streamError.stream(request()))
+    assert.equal(finalChunk(streamErrorChunks).reason.failure.code, 'QUOTA')
+    assert.equal(JSON.stringify(streamErrorChunks).includes(SECRET), false)
+    assert.equal(finalChunk(streamErrorChunks).reason.failure.message.includes('[redacted]'), true)
+  })
+
+  it('times out a stalled fetch with TIMEOUT, aborts its signal, clears the timer and never retries', async () => {
+    const timer = fakeTimer()
+    let started
+    const startedPromise = new Promise((resolve) => { started = resolve })
+    let fetchSignal
+    let fetchCalls = 0
+    const adapter = adapterFor(async (_url, init) => {
+      fetchCalls += 1
+      fetchSignal = init.signal
+      started()
+      return new Promise(() => {})
+    }, { timer, timeoutMs: 50 })
+    const pending = collect(adapter.stream(request()))
+    await startedPromise
+    assert.equal(fetchCalls, 1)
+    assert.equal(timer.pending, 1)
+    assert.equal(timer.scheduled[0].ms, 50)
+    timer.fireDue()
+    const chunks = await bounded(pending, 1500, 'stalled fetch timeout')
+    assert.equal(fetchCalls, 1, 'timeout must not trigger a retry')
+    assert.equal(fetchSignal.aborted, true)
+    assert.equal(timer.pending, 0)
+    assert.deepEqual(timer.cleared, [timer.scheduled[0].id])
+    assert.equal(finalChunk(chunks).reason.kind, 'error')
+    assert.equal(finalChunk(chunks).reason.failure.code, 'TIMEOUT')
+    assert.match(finalChunk(chunks).reason.failure.message, /50 ms/)
+    assert.equal(JSON.stringify(chunks).includes(SECRET), false)
+  })
+
+  it('times out or aborts a stalled stream read, closes the partial block and cancels/releases the reader', async () => {
+    for (const mode of ['timeout', 'caller-abort']) {
+      const timer = fakeTimer()
+      const stalled = controlledBody(['{"type":"text-delta","text":"partial"}\n'])
+      let fetchCalls = 0
+      const adapter = adapterFor(async () => {
+        fetchCalls += 1
+        return { ok: true, status: 200, body: stalled.body }
+      }, { timer, timeoutMs: mode === 'timeout' ? 25 : 0 })
+      const controller = new AbortController()
+      const pending = collect(adapter.stream(request({ signal: controller.signal })))
+      await waitFor(() => stalled.state.reads >= 2, `${mode} stalled read`)
+      if (mode === 'timeout') {
+        assert.equal(timer.pending, 1)
+        timer.fireDue()
+      } else {
+        controller.abort()
+      }
+      const chunks = await bounded(pending, 1500, mode)
+      assert.equal(fetchCalls, 1, mode)
+      assert.equal(chunks.some((chunk) => chunk.type === 'block-end'
+        && chunk.block.type === 'text' && chunk.block.text === 'partial'), true, mode)
+      if (mode === 'timeout') {
+        assert.equal(finalChunk(chunks).reason.kind, 'error', mode)
+        assert.equal(finalChunk(chunks).reason.failure.code, 'TIMEOUT', mode)
+        assert.equal(timer.pending, 0, mode)
+        assert.equal(timer.cleared.length, 1, mode)
+      } else {
+        assert.equal(finalChunk(chunks).reason.kind, 'aborted', mode)
+        assert.equal(finalChunk(chunks).reason.failure.code, 'ABORTED', mode)
+      }
+      assert.ok(stalled.state.cancelCalls >= 1, `${mode} must cancel the reader`)
+      assert.equal(stalled.state.releaseCalls, 1, `${mode} must release the reader lock`)
+      assert.equal(JSON.stringify(chunks).includes(SECRET), false, mode)
+    }
+  })
+
+  it('classifies a dropped connection as TRANSPORT, keeps the partial block and cleans up', async () => {
+    const dropped = controlledBody(
+      ['{"type":"text-delta","text":"partial"}\n'],
+      { failWith: new Error(`socket closed for ${SECRET}`) },
+    )
+    let fetchCalls = 0
+    const adapter = adapterFor(async () => {
+      fetchCalls += 1
+      return { ok: true, status: 200, body: dropped.body }
+    })
+    const chunks = await collect(adapter.stream(request()))
+    assert.equal(fetchCalls, 1)
+    assert.equal(chunks.some((chunk) => chunk.type === 'block-end'
+      && chunk.block.type === 'text' && chunk.block.text === 'partial'), true)
+    assert.equal(finalChunk(chunks).reason.kind, 'error')
+    assert.equal(finalChunk(chunks).reason.failure.code, 'TRANSPORT')
+    assert.equal(finalChunk(chunks).reason.failure.message.includes('[redacted]'), true)
+    assert.equal(JSON.stringify(chunks).includes(SECRET), false)
+    assert.ok(dropped.state.cancelCalls >= 1)
+    assert.equal(dropped.state.releaseCalls, 1)
+  })
+
+  it('settles pending credential and catalog lookups when the caller aborts', async () => {
+    let keyStarted
+    const keyStartedPromise = new Promise((resolve) => { keyStarted = resolve })
+    let fetchCalls = 0
+    const keyAdapter = adapterFor(async () => {
+      fetchCalls += 1
+      return new Response(streamOf(['']), { status: 200 })
+    }, {
+      resolveApiKey: () => {
+        keyStarted()
+        return new Promise(() => {})
+      },
+    })
+    const keyController = new AbortController()
+    const keyPending = collect(keyAdapter.stream(request({ signal: keyController.signal })))
+    await keyStartedPromise
+    keyController.abort()
+    const keyChunks = await bounded(keyPending, 1500, 'pending key abort')
+    assert.equal(fetchCalls, 0)
+    assert.equal(finalChunk(keyChunks).reason.kind, 'aborted')
+    assert.equal(finalChunk(keyChunks).reason.failure.code, 'ABORTED')
+
+    let catalogStarted
+    const catalogStartedPromise = new Promise((resolve) => { catalogStarted = resolve })
+    const catalogAdapter = adapterFor(async () => {
+      fetchCalls += 1
+      return new Response(streamOf(['']), { status: 200 })
+    }, {
+      models: () => {
+        catalogStarted()
+        return new Promise(() => {})
+      },
+    })
+    const catalogController = new AbortController()
+    const resolving = catalogAdapter.resolveModel(GO_PROVIDER_ID, MODEL, catalogController.signal)
+    await catalogStartedPromise
+    catalogController.abort()
+    await assert.rejects(bounded(resolving, 1500, 'pending catalog abort'), (error) => error.code === 'ABORTED')
+    assert.equal(fetchCalls, 0)
+  })
+
+  it('maps multi-turn assistant tool calls and tool-result messages into the /v1/generate envelope', async () => {
+    const bodies = []
+    const adapter = adapterFor(async (_url, init) => {
+      bodies.push(JSON.parse(init.body))
+      return new Response(streamOf([ndjson([
+        { type: 'text-delta', text: 'done' },
+        { type: 'finish', finishReason: 'stop' },
+      ])]), { status: 200 })
+    })
+    const messages = [
+      { role: 'system', content: [{ type: 'text', text: 'sys from history' }] },
+      { role: 'user', content: [{ type: 'text', text: 'read a.txt' }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'reasoning', text: 'need tool' },
+          { type: 'text', text: 'calling' },
+          { type: 'tool-call', id: 'call-1', name: 'read_file', arguments: '{"path":"a.txt"}' },
+        ],
+      },
+      { role: 'tool', toolCallId: 'call-1', content: [{ type: 'text', text: 'file contents' }] },
+      { role: 'user', content: [{ type: 'text', text: 'summarize' }] },
+    ]
+    const snapshot = structuredClone(messages)
+    const chunks = await collect(adapter.stream(request({ system: 'leading system', messages })))
+    assert.deepEqual(finalChunk(chunks).reason, { kind: 'stop' })
+    assert.deepEqual(messages, snapshot, 'input messages stay unmodified')
+    assert.deepEqual(bodies[0].params.system, [
+      { type: 'text', text: 'leading system\n' },
+      { type: 'text', text: 'sys from history' },
+    ])
+    assert.deepEqual(bodies[0].params.messages, [
+      { role: 'user', content: [{ type: 'text', text: 'read a.txt' }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'reasoning', text: 'need tool' },
+          { type: 'text', text: 'calling' },
+          { type: 'tool-call', toolCallId: 'call-1', toolName: 'read_file', input: { path: 'a.txt' } },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [{
+          type: 'tool-result',
+          toolCallId: 'call-1',
+          toolName: 'read_file',
+          output: { type: 'text', value: 'file contents' },
+        }],
+      },
+      { role: 'user', content: [{ type: 'text', text: 'summarize' }] },
+    ])
+
+    const resultBlockMessages = [
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'call-2', name: 'ping', arguments: '{}' }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool-result', tool_use_id: 'call-2', content: [{ type: 'text', text: 'pong' }] },
+          { type: 'text', text: 'after' },
+        ],
+      },
+    ]
+    await collect(adapter.stream(request({ system: undefined, messages: resultBlockMessages })))
+    assert.deepEqual(bodies[1].params.messages, [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'call-2', toolName: 'ping', input: {} }] },
+      {
+        role: 'tool',
+        content: [{
+          type: 'tool-result',
+          toolCallId: 'call-2',
+          toolName: 'ping',
+          output: { type: 'text', value: 'pong' },
+        }],
+      },
+      { role: 'user', content: [{ type: 'text', text: 'after' }] },
+    ])
+
+    for (const abnormal of ['{bad', '[1,2]', 'null', '']) {
+      let fetchCalls = 0
+      let keyCalls = 0
+      const invalid = adapterFor(async () => {
+        fetchCalls += 1
+        return new Response(streamOf(['']), { status: 200 })
+      }, { resolveApiKey: async () => { keyCalls += 1; return SECRET } })
+      const badMessages = [{
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: 'call-bad', name: 'read_file', arguments: abnormal }],
+      }]
+      const badChunks = await collect(invalid.stream(request({ messages: badMessages })))
+      assert.equal(finalChunk(badChunks).reason.failure.code, 'INVALID_TOOL_ARGUMENTS', JSON.stringify(abnormal))
+      assert.equal(fetchCalls, 0, 'malformed assistant arguments fail before fetch')
+      assert.equal(keyCalls, 0, 'malformed assistant arguments fail before credential resolution')
+    }
+  })
+
+  it('rejects unsupported content blocks, roles and system sections before resolving a key or fetching', async () => {
+    let fetchCalls = 0
+    let keyCalls = 0
+    const adapter = createGoProviderAdapter({
+      fetch: async () => { fetchCalls += 1; return new Response(streamOf(['']), { status: 200 }) },
+      resolveApiKey: async () => { keyCalls += 1; return SECRET },
+      account: GO_ACCOUNT, guard: enabledGuard(), models: models(), now: () => NOW, timeoutMs: 0,
+    })
+    const cases = [
+      { messages: [{ role: 'user', content: [{ type: 'file', data: 'SECRET_FILE_BLOCK' }] }] },
+      { messages: [{ role: 'user', content: [{ type: 'audio', data: 'SECRET_AUDIO_BLOCK' }] }] },
+      { messages: [{ role: 'tool', toolCallId: 'call-1', content: [{ type: 'file', data: 'SECRET_TOOL_FILE' }] }] },
+      {
+        messages: [{
+          role: 'user',
+          content: [{ type: 'tool-result', tool_use_id: 'call-1', content: [{ type: 'file', data: 'SECRET_RESULT_FILE' }] }],
+        }],
+      },
+      { messages: [{ role: 'developer', content: [{ type: 'tool-addition', toolName: 'x' }] }] },
+      { messages: undefined, system: [{ type: 'image', source: { media_type: 'image/png', data: 'SECRET_SYSTEM_IMAGE' } }] },
+      {
+        messages: [{
+          role: 'system',
+          content: [{ type: 'image', source: { media_type: 'image/png', data: 'SECRET_SYSTEM_MESSAGE_IMAGE' } }],
+        }],
+      },
+      {
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'ok' }] }],
+        system: [{ type: 'text', text: 'ok' }, { type: 'file', data: 'SECRET_SYSTEM_SECTION' }],
+      },
+    ]
+    for (const override of cases) {
+      const chunks = await collect(adapter.stream(request(override)))
+      assert.equal(chunks.length, 1, JSON.stringify(override).slice(0, 80))
+      assert.equal(chunks[0].type, 'finish')
+      assert.equal(chunks[0].reason.kind, 'error')
+      assert.equal(chunks[0].reason.failure.code, 'UNSUPPORTED_CONTENT')
+      const serialized = JSON.stringify(chunks)
+      for (const secret of ['SECRET_FILE_BLOCK', 'SECRET_AUDIO_BLOCK', 'SECRET_TOOL_FILE', 'SECRET_RESULT_FILE',
+        'SECRET_SYSTEM_IMAGE', 'SECRET_SYSTEM_MESSAGE_IMAGE', 'SECRET_SYSTEM_SECTION']) {
+        assert.equal(serialized.includes(secret), false)
+      }
+      assert.equal(serialized.includes(SECRET), false)
+    }
+    assert.equal(fetchCalls, 0, 'unsupported content never triggers a Go request')
+    assert.equal(keyCalls, 0, 'unsupported content is refused before resolving the credential')
   })
 })

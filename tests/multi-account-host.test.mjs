@@ -127,6 +127,7 @@ function setup(overrides = {}) {
   const llm = overrides.llm ?? fakeLlm()
   const piAiProviders = Object.hasOwn(overrides, 'piAiProviders') ? overrides.piAiProviders : fakePiAiProviders()
   let source = Object.hasOwn(overrides, 'source') ? overrides.source : { key: 'commandcode-goat-openai', profile: sourceProfile() }
+  let sourceProfiles = overrides.sourceProfiles
   let enabled = overrides.enabled ?? true
   const keyCalls = []
   const secrets = { CC_KEY_PRIMARY: 'sk-primary-secret-never-log', CC_KEY_BACKUP: 'sk-backup-secret-never-log' }
@@ -139,7 +140,10 @@ function setup(overrides = {}) {
       keyCalls.push(ref)
       return secrets[ref]
     },
-    getSourceProfile: async () => source,
+    ...(Object.hasOwn(overrides, 'sourceProfiles')
+      ? { getSourceProfiles: async () => sourceProfiles }
+      : { getSourceProfile: async () => source }),
+    ...(overrides.skipMissingCredentials === undefined ? {} : { skipMissingCredentials: overrides.skipMissingCredentials }),
     resolveSourceModel: overrides.resolveSourceModel,
     listSourceModels: overrides.listSourceModels,
     ...(overrides.host ?? {}),
@@ -147,6 +151,7 @@ function setup(overrides = {}) {
   return {
     host, pool, llm, piAiProviders, keyCalls, secrets,
     setSource: (next) => { source = next },
+    setSourceProfiles: (next) => { sourceProfiles = next },
     setEnabled: (next) => { enabled = next },
   }
 }
@@ -481,6 +486,268 @@ describe('multi-account host integration', () => {
     assert.equal(failed.registered, false)
     assert.equal(failed.reason, 'DUPLICATE_ADAPTER')
     assert.equal(failing.piAiProviders.routes.size, 0)
+  })
+
+  it('passes skipMissingCredentials through to the router only when explicitly enabled', async () => {
+    const pool = makePool()
+    const llm = fakeLlm()
+    const piAiProviders = fakePiAiProviders()
+    const keyCalls = []
+    const host = createMultiAccountHost({
+      pool,
+      llm,
+      piAiProviders,
+      skipMissingCredentials: true,
+      resolveApiKey: async (ref) => {
+        keyCalls.push(ref)
+        return ref === 'CC_KEY_PRIMARY' ? undefined : 'sk-backup-secret-value'
+      },
+      getSourceProfile: async () => ({ key: 'commandcode-goat-openai', profile: sourceProfile() }),
+    })
+    await host.sync()
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    const backup = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'backup')
+    llm.scripts.set(backup, function* () {
+      for (const chunk of successChunks('served by backup')) yield chunk
+    })
+    const chunks = await collect(host.adapter.stream({
+      provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/a', messages: [],
+    }))
+    assert.equal(chunks.at(-1).type, 'finish')
+    assert.equal(chunks.at(-1).reason.kind, 'stop')
+    assert.equal(chunks.find((chunk) => chunk.type === 'text-delta').text, 'served by backup')
+    assert.deepEqual(keyCalls, ['CC_KEY_PRIMARY', 'CC_KEY_BACKUP'])
+    assert.deepEqual(llm.streamCalls.map((call) => call.provider), [backup])
+    assert.equal(pool.get('primary').status.state, 'ready')
+    assert.equal(pool.get('backup').status.state, 'ready')
+    assert.equal(JSON.stringify(chunks).includes('sk-backup-secret-value'), false)
+    assert.equal(host.isInternalProvider(primary), true)
+
+    assert.throws(() => createMultiAccountHost({
+      pool,
+      llm,
+      piAiProviders,
+      resolveApiKey: async () => 'key',
+      getSourceProfile: async () => undefined,
+      skipMissingCredentials: 'yes',
+    }), /skipMissingCredentials must be a boolean/)
+  })
+
+  it('does not register anything when disposed while a sync is awaiting enabled or the source profile', async () => {
+    for (const mode of ['enabled', 'source']) {
+      let release
+      const gate = new Promise((resolve) => { release = resolve })
+      const pool = makePool()
+      const llm = fakeLlm()
+      const piAiProviders = fakePiAiProviders()
+      const host = createMultiAccountHost({
+        pool,
+        llm,
+        piAiProviders,
+        resolveApiKey: async () => 'sk-never-used',
+        ...(mode === 'enabled'
+          ? {
+            enabled: async () => { await gate; return true },
+            getSourceProfile: async () => ({ key: 'commandcode-goat-openai', profile: sourceProfile() }),
+          }
+          : {
+            enabled: () => true,
+            getSourceProfile: async () => {
+              await gate
+              return { key: 'commandcode-goat-openai', profile: sourceProfile() }
+            },
+          }),
+      })
+      const pending = host.sync()
+      await new Promise((resolve) => setImmediate(resolve))
+      host.dispose()
+      release()
+      const status = await pending
+      assert.equal(status.registered, false, mode)
+      assert.equal(status.reason, 'disposed', mode)
+      assert.equal(llm.registrations.length, 0, mode)
+      assert.equal(piAiProviders.calls.length, 0, mode)
+      assert.equal(host.status().reason, 'disposed', mode)
+      assert.equal(host.isInternalProvider(internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')), false, mode)
+      const after = await host.sync()
+      assert.equal(after.reason, 'disposed', mode)
+      assert.equal(llm.registrations.length, 0, mode)
+      assert.equal(piAiProviders.calls.length, 0, mode)
+    }
+  })
+
+  it('fails closed when a source profile carries literal credential headers but keeps other headers', async () => {
+    const blocked = setup({
+      source: {
+        key: 'commandcode-goat-openai',
+        profile: sourceProfile({ headers: { Authorization: 'Bearer old-secret-value', 'x-custom': 'kept' } }),
+      },
+    })
+    const status = await blocked.host.sync()
+    assert.equal(status.registered, false)
+    assert.equal(status.reason, 'source-profile-invalid')
+    assert.equal(status.registrationError, 'source-profile-invalid')
+    assert.equal(blocked.llm.registrations.length, 0)
+    assert.equal(blocked.piAiProviders.calls.length, 0)
+    assert.equal(JSON.stringify(status).includes('old-secret-value'), false)
+    assert.equal((await blocked.host.status().registered), false)
+
+    const allowed = setup({
+      source: {
+        key: 'commandcode-goat-openai',
+        profile: sourceProfile({ headers: { 'x-custom': 'kept' } }),
+      },
+    })
+    const ok = await allowed.host.sync()
+    assert.equal(ok.registered, true)
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    assert.deepEqual(allowed.piAiProviders.routes.get(primary).profile.headers, { 'x-custom': 'kept' })
+  })
+
+  it('disposes earlier internal routes when a later pi-ai registration fails and reconciles changed credential refs', async () => {
+    const failing = setup()
+    const originalRegister = failing.piAiProviders.register
+    let registrations = 0
+    failing.piAiProviders.register = (provider, profile) => {
+      registrations += 1
+      if (registrations === 2) throw Object.assign(new Error('second route rejected'), { code: 'ROUTE_CONFLICT' })
+      return originalRegister(provider, profile)
+    }
+    const failedStatus = await failing.host.sync()
+    assert.equal(failedStatus.registered, false)
+    assert.equal(failedStatus.reason, 'ROUTE_CONFLICT')
+    assert.equal(failing.piAiProviders.routes.size, 0)
+    assert.equal(failing.llm.registrations.length, 0)
+    const primaryId = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    assert.equal(failing.host.isInternalProvider(primaryId), false)
+
+    const t = setup()
+    await t.host.sync()
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    assert.equal(t.piAiProviders.routes.get(primary).replaced, 0)
+    t.pool.remove('primary')
+    t.pool.add({ id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY_2', priority: 0, enabled: true })
+    const status = await t.host.sync()
+    assert.equal(status.registered, true)
+    assert.equal(t.piAiProviders.routes.get(primary).profile.apiKeyEnv, 'CC_KEY_PRIMARY_2')
+    assert.equal(t.piAiProviders.routes.get(primary).replaced, 1)
+    assert.equal(status.internalRoutes.find((entry) => entry.provider === primary).credentialRef, 'CC_KEY_PRIMARY_2')
+    assert.equal(JSON.stringify(status).includes('sk-primary-secret-never-log'), false)
+  })
+
+  it('combines openai, anthropic and responses source profiles without breaking composite adapter metadata or routing', async () => {
+    const anthropicProfile = sourceProfile({
+      displayName: 'Command | goat · Claude',
+      api: 'anthropic-messages',
+      baseURL: 'https://api.commandcode.ai/provider',
+      models: [{ id: 'vendor/claude', name: 'Claude X', contextWindow: 200_000, maxTokens: 16_384, input: ['text', 'image'] }],
+    })
+    const responsesProfile = sourceProfile({
+      displayName: 'Command | goat · Responses',
+      api: 'openai-responses',
+      baseURL: 'https://api.commandcode.ai/provider/v1',
+      models: [{ id: 'vendor/resp', name: 'Resp Y', contextWindow: 64_000, maxTokens: 4_096, input: ['text'] }],
+    })
+    const sourceProfiles = [
+      { key: 'commandcode-goat-openai', profile: sourceProfile() },
+      { key: 'commandcode-goat-anthropic', profile: anthropicProfile },
+      { key: 'commandcode-goat-responses', profile: responsesProfile },
+    ]
+    const resolvedCalls = []
+    const listCalls = []
+    const resolveSourceModel = async (model, _signal, source) => {
+      resolvedCalls.push({ model, sourceKey: source.key })
+      const profile = sourceProfiles.find((entry) => entry.key === source.key)?.profile
+      const entry = profile?.models.find((candidate) => candidate.id === model)
+      return {
+        provider: source.key,
+        id: model,
+        name: entry?.name ?? model,
+        inputModalities: entry?.input ?? ['text'],
+        context: { contextWindow: entry?.contextWindow ?? 128_000 },
+        defaultMaxTokens: entry?.maxTokens ?? 8_192,
+        reasoning: { efforts: [{ id: 'low', name: 'Low' }], defaultEffort: 'low' },
+      }
+    }
+    const listSourceModels = async (source) => {
+      listCalls.push(source.key)
+      return sourceProfiles.find((entry) => entry.key === source.key)?.profile.models
+    }
+    const t = setup({
+      sourceProfiles,
+      resolveSourceModel,
+      listSourceModels,
+      skipMissingCredentials: true,
+    })
+    const status = await t.host.sync()
+    assert.equal(status.registered, true)
+    assert.equal(status.accountCount, 2)
+    assert.equal(status.sourceCount, 3)
+    assert.deepEqual(status.source.keys, [
+      'commandcode-goat-openai', 'commandcode-goat-anthropic', 'commandcode-goat-responses',
+    ])
+    assert.equal(status.internalRoutes.length, 6)
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    const primaryAnthropic = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary', 'commandcode-goat-anthropic')
+    const backupAnthropic = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'backup', 'commandcode-goat-anthropic')
+    const backupResponses = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'backup', 'commandcode-goat-responses')
+    assert.equal(t.piAiProviders.routes.get(primary).profile.api, 'chat-completions')
+    assert.equal(t.piAiProviders.routes.get(primaryAnthropic).profile.api, 'anthropic-messages')
+    assert.equal(t.piAiProviders.routes.get(primaryAnthropic).profile.baseURL, 'https://api.commandcode.ai/provider')
+    assert.equal(t.piAiProviders.routes.get(primaryAnthropic).profile.apiKeyEnv, 'CC_KEY_PRIMARY')
+    assert.equal(t.piAiProviders.routes.get(backupAnthropic).profile.apiKeyEnv, 'CC_KEY_BACKUP')
+    assert.match(t.piAiProviders.routes.get(primaryAnthropic).profile.displayName, /Primary/)
+    assert.equal(anthropicProfile.apiKeyEnv, 'COMMANDCODE_API_KEY')
+    assert.equal(anthropicProfile.api, 'anthropic-messages')
+    assert.equal('apiKeyEnv' in (sourceProfiles[1].profile), true)
+    assert.equal(sourceProfiles[1].profile.apiKeyEnv, 'COMMANDCODE_API_KEY')
+
+    const models = await t.host.adapter.listModels(MULTI_ACCOUNT_ROUTE_ID)
+    assert.deepEqual(models.map((model) => model.id), ['vendor/a', 'vendor/b', 'vendor/claude', 'vendor/resp'])
+    assert.equal(listCalls.length > 0, true)
+    const resolved = await t.host.adapter.resolveModel(MULTI_ACCOUNT_ROUTE_ID, 'vendor/claude')
+    assert.equal(resolved.provider, MULTI_ACCOUNT_ROUTE_ID)
+    assert.equal(resolved.name, 'Claude X')
+    assert.equal(resolved.reasoning.defaultEffort, 'low')
+    assert.deepEqual(resolvedCalls.at(-1), { model: 'vendor/claude', sourceKey: 'commandcode-goat-anthropic' })
+    await assert.rejects(
+      () => t.host.adapter.resolveModel(MULTI_ACCOUNT_ROUTE_ID, 'vendor/missing'),
+      (error) => error.code === 'UNKNOWN_MODEL',
+    )
+
+    t.llm.scripts.set(primaryAnthropic, function* () {
+      yield failChunk('RATE_LIMIT', 429, 'claude throttled primary')
+    })
+    t.llm.scripts.set(backupAnthropic, function* () {
+      for (const chunk of successChunks('claude by backup')) yield chunk
+    })
+    const claudeChunks = await collect(t.host.adapter.stream({
+      provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/claude', messages: [],
+    }))
+    assert.equal(claudeChunks.at(-1).reason.kind, 'stop')
+    assert.equal(claudeChunks.find((chunk) => chunk.type === 'text-delta').text, 'claude by backup')
+    assert.deepEqual(t.llm.streamCalls.map((call) => call.provider), [primaryAnthropic, backupAnthropic])
+    assert.equal(t.pool.get('primary').status.state, 'cooldown')
+
+    t.llm.scripts.set(backupResponses, function* () {
+      for (const chunk of successChunks('responses by backup')) yield chunk
+    })
+    const responseChunks = await collect(t.host.adapter.stream({
+      provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/resp', messages: [],
+    }))
+    assert.equal(responseChunks.at(-1).reason.kind, 'stop')
+    assert.equal(responseChunks.find((chunk) => chunk.type === 'text-delta').text, 'responses by backup')
+    assert.deepEqual(t.llm.streamCalls.map((call) => call.provider), [primaryAnthropic, backupAnthropic, backupResponses])
+    assert.equal(JSON.stringify([claudeChunks, responseChunks]).includes('sk-primary-secret-never-log'), false)
+    assert.equal(JSON.stringify([claudeChunks, responseChunks]).includes('sk-backup-secret-never-log'), false)
+
+    t.setSourceProfiles(sourceProfiles.filter((entry) => entry.key !== 'commandcode-goat-anthropic'))
+    const afterRemoval = await t.host.sync()
+    assert.equal(afterRemoval.registered, true)
+    assert.equal(afterRemoval.sourceCount, 2)
+    assert.equal(afterRemoval.internalRoutes.length, 4)
+    assert.equal(t.piAiProviders.routes.has(primaryAnthropic), false)
+    assert.equal((await t.host.adapter.listModels(MULTI_ACCOUNT_ROUTE_ID)).map((model) => model.id).includes('vendor/claude'), false)
   })
 })
 

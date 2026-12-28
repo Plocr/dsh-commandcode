@@ -9,11 +9,20 @@
 > pi-ai 路由；只有尚未产生任何可见输出（非 `usage`/`finish` chunk）且上游为显式账号拒绝
 > （RATE_LIMIT / QUOTA / AUTH）时才换下一个账号，已输出后不重放，非账号失败不重试/不换号；
 > 失败 attempt 的 usage 丢弃，成功 attempt 的 usage 在 finish 前原样输出；组合路由声明零宿主重试
-> （`MULTI_ACCOUNT_RETRY_POLICY`）。`tests/multi-account-router.test.mjs` 9 项 +
-> `tests/multi-account-host.test.mjs` 9 项（8 项 host 模块 + 1 项经 `apply`/`/manage` 的接线测试）通过。
+> （`MULTI_ACCOUNT_RETRY_POLICY`）。宿主模块还支持可选的 `getSourceProfiles()` 多协议源 profile 组合
+> （openai/anthropic/responses 合并目录、按模型归属 source 路由、每账号每 source 一条内部路由；默认单
+> `getSourceProfile()` 行为不变）。缺失选中账号凭据默认仍直接 `MISSING_CREDENTIAL`（零上游、不回落、池状态
+> 不变）；router 与 host 提供默认关闭的 `skipMissingCredentials` opt-in，启用后仅在首个请求前用 pool 的
+> `availability.accounts[id]=false` 仅为本次请求排除不可用凭据账号并尝试下一个 ready/eligible 账号，不记录
+> 账号失败、不选择禁用/冷却/未授权账号、不泄露旧/新密钥；全部候选都不可用时仍返回 `MISSING_CREDENTIAL`。
+> 源 profile 带字面凭据头（Authorization/x-api-key 等）时多账号 fail-closed；sync 进行中被 dispose 不再注册
+> 任何路由。`tests/multi-account-router.test.mjs` 14 项 + `tests/multi-account-host.test.mjs` 14 项
+> （13 项 host 模块 + 1 项经 `apply`/`/manage` 的接线测试）通过；`tests/account-pool.test.mjs` 29 项不变。
 > 仍**没有账号池 UI、没有账号级模型选择/冷却展示、没有用两条真实 Command Code 凭据验收 429/quota/AUTH**；
-> 宿主的 `llm.listProviders()` 仍会列出内部账号路由（宿主无隐藏路由扩展点），且当前组合路由只复制当前 plan
-> 第一条有模型的生成 profile（单协议）。详见第 9、10 节；以下原始状态块保留为 0.15.0 时点记录。
+> 宿主的 `llm.listProviders()` 与 configurable-provider 目录仍会列出内部账号路由（宿主 0.4.0-rc.1 无隐藏/
+> 别名扩展点）；`getSourceProfiles` 与 `skipMissingCredentials` 在 host 模块内已实现并测试，但 `lib/index.js`
+> 尚未传入（运行时仍只接首选源 profile、跳过缺凭据未启用，接线建议见 10.3）。详见第 9、10 节；以下原始状态块
+> 保留为 0.15.0 时点记录。
 
 > 状态：**纯逻辑模块与测试已落地，尚未接入运行时**。本次只编写/维护：
 > [lib/account-pool.js](../../lib/account-pool.js)、
@@ -469,7 +478,8 @@ node --test --test-timeout=60000 tests/account-pool.test.mjs
 - **首包前账号拒绝才换号**：仅当本次 attempt 尚未输出任何非 `usage`/非 `finish` chunk，且上游 `finish.reason.kind === 'error'` 的 failure（或抛出异常）经 pool 分类为 `RATE_LIMIT`/`QUOTA`/`AUTH` 时，`reportFailure(requestId, …)` 标记冷却/未授权并继续下一 attempt；最多 `min(input.maxAttempts ?? accountCount, accountCount)` 次。失败 attempt 缓冲的 `usage` 不发给下游；只有成功/最终 attempt 的 usage 在 finish 之前输出。
 - **已输出后不重放**：一旦输出过 `block-start`/文本/reasoning/tool-call delta/block-end 等任一非 usage 块，账号拒绝只记录失败并转发脱敏后的错误 finish，绝不调用第二个账号，避免重复输出/重复计费风险。
 - **非账号失败不误判**：SERVER/INVALID_REQUEST/timeout 等 `reportFailure` 抛出 unsupported-failure，不改变账号状态、不换号，错误 finish 原样（脱敏后）交给上层；显式 `signal` aborted 返回 aborted finish，不换号。
-- **凭据缺失**：选中账号的 reference 解析抛错/空值/控制字符时立即返回 `MISSING_CREDENTIAL`（消息只含账号 label 和 reference 名，不包含任何 key），不调用上游、不静默切换到另一账号、不改变账号池状态。
+- **凭据缺失（默认，`skipMissingCredentials: false`）**：选中账号的 reference 解析抛错/空值/控制字符时立即返回 `MISSING_CREDENTIAL`（消息只含账号 label 和 reference 名，不包含任何 key），不调用上游、不静默切换到另一账号、不改变账号池状态。
+- **凭据缺失（opt-in，`skipMissingCredentials: true`）**：在首个上游请求前，仅对本次请求通过 `pool.select({..., availability: { accounts: { [id]: false } } })` 排除凭据不可用（解析抛错/空值/控制字符）的账号，再选下一个 ready 且模型/可用性/启停合格的账号；不写入 cooldown/unauthorized、不修改源 profile、不选择禁用/冷却/未授权账号。所有候选都不可用时返回 `MISSING_CREDENTIAL`（消息只含被跳过账号的 label/reference 与脱敏后的池错误，不含任何密钥），零上游调用。若内部 pi-ai 路由在首个可见 chunk 前返回 `MISSING_CREDENTIAL`/`INVALID_CREDENTIAL`（预检后凭据变化的 TOCTOU），也仅在该选项下丢弃该 attempt 的 usage 并跳过；可见输出后不跳过、不重放。默认 `false`，未启用时行为与旧版完全一致。
 - **全部耗尽**：边界次数用尽后若有后续调用，`pool.select()` 抛出 `all-unauthorized`/`all-exhausted` 等，router 输出显式错误码（`ALL_ACCOUNTS_UNAUTHORIZED` / `ALL_ACCOUNTS_EXHAUSTED` / `NO_ELIGIBLE_ACCOUNT` 等），不再次访问上游。
 - **并发冻结**：两路并发流在同一账号仍 ready 时都会选中同一账号并各自持有该 attempt 的 key；一路失败冷却并换到 backup，不影响另一路已冻结在 primary key 的流（测试覆盖）。
 - **脱敏**：上游错误/异常消息中的当前 apiKey 经 shared redactor 处理后才可出现在 finish failure；safeFailure 只保留 message/code/status，不转发额外字段；失败消息长度限制 300。
@@ -477,7 +487,7 @@ node --test --test-timeout=60000 tests/account-pool.test.mjs
 
 ### 9.2 测试
 
-`tests/multi-account-router.test.mjs`（9 项）覆盖：
+`tests/multi-account-router.test.mjs`（14 项）覆盖：
 
 1. 零宿主重试策略 + 专用模型按 priority/modelRules 固定路由；
 2. 首包前 RATE_LIMIT → 换号成功，失败 attempt usage 丢弃、请求 id 不同、key 不串；
@@ -488,6 +498,11 @@ node --test --test-timeout=60000 tests/account-pool.test.mjs
 7. 凭据缺失/解析抛错 → `MISSING_CREDENTIAL`、零上游调用、不回落、不改变池状态；
 8. 并发两流冻结各自 attempt key，一路冷却换号不影响另一路；
 9. 错 provider、空 model、全禁用池在凭据/上游之前拒绝。
+10. `skipMissingCredentials: true` 且主账号凭据 undefined/抛错含密钥/含控制字符 → 跳过主账号，只请求备账号（attempt 计数从 1 起、各 requestId 不同），状态不变，输出/消息不含旧/新密钥或解析错误文本；
+11. 全部候选缺凭据且 opt-in → `MISSING_CREDENTIAL`（列出被跳过账号 label/reference）、零上游、两账号状态仍 ready；
+12. 跳过缺凭据时不会进入 unauthorized 或 cooldown 账号，只进入下一个 ready/eligible 账号；
+13. 内部路由在首包前返回 `MISSING_CREDENTIAL`/`INVALID_CREDENTIAL`：默认仍直接错误且不换号；opt-in 时丢弃失败 usage 并换号成功；account 失败状态不被误写；
+14. 非布尔 `skipMissingCredentials` 被拒绝。
 
 ### 9.3 仍未完成
 

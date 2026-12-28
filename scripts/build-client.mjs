@@ -47,6 +47,7 @@ export const CLIENT_PARTS = [
 ]
 
 export async function renderClient() {
+  const { name: packageName } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   const rawStyles = (await readFile(join(src, 'styles.js'), 'utf8')).replace(/\r\n/g, '\n')
   const styleStart = rawStyles.indexOf('const CSS = [')
   if (styleStart < 0 || rawStyles.slice(0, styleStart).split('\n').some((line) => line.trim() !== '' && !/^(\/\/|\/\*|\*|\*\/)/.test(line.trim()))) {
@@ -79,7 +80,7 @@ export async function renderClient() {
     styles,
     '',
     'window.__ModuleLoader__.load({',
-    "  id: 'dsh-commandcode',",
+    `  id: ${JSON.stringify(packageName)},`,
     '  meta: () => ({',
     '    stylesheets: {',
     "      'client.css': { text: () => CSS },",

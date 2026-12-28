@@ -174,7 +174,18 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.VERIFY_THEME }] })
   }
   await send('Page.navigate', { url: tokenUrl })
-  await waitFor('plugin client style/module materialization', () => evaluate(`!!document.querySelector('style[data-path="client.css"]') && !!document.querySelector('[data-slot="settings.launcher"]')`), 25_000, 300)
+  await waitFor('plugin client style/module materialization', () => evaluate(`!!document.querySelector('style[data-path="client.css"]') && !!document.querySelector('[data-slot="settings.launcher"]')`), 25_000, 300).catch(async (error) => {
+    console.log('materialization diagnostics:', JSON.stringify(await evaluate(`({
+      href: location.href,
+      ready: document.readyState,
+      title: document.title,
+      styles: [...document.querySelectorAll('style[data-path]')].map((node) => node.getAttribute('data-path')),
+      slots: [...document.querySelectorAll('[data-slot]')].map((node) => node.getAttribute('data-slot')).slice(0, 20),
+      body: (document.body?.innerText || '').slice(0, 600),
+      html: (document.body?.innerHTML || '').slice(0, 600),
+    })`).catch((probeError) => ({ probeError: probeError.message }))), 'runtimeErrors:', JSON.stringify(runtimeErrors.slice(0, 6)))
+    throw error
+  })
   // Real pointer events: the first-run preview overlay ignores synthetic DOM
   // clicks, and native buttons opened from the sidebar behave the same way.
   const clickExpression = async (expression) => {

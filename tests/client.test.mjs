@@ -208,7 +208,7 @@ describe('bundle shape and stylesheet', () => {
   it('registers five public seats including the mini composer dock and no removed slots', async () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     const { entry, exports } = await loadBundle()
-    assert.equal(entry.id, 'dsh-commandcode')
+    assert.equal(entry.id, '@plocr/dsh-commandcode')
     assert.deepEqual(exports.inject, ['slots', 'locale', 'configForms'])
     const context = browserContext()
     exports.apply(context.ctx)
@@ -278,7 +278,7 @@ describe('bundle shape and stylesheet', () => {
     vm.runInContext(source, context)
     assert.equal(registered.length, 2, 'both executions reached the loader')
     for (const entry of registered) {
-      assert.equal(entry.id, 'dsh-commandcode')
+      assert.equal(entry.id, '@plocr/dsh-commandcode')
       assert.equal(typeof entry.factory, 'function')
       const meta = entry.meta()
       assert.equal(typeof meta.stylesheets['client.css'].text, 'function')

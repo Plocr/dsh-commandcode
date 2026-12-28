@@ -22,7 +22,7 @@ const AXE_TABS = ['overview', 'models', 'account', 'settings', 'appearance']
 const AXE_THEMES = ['dark', 'light']
 const WCAG_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const INCOMPLETE_OBSERVED = { overview: 53, models: 55, account: 57, settings: 36, appearance: 69 }
-const PASSES_OBSERVED = { overview: 335, models: 338, account: 276, settings: 317, appearance: 369 }
+const PASSES_OBSERVED = { overview: 339, models: 339, account: 277, settings: 318, appearance: 370 }
 const readAxeReport = (theme) => JSON.parse(read(`../assets/workspace-0.15-main/${theme}/axe-${theme}.json`))
 
 test('axe-core is a devDependency only and ships its browser bundle', () => {
@@ -83,10 +83,10 @@ for (const theme of AXE_THEMES) {
     assert.deepEqual(report.viewport, { width: 1440, height: 1000 })
     assert.deepEqual(Object.keys(report.tabs), AXE_TABS)
     assert.equal(report.summary.tabs, 5)
-    // Snapshot of the observed run: 6 best-practice rule results / 8 nodes,
-    // no WCAG A/AA violation and no serious/critical violation.
-    assert.equal(report.summary.violationRules, 6)
-    assert.equal(report.summary.violationNodes, 8)
+    // Snapshot of the 2026-12-29 re-scan: 0 violations of any rule (the two
+    // best-practice advisories of the first scan were fixed in src/client).
+    assert.equal(report.summary.violationRules, 0)
+    assert.equal(report.summary.violationNodes, 0)
     assert.deepEqual(report.summary.wcagA_AA, { rules: 0, nodes: 0 })
     assert.deepEqual(report.summary.seriousOrCritical, { rules: 0, nodes: 0 })
     assert.equal(report.summary.wcagRulesDefined, 70)
@@ -94,7 +94,7 @@ for (const theme of AXE_THEMES) {
     assert.equal(report.summary.targetSizeExecuted, true)
     assert.equal(report.summary.incompleteRules, 5)
     assert.equal(report.summary.incompleteNodes, 270)
-    assert.equal(report.summary.passesNodes, 1635)
+    assert.equal(report.summary.passesNodes, 1643)
     assert.equal(report.wcagRules.defined, 70)
     assert.deepEqual(report.wcagRules.notRun.map((rule) => rule.id),
       ['aria-roledescription', 'audio-caption', 'bypass', 'css-orientation-lock', 'p-as-heading', 'table-fake-caption', 'td-has-header'])
@@ -131,10 +131,7 @@ for (const theme of AXE_THEMES) {
       incompleteTotal += result.counts.incomplete
     }
     assert.equal(incompleteTotal, 270)
-    assert.deepEqual(violationSummary.sort(), [
-      'account:heading-order:1', 'appearance:heading-order:1', 'models:heading-order:1',
-      'overview:aria-allowed-role:3', 'overview:heading-order:1', 'settings:heading-order:1',
-    ].sort())
+    assert.deepEqual(violationSummary, [])
     const raw = read(`../assets/workspace-0.15-main/${theme}/axe-${theme}.json`)
     assert.ok(!/offline-validation-key|host-validation-key|Bearer\s|token=|set-cookie/i.test(raw), 'archive must not contain credentials or session tokens')
   })
@@ -147,7 +144,7 @@ test('accessibility and visual-verification docs describe the axe evidence and r
     assert.ok(visualDoc.includes(report.tool), `visual-verification.md names ${report.tool}`)
     assert.ok(visualDoc.includes(`axe-${report.theme}.json`), `visual-verification.md lists axe-${report.theme}.json`)
   }
-  for (const fact of ['63', '70', '270', '1635', 'aria-allowed-role', 'heading-order', 'bgOverlap', 'target-size', 'NVDA', 'VoiceOver', 'TalkBack']) {
+  for (const fact of ['63', '70', '270', '1643', 'aria-allowed-role', 'heading-order', 'bgOverlap', 'target-size', 'NVDA', 'VoiceOver', 'TalkBack']) {
     assert.ok(accessibilityDoc.includes(fact), `accessibility.md should include ${fact}`)
   }
   for (const fact of ['65 checks', '270', 'bgOverlap', 'screen-reader', 'No Web-host video recording', 'onboarding completion-rate', 'dsh-market']) {

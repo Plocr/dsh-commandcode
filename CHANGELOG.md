@@ -2,6 +2,16 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 未发布 · post-0.16（当前工作树）
+
+- **客户端模块激活修复（0.16.0 scoped 包名回归）**：`scripts/build-client.mjs` 从 `package.json` 的 `name` 生成 `window.__ModuleLoader__.load({ id })`（`@plocr/dsh-commandcode`），修复与 DSH 启动入口 id 不一致导致的 `duplicate factory registration`、侧栏入口/设置面板不激活；profile `cordis.patch.yml` 的 `commandcode` 行 name 同步 scoped 名；`tests/client.test.mjs` 同步断言。
+- **成本/模型分析接线**：`lib/index.js` `readSessionUsage` 接请求级 `includeMinuteBuckets` opt-in，bridge `/session-usage` 仅转发显式 `true`，客户端任务用量面板主动请求；`byMinute` 上限 `MAX_MINUTE_BUCKETS`（1440）并返回 `minuteBuckets{limit,total,omitted}`。新增 opt-in `pricingRefreshEnabled`（默认 `false`）后台价格快照刷新循环（`createPricingRefreshLoop`，14 天新鲜度/6 小时冷却，仅读公共目录、不改写生成路由；`refreshPricingSnapshot`）。
+- **Go 边界测试与分类**：`lib/go-provider.js` 边界加固（纯文本流、usage 缺失/不完整、`pause_turn`/空 stop fail-closed、长输出 max-tokens、tool-call 校验、401/402/403/429/quota 分类与密钥脱敏、超时/取消清理、断连 TRANSPORT、abort 收敛、多轮 tool-result、unsupported content 预检）；`lib/go-compatibility.js` 错误分类细化（402/403/429 配额识别）；`tests/go-provider.test.mjs` 21 项。
+- **多账号宿主模块**：`lib/multi-account-host.js`/`lib/multi-account-router.js` 支持可选多协议 `getSourceProfiles()` 与 `skipMissingCredentials` opt-in（均在模块内默认关闭、尚未由 `lib/index.js` 传入）、源 profile 字面凭据 fail-closed、dispose 期间 sync 不注册路由；router/host 测试 14+14 项。
+- **无障碍 best-practice 修复**：工作区卡片/分区标题按宿主层级使用 h3/h4；配额瓦片改为 `div[role="group"]`；真实宿主 axe-core 4.14.1 五视图 dark/light 重扫 **0 违规**（通过节点 1643/主题），归档 JSON 已更新。
+- **Web 宿主走查视频**：新增 `scripts/record-web-video.mjs`（隔离 DSH_HOME + loopback fixture + headless Chrome + ffmpeg），归档 `assets/workspace-0.16-web-video/web-host-management-walkthrough.mp4`（37.333s，2,007,201 bytes，1440×900 H.264）与 `observations.json`。
+- **验证**：离线 932 tests / 129 suites / 932 pass；`verify:client` 656,258 bytes；真实宿主 `verify-host` dark/light 各 65 项通过（含 axe-core 0 违规）；Web 宿主视频脚本 0 runtime exception/0 console error。
+
 ## 0.16.0 · scoped npm 分发；Go 真实目录与请求、多账号、分析/可靠性与无障碍
 
 - **npm 与包名**：`name` 改为 `@plocr/dsh-commandcode`，版本 `0.16.0`，新增 `publishConfig.access: "public"`；`cordis.patch.yml` 行名改为 scoped specifier（行 id 仍为 `commandcode`）；CI/Release 按包名计算 `plocr-dsh-commandcode-0.16.0.tgz` 并校验 checksum；Release workflow 在 `NPM_TOKEN` 存在时带 provenance 发布到 npm。
