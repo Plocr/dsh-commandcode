@@ -1187,6 +1187,21 @@
         error === null ? null : h('p', { id: errorId, className: 'ccg-fieldError', role: 'alert' }, error))
     }
 
+    /** Visible countdown to the next published peak/off-peak window boundary. */
+    function PeakCountdown({ target, isPeak, modelId, t }) {
+      const [now, setNow] = React.useState(() => Date.now())
+      React.useEffect(() => {
+        setNow(Date.now())
+        const timer = setInterval(() => setNow(Date.now()), 1000)
+        timer?.unref?.()
+        return () => clearInterval(timer)
+      }, [target])
+      const pending = now >= target
+      const seconds = Math.max(1, Math.ceil((target - now) / 1000))
+      return h(Tag, { tone: 'quiet', 'data-ccg-peak-countdown': modelId },
+        t.modelPeakCountdown(pending ? '' : formatDuration(seconds), isPeak, pending))
+    }
+
     function ManagementPanel(props) {
       const controller = props.management
       const state = React.useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot)
@@ -1195,6 +1210,8 @@
       const actions = controller.actions
       const view = props.pageView ?? 'overview'
       const data = state.data ?? {}
+      const pricingContext = data.pricingContext !== null && typeof data.pricingContext === 'object'
+        ? data.pricingContext : {}
       const busy = state.busy === true
       const uid = domUid(React.useId())
       const words = (zh, en) => english ? en : zh
@@ -1252,7 +1269,8 @@
       const reasoning = (model) => model.reasoning === true || (model.reasoningEfforts !== null && typeof model.reasoningEfforts === 'object'
         && Object.keys(model.reasoningEfforts).some((level) => level !== 'off'))
       const vision = (model) => Array.isArray(model.input) && model.input.includes('image')
-      const free = (model) => typeof model.name === 'string' && / · Free$/.test(model.name)
+        const free = (model) => model.pricing?.deal?.free === true
+          || (typeof model.name === 'string' && / · Free$/.test(model.name))
       const customized = (model) => {
 const pref = model.preference ?? {}
 return pref.displayName !== undefined || pref.contextWindow !== undefined || pref.maxTokens !== undefined || pref.reasoningPreset !== undefined
@@ -1914,6 +1932,13 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
           'Favorites, hidden models and presets take effect on the next synchronization. Protocol presets do not imply a verified gateway request.')),
         hint(t.favoriteHiddenNote),
         hint(t.modelEconomicsHint),
+        pricingContext.stale === true
+          ? h('p', { className: 'ccg-warnText', role: 'status', 'data-ccg-pricing-stale': true },
+            t.modelPricingStale(
+              Number.isFinite(pricingContext.capturedAt) ? new Date(pricingContext.capturedAt).toISOString().slice(0, 10) : '',
+              Number.isFinite(pricingContext.ageDays) ? pricingContext.ageDays : '—',
+              Number.isFinite(pricingContext.staleAfterDays) ? pricingContext.staleAfterDays : 14))
+          : null,
         accountUsage.phase === 'error' ? hint(t.modelUsageUnavailable, 'ccg-warnText') : null,
         accountUsage.phase === 'ready' && accountUsage.report !== null && accountUsage.report.coverage?.complete !== true
           ? hint(t.modelUsageIncomplete, 'ccg-warnText') : null,
@@ -1954,6 +1979,15 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
             if (pref.reasoningPreset === 'custom' && pref.reasoningEfforts !== undefined) overrides.push(t.overrideReasoning)
             const isHidden = pref.hidden === true || model.autoDisabled === true
             const quota = model.quotaRate
+            const deal = model.pricing?.deal !== null && typeof model.pricing?.deal === 'object' ? model.pricing.deal : undefined
+            const dealLabel = deal === undefined
+              ? undefined
+              : typeof deal.label === 'string' && deal.label !== '' ? deal.label : deal.free === true ? 'Free' : undefined
+            const dealText = dealLabel === undefined ? (free(model) ? 'FREE' : null)
+              : deal.free === true || /^free$/i.test(dealLabel) ? 'FREE' : dealLabel
+            const requiredPlan = typeof model.pricing?.requiredPlan === 'string' && model.pricing.requiredPlan !== ''
+              ? model.pricing.requiredPlan : undefined
+            const nextPeakChangeAt = Number.isFinite(quota?.nextPeakChangeAt) ? quota.nextPeakChangeAt : undefined
             const used = usageById[model.id]
             const quotaText = Number.isFinite(quota?.multiplier) && quota.kind === 'paid' ? formatQuotaMultiplier(quota.multiplier) : null
             const usageText = used === undefined || used.samples === 0 ? null
@@ -1970,13 +2004,23 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
                     'data-ccg-quota-rate': true,
                     title: t.modelQuotaRateTooltip(quotaText, formatMoney(quota.monthlyValue), quota.isPeak, quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier)),
                   }, quotaText),
+                  nextPeakChangeAt === undefined ? null : h(PeakCountdown, {
+                    target: nextPeakChangeAt, isPeak: quota?.isPeak === true, modelId: model.id, t,
+                  }),
                   usageText === null ? null : h(Tag, {
                     tone: 'neutral', 'data-ccg-model-usage': true,
                     title: t.modelUsageTooltip(used.unpricedSamples > 0),
                   }, usageText),
                   dirty ? h(Tag, { tone: 'warning' }, words('有未保存修改', 'Unsaved changes')) : null,
                   model.autoDisabled === true ? h(Tag, { tone: 'outline' }, words('新模型 · 待手动启用', 'New · enable manually')) : null,
-                  free(model) ? h(Tag, { tone: 'info', title: words('模型目录当前标注为免费（以数据时间为准）', 'Catalog currently marks this model Free (as of its data time)') }, 'FREE') : null,
+                  dealText === null ? null : h(Tag, {
+                    tone: 'info', 'data-ccg-model-deal': true,
+                    title: t.modelDealTooltip(dealLabel ?? dealText, deal?.term),
+                  }, dealText),
+                  requiredPlan === undefined ? null : h(Tag, {
+                    tone: 'quiet', 'data-ccg-model-plan': requiredPlan,
+                    title: t.modelPlanRequired(requiredPlan, data.plan ?? pricingContext.plan ?? '—'),
+                  }, t.modelPlanRequiredShort(requiredPlan)),
                   vision(model) ? h(Tag, { tone: 'quiet' }, words('视觉', 'Vision')) : null,
                   reasoning(model) ? h(Tag, { tone: 'quiet' }, words('推理', 'Reasoning')) : null,
                   Number.isFinite(model.contextWindow) ? h(Tag, { tone: 'quiet' }, model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 100000) / 10}M` : `${Math.round(model.contextWindow / 1000)}K`) : null,

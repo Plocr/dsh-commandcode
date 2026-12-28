@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  estimateUsageCostUsd, formatQuotaMultiplier, pricingSnapshot, quotaBurnRate, ratesAt, TYPICAL_TURN,
+  estimateUsageCostUsd, formatQuotaMultiplier, pricingFreshness, pricingSnapshot, quotaBurnRate, ratesAt, TYPICAL_TURN,
 } from '../lib/model-economics.js'
 import { modelPlanValue } from '../lib/dollar-equivalents.js'
 
@@ -32,6 +32,58 @@ describe('Command Code model economics', () => {
     assert.equal(ratesAt(pricing, { at: Date.UTC(2026, 7, 1) }).peakSchedule, undefined, 'before effective date the base schedule applies')
     assert.equal(pricingSnapshot({ name: 'unpriced' }), undefined)
     assert.deepEqual(TYPICAL_TURN, { inputTokens: 1000, cacheReadTokens: 44000, outputTokens: 450 })
+  })
+
+  it('preserves structured deal labels, discounts, terms and required plan without inventing an expiry', () => {
+    const pricing = pricingSnapshot({
+      name: 'Discounted Model', inputCost: 0.5, outputCost: 2, cacheReadCost: 0.1, minPlanName: 'Pro',
+      deal: { label: '50% off', free: false, discountPercent: 50, term: 'until further notice' },
+    })
+    assert.deepEqual(pricing.deal, {
+      label: '50% off', free: false, discountPercent: 50, term: 'until further notice',
+    })
+    assert.equal(pricing.requiredPlan, 'Pro')
+    assert.equal('expiresAt' in pricing.deal, false, 'free-text term is not turned into a fabricated countdown')
+    const freeDeal = pricingSnapshot({
+      inputCost: 0, outputCost: 0, cacheReadCost: 0, cacheWriteCost: 0,
+      deal: { label: 'Free', free: true, discountPercent: 100, term: 'while the stealth preview lasts' },
+    })
+    assert.deepEqual(freeDeal.deal, {
+      label: 'Free', free: true, discountPercent: 100, term: 'while the stealth preview lasts',
+    })
+    for (const deal of [null, {}, { label: '   ' }, { free: false, discountPercent: '50' }, []]) {
+      assert.equal(pricingSnapshot({ inputCost: 1, outputCost: 1, deal }).deal, undefined)
+    }
+    const malformed = pricingSnapshot({
+      inputCost: 1, outputCost: 1, minPlanName: '  ', deal: { label: '  ', free: false, discountPercent: 200 },
+    })
+    assert.equal(malformed.deal, undefined)
+    assert.equal('requiredPlan' in malformed, false)
+  })
+
+  it('computes the next peak/off-peak switch and treats missing or over-age snapshots as stale', () => {
+    const pricing = pricingSnapshot(entry)
+    assert.equal(ratesAt(pricing, { at: MONDAY_PEAK }).nextPeakChangeAt, Date.UTC(2026, 11, 21, 4, 0))
+    assert.equal(ratesAt(pricing, { at: MONDAY_OFFPEAK }).nextPeakChangeAt, Date.UTC(2026, 11, 21, 6, 0))
+    assert.equal(ratesAt(pricing, { at: SATURDAY }).nextPeakChangeAt, Date.UTC(2026, 11, 28, 1, 0),
+      'weekend off-peak points to Monday 01:00 UTC')
+    assert.equal(ratesAt(pricing, { at: Date.UTC(2026, 7, 1) }).nextPeakChangeAt, undefined,
+      'before the effective time the peak schedule is not active')
+    assert.equal(quotaBurnRate(pricing, { monthlyValue: 100, at: MONDAY_PEAK }).nextPeakChangeAt,
+      Date.UTC(2026, 11, 21, 4, 0))
+    assert.equal(ratesAt(pricingSnapshot({ inputCost: 1, outputCost: 1 }), { at: MONDAY_PEAK }).nextPeakChangeAt, undefined)
+
+    const captured = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const day = 24 * 60 * 60 * 1000
+    const boundary = pricingFreshness(captured, { now: captured + 14 * day })
+    assert.equal(boundary.stale, false)
+    assert.equal(boundary.ageDays, 14)
+    assert.equal(boundary.maxAgeDays, 14)
+    assert.equal(pricingFreshness(captured, { now: captured + 14 * day + 1 }).stale, true)
+    for (const missing of [undefined, null, 0, Number.NaN, '2026-12-01']) {
+      assert.equal(pricingFreshness(missing).stale, true)
+      assert.equal(pricingFreshness(missing).ageDays, null)
+    }
   })
 
   it('computes the reference-style quota burn rate from per-token prices and the model monthly value', () => {

@@ -1889,6 +1889,52 @@ describe('real React DOM: management pages', () => {
     assert.equal('displayName' in (fixture.state.models.find((model) => model.id === 'alpha/model').preference ?? {}), false)
   })
 
+  it('shows structured deal and plan labels, a peak countdown and a stale price snapshot warning', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const staleAt = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const state = {
+      ...EMPTY_STATE,
+      pricingContext: {
+        plan: 'goat', currency: 'USD', capturedAt: staleAt, staleAfterDays: 14,
+        stale: true, ageDays: 27,
+      },
+      models: [{
+        id: 'discount/model', name: 'Discount · 50% off', route: 'openai', published: true, selected: true,
+        pricing: {
+          base: { input: 0.5, output: 2, cacheRead: 0.1, cacheWrite: 0.5 },
+          deal: { label: '50% off', free: false, discountPercent: 50, term: 'until further notice' },
+          requiredPlan: 'Pro',
+        },
+        quotaRate: {
+          kind: 'paid', multiplier: 0.5, baseMultiplier: 0.5, peakMultiplier: 1, isPeak: false,
+          peakKnown: true, monthlyValue: 100, nextPeakChangeAt: Date.now() + 90 * 60 * 1000,
+        },
+      }],
+    }
+    await mountDom({
+      handler: (path, body) => path === '/describe' ? DESCRIBE
+        : path === '/usage' ? usage()
+          : path === '/manage' && body.action === 'state' ? state : state,
+    })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    const warning = await screen.findByText(/价格快照抓取自 2026-12-01/)
+    assert.equal(warning.getAttribute('role'), 'status')
+    assert.match(warning.textContent, /已超过 14 天有效期/)
+    assert.ok(document.querySelector('[data-ccg-pricing-stale]'))
+    const region = screen.getByRole('region', { name: '模型列表' })
+    const row = within(region).getByText('Discount · 50% off').closest('[data-model-row]')
+    const deal = within(row).getByText('50% off')
+    assert.equal(deal.getAttribute('data-ccg-model-deal'), 'true')
+    assert.match(deal.getAttribute('title'), /until further notice/)
+    const plan = within(row).getByText('需 Pro 档')
+    assert.equal(plan.getAttribute('data-ccg-model-plan'), 'Pro')
+    assert.match(plan.getAttribute('title'), /至少需要 Pro 档位/)
+    const countdown = within(row).getByText(/距离进入高峰价约/)
+    assert.equal(countdown.getAttribute('data-ccg-peak-countdown'), 'discount/model')
+    assert.match(countdown.textContent, /1h 30m|1h 29m/)
+  })
+
   it('localizes reasoning options in English and explains an empty published set', async () => {
     const user = userEvent.setup({ document: win.document })
     const state = {

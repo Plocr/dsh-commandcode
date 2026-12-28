@@ -92,6 +92,9 @@ describe('0.8 management host actions', () => {
         assert.equal(model.quotaRate.monthlyValue, 100)
         assert.equal(state.pricingContext.plan, 'goat')
         assert.equal(typeof state.pricingContext.capturedAt, 'number')
+        assert.equal(state.pricingContext.staleAfterDays, 14)
+        assert.equal(typeof state.pricingContext.stale, 'boolean')
+        assert.equal(typeof state.pricingContext.ageDays, 'number')
         assert.equal(typeof model.pricing.base.input, 'number')
       }
     }, { list: () => [models[0]], entries: priced })

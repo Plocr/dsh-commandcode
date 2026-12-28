@@ -21,6 +21,24 @@ later versioned release includes this work.
   through the ` · Free` model-name suffix. A custom display name keeps one
   such suffix (`我的模型 · Free`) and does not duplicate it when the user
   already typed it; the management FREE badge continues to work.
+- Structured deal facts (`label`, `free`, `discountPercent`, `term`) and the
+  catalog's required `minPlanName` are preserved in the stored pricing
+  snapshot. The model list shows deals such as `50% off` verbatim (FREE is
+  shown for fully free deals) and a plan-requirement tag such as `需 Pro 档`,
+  with the deal term and selected-plan context in tooltips. Terms are plain
+  vendor text, so no fake discount countdown is derived from them.
+- Peak/off-peak schedules now compute `nextPeakChangeAt` on the host (first
+  future UTC hour boundary where the parsed schedule flips). `quotaRate`
+  carries it to the client, which shows a live peak/off-peak countdown badge
+  for the visible model rows. At the boundary the badge asks the user to wait
+  for the catalog refresh; it does not claim a fresh price before the host
+  role refreshes.
+- Price snapshot freshness uses the same strict 14-day window as the
+  repository's dollar snapshot verification. `pricingFreshness` treats
+  missing/invalid capture times as stale; the host returns `stale`,
+  `ageDays` and `staleAfterDays` in `pricingContext`, and the Models page shows
+  a warning with the capture date when stale (or missing a date) alongside the
+  existing manual “Refresh models” action.
 - Client Models editor
   - adds a **Display name / 显示名** text input (max 120) in each model's edit
     disclosure with the catalog name as placeholder;
@@ -36,10 +54,15 @@ later versioned release includes this work.
 
 ## Still missing from the objective
 
-- price snapshot automatic expiry checks/maintenance beyond the existing
-  captured date shown with estimates;
-- discount/plan/peak schedule annotations and countdowns in the model picker;
-- holiday/peak price evidence where the catalog does not yet expose it.
+- no automatic background refetch/repair of stale snapshots: the host only
+  detects expiry and the UI prompts a manual catalog refresh (plus whatever
+  normal sync the user configured); missing vendor price facts are still
+  shown as unknown rather than guessed;
+- no discount countdown because the catalog supplies free-text terms, not an
+  absolute expiry timestamp; deal annotations show the vendor label/term;
+- peak-schedule parsing still accepts only the documented UTC weekday/window
+  form; unparseable schedules remain unknown and show no countdown;
+- holiday/special-day pricing beyond the catalog's current facts.
 
 The existing FREE/Vision/Reasoning/context-window/quota-rate badges are
 unchanged by this step.

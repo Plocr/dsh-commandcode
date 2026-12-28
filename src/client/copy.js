@@ -478,6 +478,15 @@
       modelQuotaRateTooltip: (rate, monthly, isPeak, peak) => `额度消耗倍率 ${rate}（越低越省额度）· 该模型月额度折算 ${monthly} · 按典型单轮 1K 输入 + 44K 缓存读取 + 450 输出估算（1.00× ≈ 满月 50,000 轮）${isPeak === true ? ' · 当前处于高峰价' : peak === undefined ? '' : ` · 高峰约 ${peak}`}`,
       modelUsageTooltip: (unpriced) => `来自 DSH 会话历史中 Command Code 路由实际报告的 Token；≈ 金额按当前官方目录 Token 单价与时段估算，不是账单实收。${unpriced === true ? '部分调用缺少可定价信息，费用不完整。' : ''}`,
       modelEconomicsHint: '额度倍率与 ≈ 费用来自 Command Code 官方目录的 Token 单价、月额度折算与时段规则；倍率越低越省，未知价格不显示数字。',
+      modelDealTooltip: (label, term) => `官方目录当前标注：${label}${term ? ` · ${term}` : ''}（以目录数据为准，商家可随时调整）。`,
+      modelPlanRequiredShort: (plan) => `需 ${plan} 档`,
+      modelPlanRequired: (plan, current) => `官方目录标注该模型至少需要 ${plan} 档位；当前所选档位为 ${current}。`,
+      modelPricingStale: (date, age, days) => date
+        ? `价格快照抓取自 ${date}，距今约 ${age} 天，已超过 ${days} 天有效期，可能已过期；请点击“刷新模型目录”后再参考价格。`
+        : '价格快照缺少抓取时间，无法确认是否仍有效；请刷新模型目录。',
+      modelPeakCountdown: (duration, isPeak, pending) => pending
+        ? '价格时段即将切换，等待模型目录刷新'
+        : isPeak ? `距离恢复非高峰价约 ${duration}` : `距离进入高峰价约 ${duration}`,
       modelUsageUnavailable: '模型历史用量暂不可用',
       modelUsageIncomplete: '部分会话未计入，模型用量为下限。',
       modelsCountSummary: (published, selected, total) => `已发布 ${published} · 下次同步 ${selected} · 共 ${total} 个`,
@@ -982,6 +991,15 @@
       modelQuotaRateTooltip: (rate, monthly, isPeak, peak) => `Quota burn rate ${rate} (lower uses less allowance) · this model’s monthly allowance is worth ${monthly} · estimated from a typical turn of 1K input + 44K cache read + 450 output (1.00× ≈ 50,000 turns/month)${isPeak === true ? ' · peak rates are active now' : peak === undefined ? '' : ` · peak ≈ ${peak}`}`,
       modelUsageTooltip: (unpriced) => `Provider-reported tokens from Command Code routes in DSH session history; ≈ cost is estimated from current official catalog token rates and time-of-day rules, not an actual invoice.${unpriced === true ? ' Some calls could not be priced, so cost is incomplete.' : ''}`,
       modelEconomicsHint: 'Quota burn rate and ≈ cost come from official Command Code token prices, monthly allowance values and time-of-day rules; lower burns less, and unknown prices show no number.',
+      modelDealTooltip: (label, term) => `Official catalog currently labels this: ${label}${term ? ` · ${term}` : ''} (as of catalog capture; the vendor can change it).`,
+      modelPlanRequiredShort: (plan) => `${plan}+ tier`,
+      modelPlanRequired: (plan, current) => `Official catalog marks this model as requiring at least the ${plan} tier; selected plan: ${current}.`,
+      modelPricingStale: (date, age, days) => date
+        ? `Price snapshot captured ${date}, about ${age} days ago, beyond the ${days}-day freshness window and possibly outdated; refresh the model catalog before relying on prices.`
+        : 'Price snapshot has no capture time, so its freshness is unknown; refresh the model catalog.',
+      modelPeakCountdown: (duration, isPeak, pending) => pending
+        ? 'Price window is switching; waiting for the catalog refresh'
+        : isPeak ? `Off-peak pricing returns in about ${duration}` : `Peak pricing begins in about ${duration}`,
       modelUsageUnavailable: 'Model history usage is temporarily unavailable',
       modelUsageIncomplete: 'Some sessions were not counted; model usage is a lower bound.',
       modelsCountSummary: (published, selected, total) => `Published ${published} · next sync ${selected} · ${total} total`,
