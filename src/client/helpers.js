@@ -169,3 +169,93 @@
       }, [on, delay])
       return on && shown
     }
+
+    /**
+     * CSV view of the host's accounting-only session-usage report. It exports
+     * only aggregate counters already present in that report: never prompts,
+     * tool output or conversation text. Missing cost is textually unknown,
+     * never a fabricated zero.
+     */
+    const sessionUsageCsv = (report) => {
+      const columns = ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
+        'samples', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
+        'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
+        'coverageComplete', 'generatedAt']
+      const cell = (value) => {
+        if (value === undefined || value === null) return ''
+        const text = String(value)
+        return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+      }
+      if (report === null || typeof report !== 'object') return columns.join(',')
+      const pricing = report.pricing !== null && typeof report.pricing === 'object' ? report.pricing : {}
+      const priceStatus = typeof pricing.status === 'string' ? pricing.status : 'unavailable'
+      const pricedCount = Number.isFinite(pricing.pricedSamples) ? pricing.pricedSamples : undefined
+      const unpricedCount = Number.isFinite(pricing.unpricedSamples) ? pricing.unpricedSamples : undefined
+      const coverageText = report.coverage !== null && typeof report.coverage === 'object'
+        && typeof report.coverage.complete === 'boolean' ? String(report.coverage.complete) : ''
+      const generatedAt = Number.isFinite(report.generatedAt) ? new Date(report.generatedAt).toISOString() : ''
+      const tokenFields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens', 'totalTokens']
+      const rows = []
+      const row = (scope, key, fields = {}) => {
+        const line = [scope, key, fields.date, fields.session, fields.turn, fields.role, fields.provider, fields.model, fields.kind,
+          fields.samples]
+        for (const field of tokenFields) line.push(fields[field])
+        line.push(fields.cost, fields.costKind ?? 'unknown', fields.unpricedSamples, fields.share, priceStatus,
+          fields.coverage, generatedAt)
+        rows.push(line.map(cell).join(','))
+      }
+      const copyTokens = (target, entry) => {
+        for (const field of tokenFields) if (Number.isFinite(entry?.[field])) target[field] = entry[field]
+        return target
+      }
+      const groupFields = (entry, extra = {}) => {
+        const fields = copyTokens({ ...extra }, entry)
+        if (Number.isFinite(entry?.samples)) fields.samples = entry.samples
+        if (Number.isFinite(entry?.unpricedSamples)) fields.unpricedSamples = entry.unpricedSamples
+        const samples = Number.isFinite(entry?.samples) ? entry.samples : undefined
+        const unpriced = Number.isFinite(entry?.unpricedSamples) ? entry.unpricedSamples : undefined
+        if (samples !== undefined && unpriced !== undefined && samples - unpriced > 0
+          && Number.isFinite(entry?.estimatedCostUsd)) {
+          fields.cost = entry.estimatedCostUsd
+          fields.costKind = unpriced > 0 ? 'estimated-partial' : 'estimated'
+        }
+        return fields
+      }
+      const totalFields = copyTokens({
+        samples: report.totals?.samples, unpricedSamples: unpricedCount, coverage: coverageText,
+      }, report.totals)
+      if (pricedCount !== undefined && pricedCount > 0 && Number.isFinite(report.totals?.estimatedCostUsd)) {
+        totalFields.cost = report.totals.estimatedCostUsd
+        totalFields.costKind = unpricedCount !== undefined && unpricedCount > 0 ? 'estimated-partial' : 'estimated'
+      }
+      row('total', 'all', totalFields)
+      for (const days of [7, 30, 90]) {
+        const period = report.periods?.[days] ?? report.periods?.[String(days)]
+        if (period === undefined) continue
+        const fields = copyTokens({ unpricedSamples: unpricedCount, coverage: coverageText }, period)
+        if (pricedCount !== undefined && pricedCount > 0 && Number.isFinite(period.estimatedCostUsd)
+          && (priceStatus === 'estimated' || priceStatus === 'partial')) {
+          fields.cost = period.estimatedCostUsd
+          fields.costKind = unpricedCount !== undefined && unpricedCount > 0 ? 'estimated-partial' : 'estimated'
+        }
+        row('period', `${days}d`, fields)
+      }
+      for (const entry of Array.isArray(report.byModel) ? report.byModel : []) {
+        row('model', `${entry.provider}/${entry.model}`, groupFields(entry, { provider: entry.provider, model: entry.model }))
+      }
+      for (const entry of Array.isArray(report.byKind) ? report.byKind : []) {
+        row('kind', entry.kind, groupFields(entry, { kind: entry.kind }))
+      }
+      for (const entry of Array.isArray(report.branches) ? report.branches : []) {
+        row('session', entry.id, groupFields(entry, { session: entry.id, role: entry.role }))
+      }
+      for (const entry of Array.isArray(report.byDay) ? report.byDay : []) {
+        row('date', entry.date, groupFields(entry, { date: entry.date }))
+      }
+      for (const entry of Array.isArray(report.byTurn) ? report.byTurn : []) {
+        row('turn', `${entry.branchId}#${entry.turn}`, groupFields(entry, {
+          session: entry.branchId, turn: entry.turn, role: entry.role,
+        }))
+      }
+      return `${columns.join(',')}\n${rows.join('\n')}${rows.length > 0 ? '\n' : ''}`
+    }

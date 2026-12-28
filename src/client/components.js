@@ -2899,9 +2899,25 @@
         detail === undefined ? null : h('span', { className: 'ccg-statDetail' }, detail))
       const modelRows = Array.isArray(report?.byModel) ? report.byModel : []
       const branches = Array.isArray(report?.branches) ? report.branches : []
+      const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
+      const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
       const gaps = Array.isArray(report?.gaps) ? report.gaps : []
       const pricing = report?.pricing
       const costKnown = (pricing?.status === 'estimated' || pricing?.status === 'partial') && Number.isFinite(totals?.estimatedCostUsd)
+      const downloadCsv = () => {
+        if (report === undefined || typeof Blob !== 'function'
+          || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
+        const blob = new Blob(['\ufeff', sessionUsageCsv(report)], { type: 'text/csv;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = `commandcode-session-usage-${sessionId}.csv`
+        anchor.style.display = 'none'
+        document.body.append(anchor)
+        anchor.click()
+        anchor.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
       return h('section', {
         className: 'ccg-sessionUsage', 'data-ccg-session-usage': true, 'aria-label': t.taskUsageTitle,
         'aria-busy': loading ? 'true' : undefined,
@@ -2911,6 +2927,9 @@
           report === undefined ? null : h(Tag, { tone: report.coverage?.complete === true ? 'success' : 'warning' },
             report.coverage?.complete === true ? t.taskUsageComplete : t.taskUsagePartial),
           h('span', { className: 'ccg-spacer' }),
+          report === undefined ? null : h(Button, {
+            variant: 'outline', size: 'sm', onClick: downloadCsv, 'data-ccg-session-usage-export': true,
+          }, t.taskUsageExport),
           h(Button, { variant: 'outline', size: 'sm', disabled: loading, 'aria-busy': loading ? 'true' : undefined,
             onClick: () => setReload((value) => value + 1) }, loading ? t.usageLoading : t.taskUsageRefresh)),
         h('p', { className: 'ccg-hint' }, t.taskUsageHint),
@@ -2951,6 +2970,18 @@
                     `${entry.role === 'subagent' ? t.taskSubagentBranch : t.taskMainBranch} · ${entry.id}`, ` · ${tokenValue(entry.totalTokens)}`,
                     Number.isFinite(entry.share) ? ` · ${t.taskShare(formatPercent(entry.share * 100))}` : '',
                     entry.unreportedCalls > 0 ? ` · ${t.taskUsagePartial} (${entry.unreportedCalls})` : '')))),
+                dayRows.length === 0 ? null : h('div', { className: 'ccg-sessionGroup' },
+                  h('strong', null, t.taskByDay),
+                  h('ul', { className: 'ccg-diffList' }, dayRows.slice(-14).map((entry) => h('li', { key: `date-${entry.date}` },
+                    `${entry.date} · ${tokenValue(entry.totalTokens)}`,
+                    Number.isFinite(entry.estimatedCostUsd) && Number.isFinite(entry.unpricedSamples) && entry.unpricedSamples < entry.samples
+                      ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : ` · ${t.taskCostUnavailable}`)))),
+                turnRows.length === 0 ? null : h('div', { className: 'ccg-sessionGroup' },
+                  h('strong', null, t.taskByTurn),
+                  h('ul', { className: 'ccg-diffList' }, turnRows.slice(0, 16).map((entry) => h('li', { key: `turn-${entry.branchId}-${entry.turn}` },
+                    `${entry.branchId} #${entry.turn} · ${tokenValue(entry.totalTokens)}`,
+                    Number.isFinite(entry.estimatedCostUsd) && Number.isFinite(entry.unpricedSamples) && entry.unpricedSamples < entry.samples
+                      ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : ` · ${t.taskCostUnavailable}`)))),
                 h('p', { className: 'ccg-hint' }, pricing?.status === 'estimated' || pricing?.status === 'partial'
                   ? (pricing.status === 'partial' ? t.taskPricingPartial : t.taskPricingEstimated) : t.taskPricingUnavailable)))]
       )

@@ -1110,6 +1110,59 @@ describe('pure helpers and copy', () => {
     assert.equal(percentOf(undefined), undefined)
   })
 
+  it('exports session usage to CSV with date/turn rows and textually unknown costs', async () => {
+    const { exports } = await loadBundle()
+    const { sessionUsageCsv } = exports.__internals
+    const base = {
+      inputTokens: 10, outputTokens: 5, cacheReadTokens: 2, cacheWriteTokens: 0, reasoningTokens: 1, totalTokens: 17,
+      samples: 1, estimatedCostUsd: 0.5, unpricedSamples: 0, share: 1,
+    }
+    const report = {
+      targetId: 'root', generatedAt: Date.UTC(2026, 11, 28, 4, 0, 0),
+      totals: { ...base, samples: 2, estimatedCostUsd: 0.5 },
+      periods: { 7: { inputTokens: 10, outputTokens: 5, totalTokens: 17, estimatedCostUsd: 0.5 } },
+      byModel: [{ provider: 'commandcode-goat-autosync', model: 'm1', ...base }],
+      byKind: [{ kind: 'assistant', ...base }],
+      branches: [{ id: 'root', role: 'main', ...base }],
+      byDay: [{ date: '2026-12-28', ...base }],
+      byTurn: [{ branchId: 'root', turn: 3, role: 'main', ...base }],
+      pricing: { status: 'partial', pricedSamples: 2, unpricedSamples: 1 },
+      coverage: { complete: false },
+    }
+    const lines = sessionUsageCsv(report).trim().split('\n')
+    const header = lines[0].split(',')
+    const value = (line, name) => line.split(',')[header.indexOf(name)]
+    assert.deepEqual(header, ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
+      'samples', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
+      'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
+      'coverageComplete', 'generatedAt'])
+    assert.equal(value(lines[1], 'scope'), 'total')
+    assert.equal(value(lines[1], 'estimatedCostUsd'), '0.5')
+    assert.equal(value(lines[1], 'costKind'), 'estimated-partial')
+    assert.equal(value(lines[1], 'unpricedSamples'), '1')
+    assert.equal(value(lines[1], 'coverageComplete'), 'false')
+    assert.equal(value(lines[1], 'generatedAt'), '2026-12-28T04:00:00.000Z')
+    assert.ok(lines.some((line) => line.startsWith('period,7d,')))
+    assert.ok(lines.some((line) => line.startsWith('model,commandcode-goat-autosync/m1,')))
+    assert.ok(lines.some((line) => line.startsWith('session,root,')))
+    assert.ok(lines.some((line) => line.startsWith('date,2026-12-28,')))
+    assert.ok(lines.some((line) => line.startsWith('turn,root#3,')))
+    assert.equal(sessionUsageCsv(null), header.join(','))
+
+    const unpriced = sessionUsageCsv({
+      ...report,
+      pricing: { status: 'unavailable', pricedSamples: 0, unpricedSamples: 1 },
+      totals: { ...base, samples: 1, estimatedCostUsd: 0, unpricedSamples: 1 },
+      byModel: [{ provider: 'p', model: 'm,quoted', ...base, samples: 1, estimatedCostUsd: 0, unpricedSamples: 1 }],
+      byDay: [], byTurn: [], periods: {}, byKind: [], branches: [],
+    }).trim().split('\n')
+    assert.equal(value(unpriced[1], 'estimatedCostUsd'), '')
+    assert.equal(value(unpriced[1], 'costKind'), 'unknown')
+    assert.ok(unpriced.some((line) => line.startsWith('model,"p/m,quoted"')), 'CSV commas are quoted')
+    assert.match(unpriced.at(-1), /,17,,unknown,1,,unavailable,/, 'the quoted model row still carries unknown cost')
+    assert.equal(JSON.stringify(report).includes('SECRET'), false)
+  })
+
   it('scales dollar tables safely and rejects unknown or invalid Max multipliers', async () => {
     const { exports } = await loadBundle()
     const { dollarRangeOf } = exports.__internals

@@ -142,4 +142,42 @@ describe('session and task usage accounting', () => {
     assert.equal(incremental.coverage.complete, false)
     assert.equal(JSON.stringify(incremental).includes('SECRET'), false)
   })
+
+  it('groups usage by UTC date and session turn, keeps unpriced calls out of cost, and records no text', () => {
+    const flat = { free: false, base: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }, tiers: [] }
+    const turnEvent = (time, model, value, turn) => ({
+      type: 'assistant/message', time,
+      data: {
+        turn, step: 1,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'PRIVATE TURN TEXT' }],
+          source: { provider: 'commandcode-goat-autosync', model } },
+        stream: [], usage: value,
+      },
+    })
+    const report = summarizeSessionUsage([
+      { id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [
+        turnEvent(NOW - 2 * DAY, 'deepseek-v4', usage(10, 5), 1),
+        turnEvent(NOW - DAY, 'deepseek-v4', usage(4, 2), 2),
+      ] },
+      { id: 'child', role: 'subagent', header: { origin: 'subagent' }, inheritedEventCount: 0, events: [
+        turnEvent(NOW - DAY, 'deepseek-v4', usage(6, 3), 1),
+        turnEvent(NOW - DAY, 'unpriced', usage(2, 1), 1),
+      ] },
+    ], { targetId: 'root', now: NOW, gaps: [], rateOf: (model) => model === 'unpriced' ? undefined : flat })
+
+    assert.deepEqual(report.byDay.map((entry) => [entry.date, entry.totalTokens]), [
+      ['2026-12-24', 15], ['2026-12-25', 18],
+    ])
+    assert.deepEqual(report.byTurn.map((entry) => [entry.branchId, entry.turn, entry.totalTokens, entry.unpricedSamples]), [
+      ['child', 1, 12, 1], ['root', 1, 15, 0], ['root', 2, 6, 0],
+    ])
+    assert.ok(report.byDay.every((entry) => Number.isFinite(entry.estimatedCostUsd)))
+    const childTurn = report.byTurn.find((entry) => entry.branchId === 'child')
+    assert.equal(childTurn.samples, 2)
+    assert.equal(childTurn.unpricedSamples, 1)
+    assert.ok(childTurn.estimatedCostUsd > 0, 'priced samples contribute their estimate; unpriced samples contribute no dollars')
+    assert.equal(report.coverage.unattributedSamples, 0)
+    assert.equal(JSON.stringify(report).includes('PRIVATE TURN TEXT'), false)
+    assert.ok(report.privacy.fields.includes('turn'))
+  })
 })

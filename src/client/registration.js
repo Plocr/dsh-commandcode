@@ -88,6 +88,7 @@
       formatCount,
       formatMoney,
       sameList,
+      sessionUsageCsv,
       providerKey,
       providerDisplayName,
       providerTabs,
