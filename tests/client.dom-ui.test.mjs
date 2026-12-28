@@ -398,6 +398,44 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.equal(document.querySelector('[data-ccg-picker-label]'), null)
   })
 
+  it('shows a ZDR picker badge only when the host policy enables it for that model', async () => {
+    const first = await mountDom({
+      seat: 'conversation.input.model.label',
+      handler: (path) => {
+        if (path === '/describe') return { ...DESCRIBE, zdr: { enabled: true, exceptions: {} } }
+        if (path === '/usage') return usage()
+        return {}
+      },
+      extra: {
+        provider: { id: 'commandcode-goat-autosync', name: 'Command | goat' },
+        model: { id: 'vendor/model', name: 'Model', placement: 'menu' },
+      },
+    })
+    await waitFor(() => assert.ok(screen.getByText('ZDR')))
+    assert.equal(screen.getByText('ZDR').getAttribute('title'), 'ZDR 可能更贵，真实单价以 Studio 为准。')
+    first.view.unmount()
+    cleanup()
+
+    await mountDom({
+      seat: 'conversation.input.model.label',
+      handler: (path) => {
+        if (path === '/describe') return {
+          ...DESCRIBE,
+          zdr: { enabled: true, exceptions: { 'vendor/model': 'off' } },
+        }
+        if (path === '/usage') return usage()
+        return {}
+      },
+      extra: {
+        provider: { id: 'commandcode-goat-autosync', name: 'Command | goat' },
+        model: { id: 'vendor/model', name: 'Plain Model', placement: 'menu' },
+      },
+    })
+    assert.ok(await screen.findByText('Plain Model'))
+    await settle()
+    assert.equal(screen.queryByText('ZDR'), null, 'a per-model off exception suppresses the badge')
+  })
+
   it('shows actual task tokens, branch count, unpriced cost and 7/30/90-day detail in the model-menu pane', async () => {
     const user = userEvent.setup({ document: win.document })
     const report = {
@@ -2493,6 +2531,122 @@ describe('real React DOM: lazy, visible-only polling', () => {
       && !(call.body.action === 'browser-auth' && call.body.op === 'current')), false, 'checking for updates never writes preferences or installs a package; only read-only state discovery runs')
     assert.deepEqual(context.scopeValue.value, before.value)
     assert.equal(context.scopeValue.revision, before.revision)
+  })
+
+  it('checks host plugin-manager versions, lists them, blocks deprecated choices and delegates an update to the host', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const pending = []
+    const { calls } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        if (path === '/manage' && body.action === 'host-update-state') return new Promise((resolve) => { pending.push(['state', resolve]) })
+        if (path === '/manage' && body.action === 'host-update-apply') return new Promise((resolve) => { pending.push(['apply', resolve]) })
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('设置'))
+    await screen.findByRole('heading', { name: '插件更新' })
+    const section = document.querySelector('[data-ccg-section="update"]')
+    const host = section.querySelector('[data-ccg-host-update]')
+    assert.ok(host)
+    assert.equal(host.getAttribute('data-ccg-host-update-state'), 'idle')
+
+    await user.click(within(host).getByRole('button', { name: '检查 npm 更新' }))
+    await waitFor(() => assert.equal(pending.length, 1))
+    assert.equal(pending[0][0], 'state')
+    await waitFor(() => assert.equal(host.getAttribute('data-ccg-host-update-state'), 'loading'))
+    assert.equal(within(host).getByRole('button', { name: '正在向宿主查询 npm 版本…' }).disabled, true)
+    pending.shift()[1]({
+      available: true, name: 'dsh-commandcode', currentVersion: '0.8.3', installedVersion: '0.8.3', source: 'registry',
+      versions: [
+        { version: '0.9.1', tags: ['latest'], prerelease: false },
+        { version: '0.9.0', tags: [], prerelease: false, deprecated: 'old build' },
+      ],
+      noUpdates: false, checkedAt: new Date().toISOString(),
+    })
+    await waitFor(() => assert.equal(host.getAttribute('data-ccg-host-update-state'), 'available'))
+    assert.match(host.textContent, /宿主发现 2 个可更新版本/)
+    assert.match(host.textContent, /宿主已安装 v0\.8\.3/)
+    const select = within(host).getByLabelText('选择要安装的版本')
+    assert.equal(select.value, '0.9.1')
+    let apply = within(host).getByRole('button', { name: '通过宿主更新到 v0.9.1' })
+    assert.equal(apply.disabled, false)
+
+    await user.selectOptions(select, '0.9.0')
+    assert.match(host.textContent, /该版本已被 npm 标记为弃用：\s*old build/)
+    apply = within(host).getByRole('button', { name: '通过宿主更新到 v0.9.0' })
+    assert.equal(apply.disabled, true, 'a deprecated version cannot be applied')
+
+    await user.selectOptions(select, '0.9.1')
+    apply = within(host).getByRole('button', { name: '通过宿主更新到 v0.9.1' })
+    await user.click(apply)
+    await waitFor(() => assert.equal(pending.length, 1))
+    assert.equal(pending[0][0], 'apply')
+    assert.deepEqual(calls.filter((call) => call.body?.action === 'host-update-apply').map((call) => call.body.version), ['0.9.1'])
+    await waitFor(() => assert.equal(within(host).getByRole('button', { name: '宿主正在更新到 v0.9.1…' }).disabled, true))
+    pending.shift()[1]({
+      ok: true, from: '0.8.3', to: '0.9.1', step: 'install', application: 'restart-required',
+      restartRequired: true, cancelled: false, restored: false, warnings: [],
+    })
+    await waitFor(() => assert.match(host.textContent, /已更新到 v0\.9\.1/))
+    assert.match(host.textContent, /需要重启 DSH 后生效/)
+    assert.equal(calls.filter((call) => call.body?.action === 'host-update-state').length, 1)
+    assert.equal(calls.some((call) => call.body?.action === 'host-update-apply' && call.body.version !== '0.9.1'), false)
+  })
+
+  it('shows ZDR status on the usage page, saves the global switch and edits model overrides with validation', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let zdr = { enabled: false, exceptions: {}, status: 'off', capability: 'unknown' }
+    const { calls } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return { ...DESCRIBE, zdr: { enabled: zdr.enabled, exceptions: zdr.exceptions } }
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, zdr }
+        if (path === '/manage' && body.action === 'options') {
+          if (body.options.zdrModelExceptions !== undefined) zdr = { ...zdr, exceptions: body.options.zdrModelExceptions }
+          if (body.options.zdrEnabled !== undefined) {
+            zdr = { ...zdr, enabled: body.options.zdrEnabled, status: body.options.zdrEnabled ? 'on' : 'off' }
+          }
+          return { ...EMPTY_STATE, zdr }
+        }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('用量与提醒'))
+    const section = document.querySelector('[data-ccg-section="zdr"]')
+    assert.ok(section)
+    assert.equal(section.hidden, false)
+    let status = section.querySelector('[data-ccg-zdr-status]')
+    assert.equal(status.textContent, 'ZDR 已关闭')
+    assert.match(section.textContent, /ZDR 可能更贵，真实单价以 Studio 为准/)
+    assert.match(section.textContent, /不会自动去掉 x-cmd-zdr 重试/)
+
+    await user.click(within(section).getByRole('checkbox', { name: /开启 ZDR/ }))
+    await waitFor(() => assert.equal(status.textContent, 'ZDR 已开启'))
+    assert.deepEqual(calls.filter((call) => call.body?.action === 'options' && call.body.options.zdrEnabled !== undefined)
+      .map((call) => call.body.options.zdrEnabled), [true])
+
+    const editor = section.querySelector('[data-ccg-zdr-exceptions]')
+    assert.equal(editor.value, '')
+    await user.type(editor, 'vendor/model=on\nbad line')
+    await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
+    assert.ok(await within(section).findByRole('alert'))
+    assert.match(within(section).getByRole('alert').textContent, /格式错误/)
+    assert.equal(calls.some((call) => call.body?.action === 'options' && call.body.options.zdrModelExceptions !== undefined), false,
+      'an invalid line never reaches the host')
+
+    await user.clear(editor)
+    await user.type(editor, 'vendor/model=on\nvendor/other=off')
+    await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
+    await waitFor(() => assert.ok(section.querySelector('[data-ccg-zdr-saved]')))
+    assert.deepEqual(calls.filter((call) => call.body?.action === 'options' && call.body.options.zdrModelExceptions !== undefined)
+      .map((call) => call.body.options.zdrModelExceptions), [{ 'vendor/model': 'on', 'vendor/other': 'off' }])
+    assert.equal(editor.value, 'vendor/model=on\nvendor/other=off')
+    assert.equal(within(section).getByRole('button', { name: '保存模型例外' }).disabled, true)
   })
 
 })

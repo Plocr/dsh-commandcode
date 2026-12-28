@@ -432,6 +432,72 @@ describe('normalizeConfig', () => {
   })
 })
 
+describe('ZDR request policy', () => {
+  it('defaults off and normalizes per-model on/off overrides', () => {
+    const defaults = normalizeConfig(Config({}))
+    assert.equal(defaults.zdrEnabled, false)
+    assert.deepEqual(defaults.zdrModelExceptions, {})
+    const normalized = normalizeConfig({
+      zdrEnabled: true,
+      zdrModelExceptions: { 'deepseek/deepseek-v4-pro': 'on', 'deepseek/other': 'off', bad: 'maybe' },
+    })
+    assert.equal(normalized.zdrEnabled, true)
+    assert.deepEqual(normalized.zdrModelExceptions, {
+      'deepseek/deepseek-v4-pro': 'on', 'deepseek/other': 'off',
+    })
+    assert.throws(() => Config({ zdrModelExceptions: { model: 'maybe' } }), /off|on|expected/i)
+  })
+
+  it('adds x-cmd-zdr only to generated Command Code routes when the policy enables it', () => {
+    const { ctx, listeners } = mockContext()
+    apply(ctx, Config({ autoSync: false, zdrEnabled: true }))
+    const handlers = listeners.get('llm-pi-ai/request-headers') ?? []
+    assert.equal(handlers.length, 1)
+    const dispatch = (provider, model) => {
+      const headers = new Headers()
+      let nextCalls = 0
+      const returned = handlers[0]({ provider, model }, headers, () => { nextCalls += 1; return headers })
+      return { headers, nextCalls, returned }
+    }
+    const ours = dispatch('commandcode-goat-autosync', 'deepseek/deepseek-v4-pro')
+    assert.equal(ours.headers.get('x-cmd-zdr'), '1')
+    assert.equal(ours.nextCalls, 1)
+    assert.equal(ours.returned, ours.headers)
+    const foreign = dispatch('some-other-provider', 'deepseek/deepseek-v4-pro')
+    assert.equal(foreign.headers.get('x-cmd-zdr'), null)
+    assert.equal(foreign.nextCalls, 1)
+    const emptyModel = dispatch('commandcode-goat-autosync', '')
+    assert.equal(emptyModel.headers.get('x-cmd-zdr'), null)
+    assert.equal(emptyModel.nextCalls, 1)
+  })
+
+  it('lets model exceptions enable the header while global is off and block it while global is on', () => {
+    const enabledException = mockContext()
+    apply(enabledException.ctx, Config({
+      autoSync: false, zdrEnabled: false,
+      zdrModelExceptions: { 'deepseek/enabled': 'on', 'deepseek/off': 'off' },
+    }))
+    const first = enabledException.listeners.get('llm-pi-ai/request-headers')[0]
+    const send = (handler, model) => {
+      const headers = new Headers()
+      handler({ provider: 'commandcode-pro-responses', model }, headers, () => headers)
+      return headers.get('x-cmd-zdr')
+    }
+    assert.equal(send(first, 'deepseek/enabled'), '1')
+    assert.equal(send(first, 'deepseek/off'), null)
+    assert.equal(send(first, 'deepseek/default'), null)
+
+    const globalOffException = mockContext()
+    apply(globalOffException.ctx, Config({
+      autoSync: false, zdrEnabled: true,
+      zdrModelExceptions: { 'deepseek/off': 'off' },
+    }))
+    const second = globalOffException.listeners.get('llm-pi-ai/request-headers')[0]
+    assert.equal(send(second, 'deepseek/default'), '1')
+    assert.equal(send(second, 'deepseek/off'), null)
+  })
+})
+
 describe('apply', () => {
   it('loads in a profile with no services at all', () => {
     const { ctx } = mockContext()
@@ -938,6 +1004,66 @@ function bridgeResponse() {
     },
   }
 }
+
+describe('host update bridge', () => {
+  it('lists versions and applies one through the host plugin manager without raw logs', async () => {
+    const calls = []
+    const pluginManager = {
+      async listBundles(request) {
+        calls.push(['listBundles', request])
+        return [{ name: 'dsh-commandcode', version: '0.15.0', installed: true, update: 'registry' }]
+      },
+      async listVersions(name) {
+        calls.push(['listVersions', name])
+        return {
+          status: 'listed', installed: '0.15.0', registry: null,
+          versions: [{ version: '0.16.0', bundle: true, tags: ['latest'], prerelease: false }],
+        }
+      },
+      async updateBundle(name, version) {
+        calls.push(['updateBundle', name, version])
+        return {
+          from: '0.15.0', to: version, step: 'install',
+          result: { changed: true, application: 'applied', stage: 'install', target: name },
+        }
+      },
+    }
+    const settings = mockSettings()
+    const webServer = mockWebServer()
+    const { ctx } = mockContext({ settings, webServer, pluginManager })
+    apply(ctx, Config({ autoSync: false }))
+    const route = webServer.state.routes.find((entry) => entry.path.endsWith('/manage'))
+    assert.ok(route)
+    const call = async (body) => {
+      const res = bridgeResponse()
+      await route.handler(bridgeRequest(body), res, OWNER_PEER)
+      return { status: res.statusCode, body: JSON.parse(res.body) }
+    }
+    const state = await call({ action: 'host-update-state' })
+    assert.equal(state.status, 200)
+    assert.equal(state.body.ok, true)
+    assert.equal(state.body.value.available, true)
+    assert.equal(state.body.value.installedVersion, '0.15.0')
+    assert.deepEqual(state.body.value.versions.map((entry) => entry.version), ['0.16.0'])
+    assert.equal(JSON.stringify(state.body).includes('sk-'), false)
+
+    const applied = await call({ action: 'host-update-apply', version: '0.16.0' })
+    assert.equal(applied.status, 200)
+    assert.equal(applied.body.ok, true)
+    assert.equal(applied.body.value.update.ok, true)
+    assert.equal(applied.body.value.update.to, '0.16.0')
+    assert.deepEqual(calls.filter(([name]) => name === 'updateBundle'), [['updateBundle', 'dsh-commandcode', '0.16.0']])
+
+    const rejected = await call({ action: 'host-update-apply', version: '0.14.0' })
+    assert.equal(rejected.body.ok, true)
+    assert.equal(rejected.body.value.update.ok, false)
+    assert.equal(rejected.body.value.update.reason, 'not-newer')
+    const missing = await call({ action: 'host-update-apply' })
+    assert.equal(missing.status, 200)
+    assert.equal(missing.body.ok, false)
+    assert.equal(missing.body.code, 'internal')
+  })
+})
 
 describe('the sync the bridge drives', () => {
   /** Mount the plugin and hand back one bridge route. */

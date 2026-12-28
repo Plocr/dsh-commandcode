@@ -37,6 +37,12 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 - 底栏 mini 支持简洁文字、分段刻度、色点胶囊三种显示方式，也可以单独隐藏。点击 mini 查看用量详情，包括各周期已用比例、积分用量和上限、重置倒计时与数据时间。
 - 可为额度阈值、余额和模型变化开启通知。会话 Token 和估算费用按上游计数汇总，不保存对话正文。
 
+**ZDR（零数据保留，默认关闭）**
+
+- 「用量与提醒」页提供 ZDR 状态、全局开关和按模型例外（每行 `模型=on` 或 `provider/模型=off`）；模型选择器在 ZDR 实际启用时显示 `ZDR` 徽标。默认不发送 `x-cmd-zdr`。
+- 全局开启后，即使模型能力没有明确声明，也会按你的选择发送 `x-cmd-zdr: 1`，但界面只显示「已开启」，不宣称模型支持 ZDR。按模型 `off` 例外会强制关闭。
+- 请求头只加在每次推理请求上，不发给无关 provider 或模型发现请求；上游拒绝（包括 422）不会自动去掉请求头重试。**ZDR 可能更贵，真实单价以 Studio 为准。**
+
 **凭据与联网搜索**
 
 - API Key 可从环境变量读取，也可保存到 DSH 凭据库。设置页支持验证、更换、清除，以及通过浏览器完成 Command Code Studio 授权。
@@ -51,13 +57,16 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 **插件更新**
 
-- 设置页显示当前版本，点击「检查更新」由宿主查询 GitHub Releases 的最新正式版，比较 SemVer 后提示有新版本、已是最新、本地版本领先或查询失败。
-- 检测只读，不会自动下载、安装、覆盖插件或修改配置。发现新版本时只提供发布说明和发行包的链接。
+- 设置页有两条更新路径：从 npm Registry 安装的拷贝由 DSH 宿主插件管理检查版本、按版本更新，并在替换失败时恢复旧版本；更新期间插件可能卸载或重新加载。GitHub/tgz 安装会明确显示「不是 npm Registry 安装」，不会假装能一键更新。
+- 「检查更新」仍保留为 GitHub Releases 只读后备，比较 SemVer 后提示新版本、已是最新、本地领先或查询失败，只提供发布说明与发行包链接，不自动下载或覆盖。
+- 当前 npm 包名 `dsh-commandcode` 已被其他项目占用，`@plocr/dsh-commandcode` 的 scope 权属尚未确认且本机没有 npm 认证，因此当前 GitHub Release 安装只能使用只读检查和手动 tgz 升级；接入真实 npm 包后宿主更新路径自动生效。
 
 **手机端（dsh-go）**
 
-- 同一安装包为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) 的本机引擎提供原生状态条、「Command Code 用量」面板和「新手引导」面板。状态条在输入区上方显示 5 小时、每周和月度百分比；点开可看各周期明细与重置倒计时、本期调用次数、Token、估算成本和积分消耗，也可以手动刷新。
-- 「新手引导」可从插件详情、全部功能及用量面板的「新手指南」进入。面板第 1 步直接提供 API Key 输入框和「保存密钥」；保存成功后由宿主写入 DSH 凭据库，清空输入并立即刷新账户状态与额度，密钥不会回显到面板数据、插件配置或导出文件。随后按四步完成选择档位、发布模型和开始对话。
+- 同一安装包为 [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) 的本机引擎提供原生状态条、「Command Code 用量」面板、「模型与档位」面板和「新手引导」面板。
+- **插件详情主要展示用量**：精简后的用量面板只保留上方 3 个额度百分比、3 行额度明细（含重置倒计时）、下方 3 个本期指标（调用次数、Token、成本/积分）和一行更新时间/账户状态；底部只保留「模型与档位」与「刷新用量」。新手教程不再占用插件详情。
+- **模型与档位在原生端完成**：从用量面板或引导点「模型与档位」，可切换 GOAT / Pro / Max，点「同步 / 发布模型」调用现有同步流程发布到 DSH，或点「打开模型页」进入 dsh-go 的模型页面。教程四步不再要求去网页版。
+- **密钥填入后自动保存并清空**：原生「新手引导」只在「全部功能」中提供。第 1 步直接在面板内粘贴 API Key 并点「保存密钥」，宿主写入 DSH 凭据库后立即清空输入并刷新账户状态与额度，不回显到面板数据、插件配置或导出文件。dsh-go 原生表单没有密码输入框，输入阶段仍是普通文本框；这与 dsh-go 的视图协议限制有关。
 - 插件也声明了 dsh-go 标准的 `apiKey`（secret）与 `targetApiKeyEnv`（credential-ref）配置字段。当前 Android 版 dsh-go 2.3.3 对所有第三方插件的原生设置页有已知上游问题（[dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)），会显示「暂不支持在这里设置」；本版不依赖该页面，密钥直接在原生「新手引导」面板中配置。上游问题修复后，插件详情的「设置」也会自动呈现原生 API Key 表单。
 - 原生界面复用同一份 Command Code 账户汇总，只在状态条或面板打开时读取，最多每 60 秒刷新一次，并合并多个界面的请求。读取失败会保留上次结果并标明已过期；清除密钥后不再展示旧账户数据。DSH Desktop / Web 的界面和功能不因此改变。
 - 原生位置只在 dsh-go 的**本机引擎**中生效；连接 SSH、远程或中转主机时由 dsh-go 按其宿主能力降级，不保证显示状态条、面板或引导。验证范围包括官方插件检查器、启停与刷新测试、模拟宿主和实机验证；具体结果见发行说明。
@@ -83,18 +92,18 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 ## 安装
 
-要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.14.0**。
+要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.15.0**。
 
 从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.14.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.15.0
 ```
 
-也可以下载 Release 里的 [dsh-commandcode-0.14.0.tgz](release/dsh-commandcode-0.14.0.tgz)，再执行：
+也可以下载 Release 里的 [dsh-commandcode-0.15.0.tgz](release/dsh-commandcode-0.15.0.tgz)，再执行：
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.14.0.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.15.0.tgz
 ```
 
 在 DSH Desktop 的插件管理里安装本地包也可以。装好后从侧栏打开 **Command Code**。
@@ -108,7 +117,7 @@ dsh plugin --profile web add ./release/dsh-commandcode-0.14.0.tgz
 
 ## 兼容性
 
-当前发布在 **DSH 0.4.0-rc.1** 上做了完整实装验证，测试环境包括实际 Desktop 和临时隔离 profile。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.14.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
+本版在 **DSH 0.4.0-rc.1** 的隔离 profile 中做了打包实装验证。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.15.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
 
 DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`。本仓库在 Node 24.15.0 上做过临时兼容性验证，正式使用仍建议按 DSH 要求准备 Node 版本。本仓库不包含或修改 DSH 本身。
 
@@ -119,6 +128,7 @@ npm install
 npm test                 # 离线测试
 npm run build:client     # 从 src/client/*.js 生成 lib/client.js
 npm run verify:client    # 检查构建产物与源码同步
+npm run verify:dollar    # 检查积分换算表是否仍与官方计划页一致
 npm run verify:host      # 在临时 DSH_HOME 中做真实宿主测试
 node scripts/build-badges.mjs  # 发布前刷新本仓库徽章（会读取 GitHub 数字）
 ```
@@ -130,7 +140,14 @@ Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是�
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md)：全部版本和修复记录
-- [RELEASE_NOTES_0.14.0.md](RELEASE_NOTES_0.14.0.md)：本版 dsh-go 新手引导、网页版内嵌配置与验证说明
+- [RELEASE_NOTES_0.15.0.md](RELEASE_NOTES_0.15.0.md)：本版 dsh-go 精简用量面板、原生模型与档位控制及验证说明
+- [docs/DETAIL.md](docs/DETAIL.md)：英文插件详情（功能、数据流和限制）
+- [docs/compatibility.md](docs/compatibility.md)：DSH / dsh-go 版本兼容矩阵和验证范围
+- [docs/privacy.md](docs/privacy.md)：隐私与数据流
+- [docs/FAQ.md](docs/FAQ.md) / [docs/troubleshooting.md](docs/troubleshooting.md)：常见问题与故障排查
+- [docs/experimental.md](docs/experimental.md) 与 [docs/versioning.md](docs/versioning.md)：实验特性边界与版本策略
+- [docs/roadmap.md](docs/roadmap.md) / [ROADMAP.md](ROADMAP.md)：路线图与当前状态
+- [CONTRIBUTING.md](CONTRIBUTING.md) / [SECURITY.md](SECURITY.md)：贡献与漏洞报告
 - [English README](README.en.md)
 
 ## 许可

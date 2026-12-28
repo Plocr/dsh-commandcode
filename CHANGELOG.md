@@ -2,6 +2,16 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.15.0 · 精简 dsh-go 用量面板；宿主更新、ZDR 与信任底座（P1 基础模块，未接线）
+
+- **dsh-go 原生用量与档位**：`cc-usage-panel` 精简为三额度指标、三行额度明细、三个本期指标、单行页脚和「模型与档位 / 刷新用量」两个按钮，并加入插件详情；`cc-guide` 只保留在全部功能；新增 `cc-models`（GOAT/Pro/Max、同步/发布模型、打开 models 页）。宿主用 `mutateOwn`/`syncOnce`/`managementState`，官方检查器 4 贡献、10 视图 0 fatal，测试宿主验证动作与无密钥泄漏。
+- **宿主插件管理更新**：设置页新增 npm 版本查询/版本列表/宿主 `updateBundle` 一键更新，显示失败回滚摘要；非 registry 安装明确不提供自动更新；GitHub Releases 只读检查保留为后备。当前 npm 名被占用，真实 npm 发布与一键更新仍需认证/包名解决。
+- **ZDR（默认关闭）**：`zdrEnabled`/`zdrModelExceptions` 配置、`llm-pi-ai/request-headers` 仅对生成路由按请求添加 `x-cmd-zdr`、能力未确认时不宣称支持、模型例外开关、422 不去头重试、用量页状态与例外编辑、模型选择器 `ZDR` 徽标、价格提示；ZDR 字段纳入便携配置导出。
+- **CI 与发布**：新增 GitHub Actions（Ubuntu/Windows × DSH 0.3.0-rc.2/0.4.0-rc.1/latest-0.4.x、Node 20 单元、build/dollar/host/dsh-go kit/pack/smoke；tag 校验与 Release 资产；只有 NPM_TOKEN 才真发 npm，否则 skip）。新增 `scripts/ci/*` 与发布流水线。
+- **信任文档**：新增英文 DETAIL、兼容矩阵、隐私、FAQ、故障排查、实验特性、版本策略、路线图、贡献指南、安全政策、issue/PR 模板与 `docs/design/*`；更新 README 中英文与本地徽章。
+- **验证**：离线 **796 tests / 114 suites / 796 pass**；`verify:client`、`verify:dollar` 通过；官方 dsh-go `check --load` 中英文 10 视图 0 fatal；最终 tarball 在 DSH 0.4.0-rc.1 通过 58 项宿主检查，在 DSH 0.3.0-rc.2 / 0.4.0-rc.1 的 `--no-ui` 模式各通过 21 项；`RELEASE_NOTES_0.15.0.md` 记录最终包与真机验证状态。修复 `build-dollar-tables.mjs` 会丢弃 `modelPlanValue` 导出的回归并刷新官方积分换算快照。
+- **P1 基础模块（明确未完成接线）**：新增 `lib/account-pool.js`（29 项测试）与 `lib/go-compatibility.js`（20 项测试，基于官方 CLI 1.100.3 静态信息）；多账号未接入 `llm-pi-ai`，Go 没有注册独立 provider 且默认关闭/显式同意/版本变更重确认/kill switch 仅在模块层验证。成本分析新维度/CSV、TUI、跨协议 Vision 审计、P2 截图/无障碍未完成。
+
 ## 0.14.0 · 两端引导内直接配置 Key；修复原生诊断来源
 
 - **dsh-go 原生直接配置**：`cc-guide` 新手引导改为 v2 原生表单，在面板内直接输入「API 密钥」并保存（`bind: data.apiKey`、`submit: save`、`0/2000` 计数）；宿主调用 `saveApiKey` 写入 DSH 凭据库，成功后 patch 清空输入并刷新账户/额度，保存失败按空值、非法字符、凭据库不可用显示本地化提示。输入不进入面板数据、配置或导出；保留 `credentials/reference-updated` 自动刷新及手动刷新。**不再跳转网页版**。

@@ -2965,6 +2965,14 @@
     function ModelPickerLabel(props) {
       const model = props.model ?? {}
       const providerId = props.provider?.id ?? ''
+      const store = props.store
+      const state = React.useSyncExternalStore(
+        store !== undefined && typeof store.subscribe === 'function' ? store.subscribe : noopSubscribe,
+        store !== undefined && typeof store.getSnapshot === 'function' ? store.getSnapshot : nullSnapshot,
+        store !== undefined && typeof store.getSnapshot === 'function' ? store.getSnapshot : nullSnapshot)
+      const zdrPolicy = state?.status?.zdr
+      const zdrException = zdrPolicy?.exceptions?.[`${providerId}/${model.id}`] ?? zdrPolicy?.exceptions?.[model.id]
+      const zdrOn = zdrException === 'on' || (zdrPolicy?.enabled === true && zdrException !== 'off')
       if (!/^commandcode-(goat|pro|max)-/.test(providerId)) return h('span', { className: 'ccg-pickerPlain' }, model.name ?? model.id ?? '')
       const rawName = typeof model.name === 'string' && model.name !== '' ? model.name : model.id
       const free = / · Free$/.test(rawName)
@@ -2976,11 +2984,14 @@
         ? model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 100000) / 10}M` : `${Math.round(model.contextWindow / 1000)}K`
         : null
       const lang = props.t?.lang === 'en' ? 'en' : 'zh'
-      const badge = (key, text, tone) => h('span', { key, className: 'ccg-pickBadge', 'data-tone': tone, 'aria-hidden': 'true' }, text)
+      const badge = (key, text, tone, title) => h('span', {
+        key, className: 'ccg-pickBadge', 'data-tone': tone, 'aria-hidden': 'true', title,
+      }, text)
       return h('span', { className: 'ccg-pickerLabel', 'data-ccg-picker-label': providerId },
         h('span', { className: 'ccg-pickerName' }, baseName),
         free ? badge('free', 'FREE', 'free') : null,
         vision ? badge('vision', lang === 'en' ? 'Vision' : '视觉', 'quiet') : null,
+        zdrOn ? badge('zdr', 'ZDR', 'quiet', props.t?.zdrPriceNotice) : null,
         reasoning && props.placement !== 'trigger' ? badge('reasoning', lang === 'en' ? 'Reasoning' : '推理', 'quiet') : null,
         context !== null && props.placement !== 'option' ? badge('context', context, 'quiet') : null)
     }

@@ -1,0 +1,79 @@
+name: Feature request
+description: Suggest a feature or improvement for Command Code for DSH
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Please check the [roadmap](https://github.com/Plocr/dsh-commandcode/blob/main/docs/roadmap.md) and [experimental features](https://github.com/Plocr/dsh-commandcode/blob/main/docs/experimental.md) first. In 0.15.0, **ZDR is implemented** (default off; global opt-in sends the header even when model capability is unknown); multi-account and Go-tier compatibility have tested base modules but are **not wired** into the provider/request path; cost analytics dimensions/CSV export, automatic price-snapshot expiry, a standalone TUI, Vision audit, and P2 screenshot/video/accessibility work are **not implemented**. Open an issue with new concrete requirements or constraints.
+
+        Do not include API keys, auth headers, account names, emails, prompts, or conversation content in this request.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Model sync / model management
+        - Reasoning presets / Max mapping
+        - Usage / quota display
+        - ZDR (zero data retention)
+        - Notifications / alerts
+        - Credentials / browser authorization
+        - Web search / account tools
+        - Diagnostics / recovery
+        - dsh-go native surfaces (compact usage, Models & tier, Quick start)
+        - Settings / preference export-import
+        - Host plugin-manager update (npm Registry) / GitHub Releases check
+        - Compatibility / platform support
+        - Documentation / templates
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Relevant host
+      options:
+        - DSH Desktop
+        - DSH Web / CLI
+        - dsh-go (Android, local engine)
+        - dsh-go (remote / SSH / relay)
+        - Multiple / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what gets in the way today? Describe the scenario rather than only the outcome you want.
+      placeholder: "When I ..., I need to ..., but currently ..."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should the plugin do differently? Include UI labels or native dsh-go surfaces if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Current workarounds, other tools, or simpler options you have tried.
+  - type: textarea
+    id: impact
+    attributes:
+      label: Compatibility, privacy, and data-flow considerations
+      description: Does this require new outbound destinations, sending more data, storing more locally, changing settings/export format, or touching credential handling? If unsure, say so.
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I checked the roadmap and experimental features docs, and this is not a duplicate of a listed item.
+          required: true
+        - label: I did not include API keys, auth headers, account names, prompts, or other personal data in this request.
+          required: true

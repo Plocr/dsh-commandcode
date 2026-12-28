@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-ci
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '24.22.3'
+  PNPM_VERSION: '12.29.0'
+  FORCE_COLOR: '1'
+
+jobs:
+  verify:
+    name: verify / ${{ matrix.os }} / DSH ${{ matrix.dsh }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        dsh: ['0.3.0-rc.2', '0.4.0-rc.1', 'latest-0.4.x']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Show tool versions
+        shell: bash
+        run: |
+          node --version
+          npm --version
+          git --version
+
+      - name: Install pnpm for the DSH plugin manager
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }} --no-audit --no-fund
+
+      - name: Install plugin dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Resolve and install DSH in isolation
+        shell: bash
+        run: node scripts/ci/install-dsh.mjs --spec "${{ matrix.dsh }}"
+
+      - name: Check generated client bundle
+        run: npm run build:client -- --check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Verify dollar tables against the live vendor pages
+        run: npm run verify:dollar -- --allow-drift
+
+      - name: Host smoke on the real DSH runtime (browser UI disabled)
+        run: npm run verify:host -- --no-ui
+
+      - name: dsh-go plugin-kit check --load (pinned tag and commit)
+        run: node scripts/ci/plugin-kit-check.mjs
+
+      - name: Pack npm tarball and write checksums
+        run: node scripts/ci/pack-dist.mjs
+
+      - name: Isolated install smoke from the packed tarball
+        run: node scripts/ci/smoke-install.mjs
+
+  unit-node20:
+    name: unit / ubuntu-latest / Node 20 (engines.node floor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Install plugin dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check generated client bundle
+        run: npm run build:client -- --check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Verify dollar tables against the live vendor pages
+        run: npm run verify:dollar -- --allow-drift
+
+  package:
+    name: package / ubuntu-latest / packed host smoke
+    needs: [verify, unit-node20]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm for the DSH plugin manager
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }} --no-audit --no-fund
+
+      - name: Install plugin dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Resolve and install the latest DSH 0.4.x in isolation
+        run: node scripts/ci/install-dsh.mjs --spec latest-0.4.x
+
+      - name: Pack npm tarball and write SHA256SUMS
+        run: node scripts/ci/pack-dist.mjs
+
+      - name: Isolated install smoke from the packed tarball
+        run: node scripts/ci/smoke-install.mjs
+
+      - name: Packed host smoke (tarball installed into a disposable DSH profile)
+        run: npm run verify:host -- --packed --no-ui
+
+      - name: Upload tested release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dist
+          path: |
+            scratch/ci/dist/*.tgz
+            scratch/ci/dist/*.sha256
+            scratch/ci/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,58 @@
+# 兼容性与验证范围 · Compatibility and verification scope
+
+本文区分三件事：**声明支持**（`package.json` 的 `engines` 与宿主协议）、**已验证**（有可复查的实测记录）、**待验证**（尚未完成，不作为通过声明）。最近一次已发布并完成实装验证的是 0.14.0。0.15.0 的**本地最终 tarball 隔离宿主验证已完成**（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项；dsh-go 官方检查器中英文各 10 views、0 fatal、4 原生贡献，试验宿主动作通过）；**真实 Desktop 会话、Android 真机复验和 GitHub Actions 首轮实际运行仍未完成**，相关行继续标为“待验证”。
+
+## 1. 宿主与客户端矩阵
+
+| 组件 | 版本 | 0.14.0（已发布） | 0.15.0 | 说明 |
+| --- | --- | --- | --- | --- |
+| DSH Desktop（Windows，真实会话） | 0.4.0-rc.1 | 已实测 | 待验证（本轮未做真实 Desktop 会话） | 0.14.0 在真实 Desktop 会话和临时隔离 profile 中完成实装验证；记录见 [0.14.0 发行说明](../RELEASE_NOTES_0.14.0.md) 与 [CHANGELOG](../CHANGELOG.md)。0.15 的隔离宿主通过不等于真实 Desktop 会话验证。 |
+| DSH Desktop（真实会话） | 0.4.0-alpha.1 | 已实测 | 待验证 | 开发期内使用中的 Desktop 旧版；0.15 以发布时矩阵为准。 |
+| DSH 隔离宿主（npm 包，0.14 记录） | 0.4.0-alpha.3 | 已实测 | 待验证 | 从 npm 临时安装完整包后做真实隔离宿主验证（0.14 沿用的兼容记录）。 |
+| DSH 隔离宿主（npm 包，最终 tarball） | 0.4.0-rc.1 | 已实测 | **已通过（本地隔离宿主）** | `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；`--packed --no-ui` **21 项通过**。不是真实 Desktop 会话，也不是 GitHub Actions runner。 |
+| DSH 隔离宿主（最终 tarball） | 0.3.0-rc.2 | 仅 `engines.dsh` 声明；发行记录未单列实测 | **已通过（本地隔离宿主）** | `node scripts/verify-host.mjs --packed --no-ui` **21 项通过**。不是真实 Desktop 会话。 |
+| DSH 0.3 线其他版本 | `^0.3.0-rc.2` 内未列出的版本 | 未逐个验证 | 待验证 | 声明范围不等于已逐版验证。 |
+| DSH 0.4 后续版本 | `>=0.4.0-alpha.1 <0.5.0-0` 内未列出的版本 | 未逐个验证 | 待验证 | 0.4 预发布/补丁可能移动公开接口；不在上表内即未验证。 |
+| dsh-go Android（本机引擎） | 2.3.3，Android 17，设备 M098FE | 已真机验证 | 待验证（Android 真机复验未完成） | 0.14.0 真机验证了导入、插件详情加载新「新手引导」面板（真实 API Key 输入框、占位符、`0/2000` 计数器）及重启后原生诊断正常；**保存动作**在官方测试宿主用合成凭据验证，未在真机写入伪造 Key。0.15 的官方 dsh-go 检查器与测试宿主动作已通过，但不替代真机复验。 |
+| dsh-go 官方检查器 / 测试宿主 | dsh-go 2.3.3 测试宿主；中英文视图 | 已实测（0.14 检查） | **已通过（官方检查器 + 测试宿主动作）** | 中英文各 **10 views / 0 fatal / 4 原生贡献**；试验宿主动作通过。 |
+| dsh-go 其他版本 / 机型 | — | 未验证 | 待验证 | 原生贡献依赖 dsh-go 的 `dshGo` v1 协议；其他版本可能缺少对应能力。 |
+| dsh-go 远程 / SSH / 中转宿主 | — | 不保证；按上游宿主能力降级 | 不保证 | 状态条、原生面板与引导仅针对本机引擎；远程场景请在主机侧配置 Key。 |
+
+## 2. 运行时与声明范围
+
+- **DSH 引擎声明**：`package.json` 的 `engines.dsh` 为 `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`。这是安装兼容声明，不是每个版本的通过证明；0.15.0 发布时以包内实际 `package.json` 为准。
+- **Node**：本包声明 `engines.node >=20`。DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`；0.14.0 的临时兼容验证在 Node 24.15.0 上执行。0.15.0 的本地离线与隔离宿主验证在开发机环境执行（以实际运行输出为准）；正式使用请按所装 DSH 的 Node 要求准备运行时。本仓库不包含或修改 DSH。
+- **dsh-go**：由社区维护的 Android 客户端，不是 Command Code 或 DeepSeek 的官方产品。Android 2.3.3 对第三方插件原生设置页存在上游问题（[dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)），会显示“暂不支持在这里设置”；本插件不依赖该页面，Key 在原生「新手引导」面板内保存。上游修复后，标准 `apiKey` / `targetApiKeyEnv` 字段会被原生设置页识别。
+- **npm 分发**：`package.json` 的包名仍是 `dsh-commandcode`；`npm view dsh-commandcode` 当前返回版本 **0.3.0**、维护者 **`code_tin`**，属于另一个项目。`@plocr/dsh-commandcode` 为 **404**，本机 `npm whoami` 为 **ENEEDAUTH**，scope 权属未确认。0.15.0 **没有发布 npm 包**；安装与升级请使用 GitHub Release 的 `.tgz` 或 `github:Plocr/dsh-commandcode#vX.Y.Z`，不要把 npm 上的同名包当作本插件，也不要期望当前 GitHub/tgz 安装能走 npm 宿主更新。
+- **宿主插件管理更新**：需要 DSH 宿主提供可用的 `pluginManager` 服务，且安装方式是**可写的 npm Registry 安装**。GitHub、tarball、本地包会返回“不是 npm Registry 安装”；插件管理只读或缺失时返回对应状态。实际替换与失败回滚由宿主完成，插件只转发请求并展示脱敏摘要；GitHub Releases 只读检查始终保留为后备。当前项目没有可用的 npm Registry 安装，因此该路径在 0.15.0 的真实 npm 场景下未做端到端验证；本地离线新增了 1 项 `host-update` bridge 集成测试（`tests/plugin.test.mjs`，fake `pluginManager`）。
+- **ZDR**：`x-cmd-zdr: 1` 通过 DSH 0.4 的 `llm-pi-ai/request-headers` waterfall 仅加到本插件生成 route 的每次推理请求上，不带往无关 provider 或模型发现请求。模型能力没有明确声明时保持 `unknown`；**全局开关开启时按用户选择仍发送请求头**，不表示模型支持 ZDR；显式 `off` 例外不发送。上游拒绝（包括 422）不会自动去掉请求头重试。DSH 0.4.0-rc.1 的本地最终 tarball 隔离宿主验证已通过；DSH 0.3 宿主未验证支持该扩展点，0.3 上不应假定 ZDR 生效。
+
+## 3. 平台与真机验证范围
+
+| 平台 | 验证范围 | 0.14.0 状态 | 0.15.0 状态 |
+| --- | --- | --- | --- |
+| 本地隔离宿主（开发机，最终 tarball） | DSH 0.4.0-rc.1：`verify-host.mjs --packed --keep` 58 项；DSH 0.3.0-rc.2 与 0.4.0-rc.1：`--packed --no-ui` 各 21 项 | 0.14 有隔离宿主实测记录 | **已通过（本地隔离宿主）**；不是真实 Desktop 会话、真机或 GitHub Actions runner |
+| Windows（DSH Desktop，真实会话） | 真实 Desktop 会话 + 临时隔离 profile：加载、设置工作区、同步、额度读取、浏览器授权回环、更新检测等 | 已实测 | 待验证（本轮未做真实 Desktop 会话） |
+| Ubuntu / Linux（DSH Web / CLI） | 离线测试与宿主 smoke；未声明真实桌面或真机验证 | 未单独实测 | 待验证（以 Ubuntu CI 首轮结果为准；本地隔离宿主记录未按 OS 单列） |
+| Windows CI（GitHub Actions） | `windows-latest` 作业：构建检查、离线测试、dollar 校验（`--allow-drift`）、宿主 smoke、dsh-go kit 检查、打包与安装 smoke | 无 | 待验证 / 待 tag run（工作流已生成，**尚未在 GitHub 实际运行**） |
+| Ubuntu CI（GitHub Actions） | `ubuntu-latest` 作业：同上，并含 Node 20 单元测试与隔离安装 smoke | 无 | 待验证 / 待 tag run（工作流已生成，**尚未在 GitHub 实际运行**） |
+| Android（dsh-go 本机引擎） | 真机导入、插件详情、原生面板（0.15 精简用量面板/模型与档位/新手引导）显示与诊断；保存动作由官方测试宿主验证 | M098FE / Android 17 / dsh-go 2.3.3 已实测（0.14 界面） | 待验证（本轮未完成 0.15 Android 真机复验，不沿用 0.14 通过结论；官方测试宿主动作已通过） |
+| macOS | 未验证 | 未验证 | 待验证 |
+| 远程 / SSH / 中转主机（dsh-go） | 按宿主能力降级，不承诺原生界面 | 不保证 | 不保证 |
+
+说明：本地隔离宿主验证是在本机 SDK 测试宿主中用最终 tarball 实装完成的，**不等于真实 Desktop 会话、真实设备、真实账户或 GitHub Actions runner 验证**。CI 在 `ubuntu-latest` / `windows-latest` 的实际结果以仓库 Actions 与首轮/tag run 为准。
+
+- **CI 的 dollar 步骤**已改为 `npm run verify:dollar -- --allow-drift`：实时目录漂移输出 warning、不阻断发布；快照超过 **14 天**仍失败。本地 strict `npm run verify:dollar` 通过。
+- **离线测试**：**796 tests / 114 suites / 796 pass**。细分：DOM **69**、plugin **83**（含新增 1 项 host-update bridge 集成测试）、dsh-go native **13**、account-pool **29**、go-compatibility **20**、zdr **27**、host-updates **9**、reliability **15**、dollar **14**。
+- **本地隔离宿主与官方检查**：DSH 0.4.0-rc.1 `--packed --keep` **58 项全部通过**；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 **21 项通过**；官方 dsh-go kit check 中英文各 **10 views / 0 fatal / 4 原生贡献**，试验宿主动作通过。
+
+## 4. 已记录的兼容边界
+
+- **0.4.0-rc.1** 的上下文压缩策略与旧公式不同，插件按宿主实际解析出的配置形状选择策略；修改 DSH 版本后遇到长上下文行为变化时，先看 [troubleshooting](troubleshooting.md) 的长上下文一节。
+- 模型请求依赖上游 `supported_endpoints` 与模型目录；某个协议通道没有可用模型时，同步不会为它生成路由，并在同步结果中说明原因。
+- 浏览器授权回调固定绑定 `127.0.0.1`；插件运行在远程主机时，本机浏览器的回环回调不可达。请在远程主机的 DSH 中保存 Key 或设置环境变量，不要暴露回调端口。
+- dsh-go 原生界面读取复用账户用量读取路径，最多每 60 秒刷新一次；失效时保留旧值并标记过期，清除 Key 后不再显示旧账户数据。0.14.0 实测范围仅限上文列出项；0.15 官方 dsh-go 检查器/测试宿主通过不替代 0.15 真机复验。
+- **多账号 `lib/account-pool.js`**：纯逻辑模块与 29 项测试已在仓库，但**未接入 `llm-pi-ai` 或请求主路径**；运行时仍是单账号。**Go 档位实验兼容 `lib/go-compatibility.js`**：守门/同意/kill switch 与 `/v1/generate`、`x-cli-surface`、NDJSON 等纯函数已实现并有 20 项测试，**未注册独立 `commandcode-go` provider，也未接入正常请求或付费套餐路径**；真实 Go 账户验收未执行。两者不计入 0.15.0 已交付运行时能力。
+- 仍未实现：成本分析新增维度与 CSV 导出、价格快照自动过期检查、TUI、跨协议 Vision 审计、P2 截图/视频/无障碍；详见 [roadmap](roadmap.md) 与 [reliability](reliability.md)。
+
+相关文档：[版本策略](versioning.md) · [故障排查](troubleshooting.md) · [隐私与数据流](privacy.md) · [实验特性](experimental.md)

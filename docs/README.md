@@ -1,0 +1,19 @@
+# 文档索引 · Documentation
+
+| 文档 | 内容 |
+| --- | --- |
+| [插件详情（English）](DETAIL.md) | 英文完整说明：功能、使用方式、0.15 的 dsh-go 精简用量面板与「模型与档位」、宿主插件管理更新（npm）、ZDR、CI/文档范围、隐私、限制、设置项。 |
+| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17、Windows/Ubuntu/Android 的声明与实测矩阵；0.15 本地最终 tarball 隔离宿主已通过（0.4.0-rc.1 58 项；0.3.0-rc.2/0.4.0-rc.1 `--no-ui` 各 21 项），真实 Desktop 会话/Android 真机/GitHub Actions 待验证；npm 与宿主更新的边界。 |
+| [隐私与数据流](privacy.md) | 出站目的地、ZDR 请求头、宿主更新对 npm 的间接访问、凭据处理、本地存储、用户控制项；无遥测；成本分析新维度/CSV 未实现。 |
+| [FAQ](FAQ.md) | 官方身份、订阅档位、dsh-go 与 Go 档位的区别、Key 存储、浏览器授权、npm 实况、宿主更新、ZDR、数据口径。 |
+| [故障排查](troubleshooting.md) | 凭据/授权、dsh-go #4015、原生表单无密码框、远程主机、npm 安装、宿主更新、ZDR、模型同步、长上下文、用量、更新检查。 |
+| [实验特性](experimental.md) | ZDR 已接入（默认关闭）；Go 档位实验兼容与多账号“基础模块已实现、未接线”；成本分析新维度/CSV、价格快照过期、TUI、Vision 审计、P2 等未实现项。 |
+| [版本与兼容策略](versioning.md) | SemVer、预发布、DSH/dsh-go 兼容、宿主更新与扩展点、导出格式与状态文件、弃用与支持范围。 |
+| [路线图](roadmap.md) | 0.15.0 已落地范围、未接线基础模块、后续计划；顶层 [ROADMAP](../ROADMAP.md) 为双语摘要。 |
+| [可靠性矩阵](reliability.md) | 0.15 可靠性清单逐项状态、代码引用、本地测试与真实缺口。 |
+| [设计：宿主插件管理更新](design/host-updates.md) | `lib/host-updates.js` 适配层 API、DSH `pluginManager` 契约、接入现状与 npm/认证缺口。 |
+| [设计：多账号](design/multi-account.md) | `lib/account-pool.js` 已实现模块、未接入 `llm-pi-ai` 的原因与接线方案。 |
+| [设计：Go 档位实验兼容](design/go-compat.md) | 官方 CLI 1.100.3 静态核实、守门/同意/kill switch、`/v1/generate` 与 NDJSON 纯函数；`commandcode-go` provider 集成未完成。 |
+| [设计：ZDR](design/zdr.md) | 0.15 已接入的 ZDR 配置/请求头/UI/桥接/导出、全局开启时未知能力也按用户选择发头、422 不去头重试与剩余边界。 |
+
+仓库级文件：[README](../README.md) · [English README](../README.en.md) · [CHANGELOG](../CHANGELOG.md) · [0.15.0 发行说明](../RELEASE_NOTES_0.15.0.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [许可证](../LICENSE)

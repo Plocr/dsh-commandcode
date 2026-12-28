@@ -9,6 +9,9 @@
  *
  * The parser is exported and side-effect-free so tests can exercise the table
  * shapes without fetching the network or writing the generated module.
+ * `--check --allow-drift` keeps the live catalog check in CI but lets a vendor
+ * price change newer than the committed snapshot warn instead of blocking a
+ * release; an expired snapshot (default 14 days) still fails.
  */
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -205,6 +208,21 @@ export function planDollar(plan, variant) {
   }
 }
 
+/**
+ * The official dollar value of one model's share of a plan's monthly credits.
+ * This is the allowance denominator used by the model-list quota burn rate.
+ * A missing model/table is undefined; a genuinely free model is zero.
+ */
+export function modelPlanValue(plan, variant, modelName) {
+  if (typeof modelName !== 'string' || modelName === '') return undefined
+  const size = plan === 'max' ? maxSizeOf(variant) : undefined
+  const key = plan === 'max' ? (size === 20 ? 'max-20x' : size === 10 ? 'max-10x' : undefined) : plan
+  const table = key === undefined ? undefined : TABLES[key]
+  if (!table || !Object.hasOwn(table.values, modelName)) return undefined
+  const value = table.values[modelName]
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
 function sizeFromReport(report, subscription) {
   const direct = [
     report?.monthly?.maxMultiplier,
@@ -325,6 +343,7 @@ function canonicalTables(tables) {
 
 async function main() {
   const maxAgeDays = parseMaxAgeDays(process.argv)
+  const allowDrift = process.argv.includes('--allow-drift')
   const pages = {}
   for (const plan of PAGES) pages[plan] = await fetchPage(plan)
   const tables = canonicalTables(collectTables(pages))
@@ -348,8 +367,8 @@ async function main() {
         }
       }
     }
-    console.log(JSON.stringify({ drift, stale, capturedAt, ageDays: Number.isFinite(ageDays) ? Math.round(ageDays * 10) / 10 : null, maxAgeDays, counts, changes: changes.slice(0, 20) }, null, 2))
-    if (drift || stale) process.exitCode = 1
+    console.log(JSON.stringify({ drift, allowedDrift: drift && allowDrift, stale, capturedAt, ageDays: Number.isFinite(ageDays) ? Math.round(ageDays * 10) / 10 : null, maxAgeDays, counts, changes: changes.slice(0, 20) }, null, 2))
+    if ((drift && !allowDrift) || stale) process.exitCode = 1
     return
   }
   const capturedAt = new Date().toISOString().slice(0, 10)

@@ -1032,6 +1032,11 @@
         // Read-only network discovery; unlike package mutations it does not
         // take the shared write lock and does not touch configuration.
         checkUpdate: () => request('check-update'),
+        hostUpdateState: () => request('host-update-state'),
+        hostUpdateApply: async (version) => {
+          const result = await request('host-update-apply', { version })
+          return result?.update ?? result
+        },
         error: (error) => update({ error: error?.message ?? String(error) }),
       }
       // The overview reads live quota/status from the main controller. Its
@@ -1187,6 +1192,21 @@
       const [sortBy, setSortBy] = React.useState('default')
       const [updateCheck, setUpdateCheck] = React.useState({ phase: 'idle', result: null, error: null })
       const updatePending = React.useRef(false)
+      const [hostUpdateCheck, setHostUpdateCheck] = React.useState({ phase: 'idle', result: null, error: null, selected: '' })
+      const [hostUpdateApply, setHostUpdateApply] = React.useState({ phase: 'idle', version: null, result: null, error: null })
+      const hostUpdatePending = React.useRef(false)
+      const hostApplyPending = React.useRef(false)
+      const [zdrDraft, setZdrDraft] = React.useState(null)
+      const [zdrDraftError, setZdrDraftError] = React.useState(null)
+      const [zdrSaved, setZdrSaved] = React.useState(false)
+      const zdr = data.zdr !== null && typeof data.zdr === 'object'
+        ? data.zdr : { enabled: false, exceptions: {}, status: 'off', capability: 'unknown' }
+      const zdrExceptions = zdr.exceptions !== null && typeof zdr.exceptions === 'object' && !Array.isArray(zdr.exceptions)
+        ? zdr.exceptions : {}
+      const zdrSerialized = Object.keys(zdrExceptions).sort()
+        .map((key) => `${key}=${zdrExceptions[key]}`).join('\n')
+      const zdrDraftText = zdrDraft === null ? zdrSerialized : zdrDraft
+      const zdrDraftDirty = zdrDraft !== null && zdrDraft !== zdrSerialized
       const accountUsage = state.accountUsage ?? { phase: 'idle', report: null, error: null }
       React.useEffect(() => {
         if (view === 'models') void actions.loadAccountUsage()
@@ -1364,7 +1384,7 @@
       const number = (label, value, onCommit, options = {}, ariaLabel) =>
         h(NumberField, { t, label, ariaLabel, value, onCommit, disabled: busy, ...options })
       const section = (id, title, ...children) => {
-        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', transfer: 'settings', context: 'settings', update: 'settings' })[id]
+        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', zdr: 'account', transfer: 'settings', context: 'settings', update: 'settings' })[id]
         const folded = ['diagnostic', 'transfer', 'context'].includes(id)
         const headingId = `${uid}-section-${id}`
         return h('section', {
@@ -1462,6 +1482,49 @@
           updatePending.current = false
         }
       }
+      const checkHostUpdates = async () => {
+        if (hostUpdatePending.current || typeof actions.hostUpdateState !== 'function') return
+        hostUpdatePending.current = true
+        setHostUpdateCheck({ phase: 'loading', result: null, error: null, selected: '' })
+        setHostUpdateApply({ phase: 'idle', version: null, result: null, error: null })
+        try {
+          const result = await actions.hostUpdateState()
+          if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+            setHostUpdateCheck({ phase: 'error', result: null, error: 'invalid-response', selected: '' })
+          } else {
+            const first = result.available === true && Array.isArray(result.versions) ? result.versions[0]?.version : undefined
+            setHostUpdateCheck({ phase: 'ready', result, error: null, selected: typeof first === 'string' ? first : '' })
+          }
+        } catch (error) {
+          setHostUpdateCheck({
+            phase: 'error', result: null, selected: '',
+            error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
+          })
+        } finally {
+          hostUpdatePending.current = false
+        }
+      }
+      const applyHostUpdate = async () => {
+        const version = hostUpdateCheck.selected
+        if (hostApplyPending.current || version === '' || typeof actions.hostUpdateApply !== 'function') return
+        hostApplyPending.current = true
+        setHostUpdateApply({ phase: 'applying', version, result: null, error: null })
+        try {
+          const result = await actions.hostUpdateApply(version)
+          if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+            setHostUpdateApply({ phase: 'error', version, result: null, error: 'invalid-response' })
+          } else {
+            setHostUpdateApply({ phase: 'done', version, result, error: null })
+          }
+        } catch (error) {
+          setHostUpdateApply({
+            phase: 'error', version, result: null,
+            error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
+          })
+        } finally {
+          hostApplyPending.current = false
+        }
+      }
       const updateMessage = (error) => {
         const status = updateCheck.result?.httpStatus
         return error === 'network' ? t.updateNetworkFailed
@@ -1475,6 +1538,95 @@
       const updateChecked = (result) => {
         const checked = Date.parse(result.checkedAt)
         return Number.isFinite(checked) ? t.updateCheckedAt(formatClockTime(checked, english)) : null
+      }
+      const hostUpdateReason = (reason) => reason === 'plugin-manager-unavailable' ? t.hostUpdateUnavailable
+        : reason === 'not-registry-install' || reason === 'not-installed' ? t.hostUpdateManualOnly
+          : reason === 'read-only' ? t.hostUpdateReadOnly
+            : reason === 'incompatible-version' ? t.hostUpdateIncompatible
+              : ['network', 'not-found', 'unknown', 'version-list-failed'].includes(reason) ? t.hostUpdateCheckFailed
+                : t.hostUpdateFailed
+      const renderHostUpdate = () => {
+        const check = hostUpdateCheck
+        const apply = hostUpdateApply
+        const result = check.result
+        const versions = result?.available === true && Array.isArray(result.versions) ? result.versions : []
+        const selectedMeta = versions.find((entry) => entry.version === check.selected)
+        const applying = apply.phase === 'applying'
+        const applyStatus = () => {
+          if (apply.phase === 'applying') {
+            return h('p', { className: 'ccg-hint ccg-updateMessage', role: 'status' }, t.hostUpdateApplying(apply.version))
+          }
+          if (apply.phase === 'error') {
+            return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateBridgeFailed)
+          }
+          if (apply.phase === 'done' && apply.result !== null && typeof apply.result === 'object') {
+            const answer = apply.result
+            if (answer.ok === true) {
+              return h('div', { className: 'ccg-updateResult' },
+                h('div', { className: 'ccg-row ccg-updateResultHead' },
+                  h(Tag, { tone: 'success' }, t.hostUpdateApplied(answer.to ?? apply.version)),
+                  answer.restartRequired === true ? h('span', { className: 'ccg-muted' }, t.hostUpdateRestart) : null))
+            }
+            return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' },
+              answer.restored === true ? t.hostUpdateRestored : `${t.hostUpdateFailed} (${answer.reason ?? 'update-failed'})`)
+          }
+          return null
+        }
+        let body = null
+        if (check.phase === 'error') {
+          body = h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateBridgeFailed)
+        } else if (check.phase === 'loading') {
+          body = h('p', { className: 'ccg-hint ccg-updateMessage' }, t.hostUpdateChecking)
+        } else if (check.phase === 'ready' && result !== null && typeof result === 'object') {
+          if (result.available !== true) {
+            body = h('p', { className: 'ccg-hint ccg-updateMessage' }, hostUpdateReason(result.reason))
+          } else if (versions.length === 0) {
+            body = h('div', { className: 'ccg-updateResult' },
+              h('div', { className: 'ccg-row ccg-updateResultHead' },
+                h(Tag, { tone: 'success' }, t.hostUpdateCurrent(result.installedVersion ?? currentVersion))))
+          } else {
+            body = h('div', { className: 'ccg-updateResult' },
+              h('div', { className: 'ccg-row ccg-updateResultHead' },
+                h(Tag, { tone: 'info' }, t.hostUpdateAvailable(versions.length)),
+                h('span', { className: 'ccg-muted' }, t.hostUpdateInstalled(result.installedVersion ?? currentVersion))),
+              h('label', { className: 'ccg-field' },
+                h('span', { className: 'ccg-fieldLabel' }, t.hostUpdateSelect),
+                h('select', {
+                  className: 'ccg-select', value: check.selected, disabled: applying,
+                  'aria-label': t.hostUpdateSelect, 'data-ccg-host-update-version': true,
+                  onChange: (event) => {
+                    const next = event.target.value
+                    setHostUpdateCheck((previous) => ({ ...previous, selected: next }))
+                    setHostUpdateApply({ phase: 'idle', version: null, result: null, error: null })
+                  },
+                }, versions.map((entry) => h('option', {
+                  key: entry.version, value: entry.version, disabled: entry.incompatible === true,
+                }, `v${entry.version}${Array.isArray(entry.tags) && entry.tags.includes('latest') ? ' · latest' : ''}${entry.prerelease === true ? ' · prerelease' : ''}`)))),
+              selectedMeta?.deprecated ? h('p', { className: 'ccg-hint ccg-updateMessage' }, `${t.hostUpdateDeprecated} ${selectedMeta.deprecated}`) : null,
+              selectedMeta?.incompatible === true
+                ? h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateIncompatible) : null,
+              h('div', { className: 'ccg-row' },
+                button(applying ? t.hostUpdateApplying(check.selected) : t.hostUpdateApply(check.selected),
+                  () => { void applyHostUpdate() }, false,
+                  applying || check.selected === '' || selectedMeta?.incompatible === true || Boolean(selectedMeta?.deprecated),
+                  { busy: applying, 'data-ccg-host-update-apply': true })),
+              h('p', { className: 'ccg-hint ccg-updateMessage' }, t.hostUpdateUnverifiedNote),
+              applyStatus())
+          }
+        }
+        return h('div', {
+          className: 'ccg-updateHost', 'data-ccg-host-update': true,
+          'data-ccg-host-update-state': check.phase === 'ready' && result
+            ? (result.available === true ? (versions.length === 0 ? 'current' : 'available') : 'unavailable') : check.phase,
+        },
+          h('div', { className: 'ccg-row ccg-updateResultHead' },
+            h('strong', null, t.hostUpdateTitle),
+            h('span', { className: 'ccg-spacer' }),
+            button(check.phase === 'loading' ? t.hostUpdateChecking : t.hostUpdateCheck,
+              () => { void checkHostUpdates() }, false, check.phase === 'loading' || applying,
+              { busy: check.phase === 'loading', 'data-ccg-host-update-check': true })),
+          h('p', { className: 'ccg-hint ccg-updateHint' }, t.hostUpdateHint),
+          body)
       }
       const renderUpdateResult = () => {
         if (updateCheck.phase === 'error') {
@@ -1516,6 +1668,34 @@
         return updateCheck.phase === 'loading'
           ? h('p', { className: 'ccg-hint ccg-updateMessage' }, t.updateChecking)
           : null
+      }
+      const saveZdrExceptions = async () => {
+        setZdrDraftError(null)
+        setZdrSaved(false)
+        const entries = {}
+        for (const [index, rawLine] of zdrDraftText.split(/\r?\n/).entries()) {
+          const line = rawLine.trim()
+          if (line === '') continue
+          const split = line.lastIndexOf('=')
+          const key = split > 0 ? line.slice(0, split).trim() : ''
+          const value = split > 0 ? line.slice(split + 1).trim().toLowerCase() : ''
+          if (key === '' || (value !== 'on' && value !== 'off')) {
+            setZdrDraftError(`${t.zdrExceptionsInvalid} (#${index + 1})`)
+            return false
+          }
+          entries[key] = value
+        }
+        let accepted
+        try {
+          accepted = await actions.options({ zdrModelExceptions: entries })
+        } catch {
+          accepted = false
+        }
+        if (accepted !== true) return false
+        setZdrDraft(null)
+        setZdrDraftError(null)
+        setZdrSaved(true)
+        return true
       }
       return h('div', {
         className: 'ccg-root',
@@ -1878,6 +2058,37 @@
       ? `${quotaLabels[event.key] ?? event.key}: ${Number(event.value).toFixed(2)}${event.key === 'balance' ? words(' 积分', ' credits') : '%'} (${event.threshold})`
             : `${changeLabels[event.change] ?? event.change ?? ''} ${event.name ?? event.model ?? ''}`))),
         !events.length ? hint(words('暂无通知。相同阈值状态不会重复提醒。', 'No notifications. Unchanged threshold states are not repeated.')) : null),
+      section('zdr', t.zdrTitle,
+        h('div', { className: 'ccg-row' },
+          h(Tag, { tone: zdr.enabled === true ? 'info' : 'neutral', 'data-ccg-zdr-status': true },
+            zdr.enabled === true ? t.zdrOn : t.zdrOff),
+          h('span', { className: 'ccg-muted' }, t.zdrStatusUnknown)),
+        check(t.zdrEnable, zdr.enabled === true, (value) => {
+          setZdrSaved(false)
+          void actions.options({ zdrEnabled: value })
+        }),
+        hint(`${t.zdrHint} ${t.zdrPriceNotice} ${t.zdrNoRetry}`),
+        h('label', { className: 'ccg-field' },
+          h('span', { className: 'ccg-fieldLabel' }, t.zdrExceptionsLabel),
+          h('textarea', {
+            className: 'ccg-textarea', rows: 4, value: zdrDraftText, disabled: busy,
+            placeholder: t.zdrExceptionsPlaceholder,
+            'aria-label': t.zdrExceptionsLabel, 'data-ccg-zdr-exceptions': true,
+            onChange: (event) => {
+              setZdrDraft(event.target.value)
+              setZdrDraftError(null)
+              setZdrSaved(false)
+            },
+          })),
+        zdrDraftError === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, zdrDraftError),
+        zdrSaved === true ? h('p', { className: 'ccg-hint', role: 'status', 'data-ccg-zdr-saved': true }, t.zdrExceptionsSaved) : null,
+        h('div', { className: 'ccg-row' },
+          button(t.zdrExceptionsSave, () => { void saveZdrExceptions() }, false, busy || !zdrDraftDirty, { 'data-ccg-zdr-save': true }),
+          button(t.zdrExceptionsRestore, () => {
+            setZdrDraft(null)
+            setZdrDraftError(null)
+            setZdrSaved(false)
+          }, false, busy || zdrDraft === null, { 'data-ccg-zdr-restore': true }))),
       section('transfer', words('配置导出与恢复', 'Export and restore preferences'),
         hint(words('默认不包含密钥、凭据引用、接口地址和请求头。导入先预览，再确认应用。', 'Keys, credential references, endpoint URLs and headers are excluded. Preview imports before applying.')),
         h('div', { className: 'ccg-row' },
@@ -1946,6 +2157,7 @@
         number(words('模型窗口上限（0 保留上游值）', 'Context window cap (0 keeps upstream)'), context.maxContextWindow, (value) => actions.options({ maxContextWindow: value }), { min: 0, integer: true }),
         hint(words('保护依赖宿主服务，不能保证网关接受任意长度的请求。窗口上限在下一次同步时应用。', 'Protection depends on host services and cannot guarantee arbitrary context sizes. Window caps apply on the next sync.'))),
       section('update', t.updateTitle,
+        renderHostUpdate(),
         h('div', { className: 'ccg-updateRow', 'data-ccg-update-check': true },
           h('div', { className: 'ccg-updateCurrent' },
             h('span', { className: 'ccg-fieldLabel' }, t.updateInstalled),

@@ -1,0 +1,131 @@
+name: Bug report
+description: Report a reproducible problem with Command Code for DSH
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Before filing, check the [FAQ](https://github.com/Plocr/dsh-commandcode/blob/main/docs/FAQ.md), [troubleshooting](https://github.com/Plocr/dsh-commandcode/blob/main/docs/troubleshooting.md), and [compatibility matrix](https://github.com/Plocr/dsh-commandcode/blob/main/docs/compatibility.md).
+
+        **Do not paste API keys, `Authorization` / `x-api-key` headers, cookies, account names, emails, prompts, tool arguments, or conversation logs.** Redact screenshots and logs first.
+  - type: input
+    id: plugin_version
+    attributes:
+      label: Plugin version
+      description: The installed Command Code for DSH version.
+      placeholder: "0.15.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host
+      options:
+        - DSH Desktop
+        - DSH Web / CLI
+        - dsh-go (Android, local engine)
+        - dsh-go (remote / SSH / relay)
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: host_version
+    attributes:
+      label: Host version and platform
+      description: DSH version, or dsh-go version, Android version, and device model.
+      placeholder: "e.g. DSH 0.4.0-rc.1 on Windows 11; or dsh-go 2.3.3, Android 17, M098FE"
+    validations:
+      required: true
+  - type: dropdown
+    id: install_source
+    attributes:
+      label: Install source
+      options:
+        - GitHub Release .tgz
+        - github:Plocr/dsh-commandcode#vX.Y.Z
+        - Local linked package / development build
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: plan
+    attributes:
+      label: Subscription tier
+      options:
+        - GOAT
+        - Pro
+        - Max
+        - Not applicable
+        - Not sure
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installation / upgrade / GitHub Releases update check
+        - Host plugin-manager update (npm Registry)
+        - API key / browser authorization / credentials
+        - Model sync / model selection
+        - Reasoning presets / Max mapping
+        - Usage, quota, or dollar estimates
+        - ZDR (zero data retention) status, header, or exceptions
+        - Notifications / alerts
+        - Web search or commandcode_usage tool
+        - Model diagnostics
+        - Long context / recovery / retries
+        - dsh-go native strip, compact usage panel, or Quick start
+        - dsh-go native Models & tier panel
+        - Settings / preference export-import
+        - Docs / templates
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Provide the smallest reliable sequence. Mention whether auto-sync was on, whether a key was stored or came from an environment variable, and any relevant settings.
+      placeholder: |
+        1. Open Command Code from ...
+        2. Select tier ...
+        3. Click Create / Update ...
+        4. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error category/code shown in the UI if available, and when it started.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics and logs
+      description: Paste only redacted error messages, diagnostic categories, and relevant log excerpts. No secrets or conversation content.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Attach redacted screenshots for UI issues (light/dark theme if relevant).
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed API keys, auth headers, cookies, account names, emails, prompts, tool output, and other personal data from everything I attached.
+          required: true
+        - label: I checked the FAQ, troubleshooting guide, and compatibility matrix.
+          required: true
+        - label: This is not a security vulnerability; I will report those privately through SECURITY.md.
+          required: true

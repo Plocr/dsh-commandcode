@@ -1,0 +1,53 @@
+# 版本与兼容策略 · Versioning policy
+
+Command Code for DSH 使用 [SemVer 2.0.0](https://semver.org/) 风格的版本号：`MAJOR.MINOR.PATCH`，可带预发布后缀（如 `-rc.1`）或构建元数据。发布以 GitHub 仓库的 `vX.Y.Z` 标签与 Release 附件为准。npm 分发尚未确认：`dsh-commandcode` 在 npm 上的实际版本为 **0.3.0**、维护者 **`code_tin`**（另一项目），`@plocr/dsh-commandcode` 为 **404**，`npm whoami` 为 **ENEEDAUTH**（见 [FAQ](FAQ.md) 与 [compatibility](compatibility.md)）；包版本号本身仍遵循 SemVer。
+
+## 1. 版本号含义
+
+| 变更 | 版本位 | 说明 |
+| --- | --- | --- |
+| 向后兼容的缺陷修复、文档/测试修正、兼容矩阵内的宿主适配 | PATCH | 不改变已文档化的设置语义、导出格式或凭据引用默认值。 |
+| 向后兼容的新功能、新设置字段、UI 调整、宿主兼容范围调整 | MINOR | 0.x 阶段 MINOR **可能**包含不兼容变更（见下），必须在 CHANGELOG 与发行说明中写明迁移方式。 |
+| 不兼容的公开行为/设置/数据格式变更 | MAJOR | 0.x 阶段通常以 MINOR 发布并明确标注破坏性变更；到达 1.0.0 后严格按 SemVer 处理。 |
+
+- 当前处于 **0.x** 阶段：SemVer 允许 MINOR 位携带破坏性变更。因此升级前请阅读 [CHANGELOG](../CHANGELOG.md) 与对应发行说明，不要仅凭版本号判断是否兼容。
+- 预发布版本（`-alpha.N`、`-beta.N`、`-rc.N`）优先级低于同版本正式版；不推荐普通用户安装。更新检测只提示最新**正式** GitHub Release，预发布可带构建元数据，不参与更新比较。
+- 「检查更新」严格解析 SemVer 并比较 GitHub Releases，区分有新版本、已是最新、本地领先、暂无可比正式版与错误；它只报告，不安装。本地版本高于最新正式版时属正常现象（例如安装了预发布或开发构建）。设置页另有**宿主插件管理更新**：由 DSH 宿主查询 npm 版本列表并执行替换，仅对可写的 npm Registry 安装可用；它不改变 GitHub/tgz 安装的只读检查/手动升级方式。
+
+## 2. 发布与验证
+
+- 每个正式版在发布前应完成：离线测试、`verify:client`、`verify:dollar`、宿主 smoke、dsh-go 官方插件检查器（有原生改动时）、真机/真实 Desktop 复验（影响对应平台时）、CI 工作流实际运行（如启用），以及文档链接检查；结果写入发行说明与 CHANGELOG。0.15.0 的离线测试记录为 **796 tests / 114 suites / 796 pass**；本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 **58 项**；0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 **21 项**），dsh-go 官方检查器中英文各 **10 views / 0 fatal / 4 原生贡献**、测试宿主动作通过。真实 Desktop 会话、Android 真机复验与 GitHub Actions 首轮/tag run 仍待验证（本地隔离宿主验证不等同于这些验证）。
+- **CI dollar 步骤**：使用 `npm run verify:dollar -- --allow-drift`；实时目录漂移输出 warning、不阻断发布，价格快照超过 **14 天**仍失败；本地 strict `npm run verify:dollar` 通过。该容错不改变“快照需保持有效”的发布要求。
+- **未完成验证的宿主或平台不得写成“已通过”**；矩阵中统一使用“待 X 发布验证”。`engines` 声明表示安装兼容范围，不等于验证记录。
+- 补丁版本不提高已验证范围；如果 DSH 预发布或上游端点变化需要适配，通常在新的 MINOR 中调整并更新矩阵。
+- 发行包不放旧版 tarball；历史发行物保留在 GitHub Release。
+
+## 3. 宿主兼容策略（DSH / dsh-go）
+
+- **DSH**：以 `package.json` 的 `engines.dsh` 为声明范围，以 [compatibility](compatibility.md) 的“已实测”记录为验证结论。DSH 0.3/0.4 预发布期间公开接口仍可能调整；不在矩阵内的版本不承诺通过。适配新宿主版本以 MINOR 发布为主，必要时调整 `engines.dsh` 下限并记录。
+- **Node**：跟随所装 DSH 的要求；本包的 `engines.node >=20` 只是安装下限，不是 DSH 的系统需求替代品。DSH 0.4.0-rc.1 自身要求 Node `^24.22.3 || >=26.13.1`。
+- **dsh-go**：社区 Android 客户端集成，属于尽力而为的宿主适配，不是 Command Code/DeepSeek 官方保证。原生贡献依赖其 `dshGo` v1 协议；仅本机引擎受支持，远程/SSH/中转不保证。dsh-go 版本变化可能需要随插件 MINOR 升级；未验证版本列在矩阵中。
+- **宿主扩展点**：ZDR 依赖 DSH 0.4 的 `llm-pi-ai/request-headers` waterfall（只在 0.4.0-rc.1 契约上核实，0.3 未验证；不可用时不发送头）；宿主插件管理更新依赖宿主可用的 `pluginManager` 服务并仅针对可写的 npm Registry 安装。缺少扩展点时会降级/提示，不属于插件可用性保证。
+- **插件更新检测**：只比较插件自身的正式 Release，不检查 DSH 或 dsh-go 版本；宿主兼容性请对照矩阵。宿主插件管理更新由宿主校验目标版本声明与 DSH 兼容性，失败时由宿主恢复旧版本。
+
+## 4. 配置、数据与凭据兼容
+
+- **设置命名空间** `commandcode`；配置字段以 `Config` schema 为准。新增字段提供默认值；删除或改变字段语义属于兼容性变更，需在 CHANGELOG 记录迁移方式。
+- **偏好导出格式**：`format: "dsh-commandcode/preferences"`、`version: 1`。只包含白名单内的非密钥偏好；0.15.0 起白名单包含 `zdrEnabled` 与 `zdrModelExceptions`（均非密钥）。导入会拒绝不支持的格式/版本并先预览变更。格式变更时独立递增版本号。导出始终排除 API Key、凭据引用、端点地址与请求头。
+- **profile 状态文件**（`<document>.commandcode-<hash>.json`、`.commandcode-search.json`）：属于内部状态，版本字段为 1；跨 MINOR 可能调整内部形状，不承诺手工编辑或第三方读取兼容。加载失败时保持插件可用，不覆盖不可识别的状态。状态文件不包含 API Key 或对话正文。
+- **凭据引用**：默认 `COMMANDCODE_API_KEY`，`targetApiKeyEnv` 可配置；运行时每个插件配置只有一个活动引用。改变默认引用名属于兼容性变更，需要迁移说明；用户自选的引用名不受默认值变化影响。
+- **生成的供应商路由**：路由键与显示名前缀属于插件内部约定；退役档位（如历史 Go 档位）的路由会被识别并清理，带有用户 `modelOverrides` 的路由会被保留并报告，而不是静默删除。切换档位后的清理只影响本插件生成的路由。
+- **未知值处理**：上游返回缺失或形状变化的数据时，插件显示未知/不可用，不用 0 或估算伪装成真实值；这属于兼容性行为的一部分。
+
+## 5. 弃用与移除
+
+- 计划移除的公开功能、设置或宿主支持，会在可行时提前至少一个 MINOR 在 CHANGELOG/发行说明中标注弃用；安全问题允许立即移除并在发布后说明。
+- 旧版 profile 跨大版本迁移时按对应版本的升级说明操作；不要在同一 profile 同时启用旧新两个同名包。
+- 实验特性（如未来出现）不受稳定兼容承诺约束，可能在任何 MINOR 中变化或移除，见 [experimental](experimental.md)。ZDR 自 0.15.0 起已是默认关闭的正式功能，不属于实验开关；Go 档位实验兼容与多账号在 0.15.0 只有未接线的内部基础模块，未作为运行时功能交付，也不在支持范围。
+
+## 6. 支持范围
+
+- 安全与缺陷修复通常只面向最新正式版与当前 MINOR 线；更早版本视为不再支持，建议先升级再报告问题（见 [SECURITY](../SECURITY.md)）。
+- 发行渠道：GitHub Release `.tgz` 与 `github:Plocr/dsh-commandcode#vX.Y.Z` 是当前支持的安装来源；npm 安装不在支持范围，直到包名归属与发布认证确认并在 README 更新。`npm view dsh-commandcode` 的 0.3.0（维护者 `code_tin`）与本项目无关；`@plocr/dsh-commandcode` 为 404、`npm whoami` 为 ENEEDAUTH；0.15.0 未发布 npm 包，当前 GitHub/tgz 安装只能使用只读 GitHub Releases 检查并手动升级。
+
+相关文档：[兼容性](compatibility.md) · [路线图](roadmap.md) · [CHANGELOG](../CHANGELOG.md)

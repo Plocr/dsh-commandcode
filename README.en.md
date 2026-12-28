@@ -37,6 +37,12 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 - The composer mini supports inline text, segmented meters, or tinted pills and can be hidden separately. Click it to open usage details for each window, including used percentage, credit amounts and limits, reset countdown, and report time.
 - Quota thresholds, balance, and model changes can raise notifications. Session token and estimated-cost summaries use counts reported upstream and do not keep prompt or tool text.
 
+**ZDR (zero data retention, off by default)**
+
+- **Usage & alerts** shows ZDR status, a global switch, and per-model overrides (one per line: `model=on` or `provider/model=off`). The model picker shows a `ZDR` badge when ZDR is actually enabled. By default no `x-cmd-zdr` header is sent.
+- With the global switch on, models without an explicit capability declaration still carry `x-cmd-zdr: 1` by your choice, while the UI only says “on” and never claims model support. A per-model `off` override forces it off.
+- The header is added only to each inference request for generated Command Code routes, never to unrelated providers or model discovery. Upstream rejections (including 422) never automatically retry without the header. **ZDR may cost more; actual unit prices are shown in Studio.**
+
 **Credentials and web search**
 
 - An API key can come from an environment variable or the DSH credential store. Settings support verifying, replacing, and clearing it, as well as signing in through Command Code Studio in a browser.
@@ -51,13 +57,16 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 
 **Plugin updates**
 
-- Settings shows the installed version. **Check for updates** asks the host to read the latest stable GitHub Release, compare SemVer, and report a newer release, up to date, a local build ahead of the release, or an error.
-- This check is read-only. It never downloads or installs a plugin, overwrites files, or changes configuration. When a newer release exists, it only links to the release notes and tarball.
+- Settings has two update paths: registry-installed copies can ask the DSH host plugin manager for versions and update through the host, which replaces the package and restores the old version if that fails; the plugin may unload or reload during an update. GitHub/tarball installs are clearly reported as not registry-installed instead of pretending one-click update works.
+- **Check for updates** remains as a read-only GitHub Releases fallback: it compares SemVer and reports newer, latest, ahead, or failed outcomes with links to release notes and the package; it never downloads or overwrites anything.
+- The npm name `dsh-commandcode` is currently held by another project, `@plocr/dsh-commandcode` ownership is not confirmed, and no npm authentication is configured. GitHub Release installs therefore use the read-only check and manual tarball upgrade for now; the host-update path activates once a real npm package is available.
 
 **Mobile (dsh-go)**
 
-- The same package contributes a native status strip, a **Command Code usage** panel, and a **Quick start** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client. The strip above the composer shows 5-hour, weekly, and monthly percentages. Opening it shows each window's details and reset countdown, calls, tokens, estimated cost, and credits for the period, with a manual refresh action.
-- Quick start is available from the plugin details, All features, and the Quick start button in the usage panel. Its first section includes an API key field and a Save key action directly in the native panel. Saving writes only to DSH credentials through the host, clears the field, immediately refreshes account status and usage, and never echoes the key in panel data, plugin config, or exports. The rest of the guide covers choosing a tier, publishing models, and starting a chat.
+- The same package contributes a native status strip, a **Command Code usage** panel, a **Models & tier** panel, and a **Quick start** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client.
+- **Plugin details primarily show usage**: the compact usage panel keeps three quota percentages, three quota-detail rows with reset countdowns, three period metrics (calls, tokens, cost/credits), and one footer line with update time and account state. Its only buttons are **Models & tier** and **Refresh usage**. The tutorial no longer occupies plugin details.
+- **Models and tiers work natively**: open **Models & tier** from the usage panel or guide to switch GOAT, Pro, or Max, tap **Sync / publish models** to run the existing sync and publish to DSH, or tap **Open models** to enter dsh-go's models page. None of the four guide steps send you to the web app.
+- **A saved key is written and cleared automatically**: the native **Quick start** panel is available from **All features** only. Step 1 accepts an API key and **Save key** directly. The host stores it in DSH credentials, clears the field, and refreshes account status and usage; it never echoes the key in panel data, plugin config, or exports. dsh-go native forms have no password field, so typing happens in a normal text field, a view-protocol limitation.
 - The plugin also declares dsh-go's standard `apiKey` (secret) and `targetApiKeyEnv` (credential-ref) configuration fields. The current Android dsh-go 2.3.3 build has a known upstream issue affecting native settings pages for all external plugins ([dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)), which shows “not supported here”; this release does not depend on that page and accepts the key directly in the native Quick start panel. When the upstream issue is fixed, the plugin's Settings row will also expose the native API key form.
 - The native surfaces reuse the same Command Code account summary. They read only while a strip or panel is open, refresh at most once every 60 seconds, and coalesce requests from those surfaces. A failed read keeps the previous result and marks it stale; removing the API key stops showing old account data. DSH Desktop and Web UI and behavior are unchanged.
 - Native placements work only in the dsh-go **local engine**. When connected to an SSH, remote, or relay host, dsh-go falls back according to that host's available bridge surfaces and does not promise the strip, panels, or guide. Verification covers the official plugin checker, lifecycle and refresh tests, a simulated host, and device checks; see the release notes for details.
@@ -83,18 +92,18 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.14.0**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.15.0**.
 
 Install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.14.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.15.0
 ```
 
-Or download [dsh-commandcode-0.14.0.tgz](release/dsh-commandcode-0.14.0.tgz) from the release and install it locally:
+Or download [dsh-commandcode-0.15.0.tgz](release/dsh-commandcode-0.15.0.tgz) from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.14.0.tgz
+dsh plugin --profile web add ./release/dsh-commandcode-0.15.0.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -108,7 +117,7 @@ DSH Desktop's plugin manager can also install a local package. Open **Command Co
 
 ## Compatibility
 
-The current release is installed and tested on **DSH 0.4.0-rc.1** in a real Desktop session and disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.14.0.md) and [changelog](CHANGELOG.md).
+This release is tested on **DSH 0.4.0-rc.1** in a disposable profile. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.15.0.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.1 package declares Node `^24.22.3 || >=26.13.1`. This repository ran its disposable compatibility tests on Node 24.15.0; for production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -119,6 +128,7 @@ npm install
 npm test                 # offline test suite
 npm run build:client     # build lib/client.js from src/client/*.js
 npm run verify:client    # confirm the bundle matches its sources
+npm run verify:dollar    # check the credit-value tables against the vendor's live plan pages
 npm run verify:host      # real-host smoke test in a disposable DSH_HOME
 node scripts/build-badges.mjs  # refresh in-repo README badges (reads GitHub numbers)
 ```
@@ -130,7 +140,14 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.14.0.md](RELEASE_NOTES_0.14.0.md): dsh-go quick start, inline web setup, verification, and upgrade notes
+- [RELEASE_NOTES_0.15.0.md](RELEASE_NOTES_0.15.0.md): compact dsh-go usage panel, native tier/model controls, verification, and upgrade notes
+- [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
+- [docs/compatibility.md](docs/compatibility.md): DSH / dsh-go compatibility matrix and verification scope
+- [docs/privacy.md](docs/privacy.md): privacy and data flow
+- [docs/FAQ.md](docs/FAQ.md) / [docs/troubleshooting.md](docs/troubleshooting.md): FAQ and troubleshooting
+- [docs/experimental.md](docs/experimental.md) and [docs/versioning.md](docs/versioning.md): experimental-feature boundaries and versioning policy
+- [docs/roadmap.md](docs/roadmap.md) / [ROADMAP.md](ROADMAP.md): roadmap and current status
+- [CONTRIBUTING.md](CONTRIBUTING.md) / [SECURITY.md](SECURITY.md): contributing and vulnerability reporting
 - [简体中文 README](README.md)
 
 ## License

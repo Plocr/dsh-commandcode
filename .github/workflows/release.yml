@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: CI gate (reusable workflow)
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+
+      - name: Download tested distribution artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Verify tag, package version and checksums
+        id: gate
+        run: node scripts/ci/check-release.mjs --tag "$GITHUB_REF_NAME" --dist dist
+
+      - name: Create or update GitHub Release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "dist/${{ steps.gate.outputs.filename }}"
+            "dist/${{ steps.gate.outputs.sha256file }}"
+            "dist/SHA256SUMS"
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            notes=()
+            notes_file="RELEASE_NOTES_${GITHUB_REF_NAME#v}.md"
+            if [ -f "$notes_file" ]; then
+              notes+=(--notes-file "$notes_file")
+            else
+              notes+=(--generate-notes)
+            fi
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --verify-tag \
+              --title "dsh-commandcode ${{ steps.gate.outputs.version }}" \
+              "${notes[@]}"
+          fi
+
+  publish-npm:
+    name: npm publish (only when NPM_TOKEN secret exists)
+    needs: [verify, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v7
+
+      - name: Set up Node with npm registry authentication
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.3'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download tested distribution artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Verify tag, package version and checksums before publishing
+        id: gate
+        run: node scripts/ci/check-release.mjs --tag "$GITHUB_REF_NAME" --dist dist
+
+      - name: Skip npm publish when NPM_TOKEN is not configured
+        if: ${{ env.NPM_TOKEN == '' }}
+        shell: bash
+        run: |
+          echo "::notice title=npm publish skipped::NPM_TOKEN repository secret is not configured; no fake publish was performed."
+          {
+            echo "### npm publish skipped"
+            echo ""
+            echo "NPM_TOKEN secret is not configured. Nothing was published to npm; the GitHub Release assets are the only published artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the tested tarball to npm with provenance
+        if: ${{ env.NPM_TOKEN != '' }}
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@latest --no-audit --no-fund
+          rm -rf publish-from-tarball
+          mkdir -p publish-from-tarball
+          tar -xzf "dist/${{ steps.gate.outputs.filename }}" -C publish-from-tarball --strip-components=1
+          npm publish ./publish-from-tarball \
+            --ignore-scripts \
+            --provenance \
+            --access public \
+            --registry https://registry.npmjs.org/

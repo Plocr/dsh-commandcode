@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/Plocr/dsh-commandcode/security/advisories/new
+    about: Report vulnerabilities privately through GitHub Security Advisories. Do not open a public issue.
+  - name: dsh-go upstream issue #4015 (native settings page)
+    url: https://github.com/ccch1mneyyy/dsh-Go/issues/4015
+    about: Track the upstream Android dsh-go issue affecting third-party plugin settings pages.
+  - name: FAQ, troubleshooting, and compatibility docs
+    url: https://github.com/Plocr/dsh-commandcode/blob/main/docs/troubleshooting.md
+    about: Check common issues, privacy notes, and the compatibility matrix before filing a bug.
