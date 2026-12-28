@@ -5,12 +5,18 @@
   "icon": "./assets/logo-native.png",
   "type": "module",
   "main": "lib/index.js",
+  "bin": {
+    "commandcode-tui": "./lib/tui.js"
+  },
   "exports": {
     ".": {
       "default": "./lib/index.js"
     },
     "./client": {
       "default": "./lib/client.js"
+    },
+    "./tui": {
+      "default": "./lib/tui.js"
     },
     "./locale/*.json": "./locale/*.json",
     "./icon": "./assets/logo-native.png",
@@ -34,6 +40,7 @@
     "prepack": "node scripts/build-client.mjs --check",
     "test": "node tests/run.mjs",
     "verify:client": "node scripts/build-client.mjs --check",
+    "tui": "node lib/tui.js",
     "verify:dollar": "node scripts/build-dollar-tables.mjs --check",
     "verify:host": "node scripts/verify-host.mjs",
     "verify:live": "node tests/live.mjs"
