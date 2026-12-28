@@ -90,6 +90,24 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 仓库里还保留了分段看板、周期仪表、首次引导和浅色个性化页的截图，见 [`assets/workspace-0.12.0/`](assets/workspace-0.12.0)。
 
+### 当前 main（post-0.15）真实宿主渲染（未进入冻结的 v0.15.0 tag）
+
+以下截图由 `scripts/verify-host.mjs` 在隔离 profile、真实 DSH 0.4.0-rc.1 与无头 Chrome 中渲染当前 `main` 得到，数据来自回环测试夹具，不是真实账号数据，也**不是已发布的 v0.15.0 资产**。
+
+深色主题（760px 断点）：
+
+![当前 main 深色概览](assets/workspace-0.15-main/dark/settings-overview-760.png)
+
+![当前 main 深色模型管理](assets/workspace-0.15-main/dark/settings-models-760.png)
+
+浅色主题（760px 断点）：
+
+![当前 main 浅色概览](assets/workspace-0.15-main/light/settings-overview-760.png)
+
+![当前 main 浅色模型管理](assets/workspace-0.15-main/light/settings-models-760.png)
+
+更多 330/390/480/760 宽度、overview/models PNG 与真实渲染对比度/键盘/按钮 JSON 见 [`assets/workspace-0.15-main/`](assets/workspace-0.15-main)；完整证据与方法见 [docs/design/visual-verification.md](docs/design/visual-verification.md)。
+
 ## 安装
 
 要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.15.0**。

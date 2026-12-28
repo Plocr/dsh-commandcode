@@ -32,6 +32,13 @@ audit-driven safety net, not a full WCAG conformance certification.
     tabs, section tabs, switches, disclosures, model list, pill buttons and
     onboarding dialog/skip controls;
   - asserts a `prefers-reduced-motion: reduce` rule exists.
+- Real DSH + headless Chrome design probe (`scripts/verify-host.mjs` with
+  `VERIFY_DESIGN=1`, dark and light):
+  - computed contrast on **145 rendered text samples per theme**, **0 failed**
+    WCAG AA checks (details in [visual-verification](visual-verification.md));
+  - keyboard walk reaches 8 named visible plugin controls and sees 2px solid
+    focus rings on all; no ring failures;
+  - busy-state button width remains 98px before/during/after loading.
 - Existing DOM tests continue to cover roving tab focus, Home/End/Arrow keys,
   dialog keyboard navigation and explicit button/field labels; these new
   checks catch unnamed controls across whole views rather than one query at a
@@ -51,11 +58,12 @@ audit-driven safety net, not a full WCAG conformance certification.
 
 ## Still missing / limits
 
-- No full automated WCAG audit (for example axe-core) and no measured colour
-  contrast ratios for every token/theme combination; light/dark tokens still
-  need manual contrast verification.
+- No full automated WCAG audit (for example axe-core); real rendered contrast
+  measurements exist for dark and light themes and 145 samples per theme
+  (see visual-verification), not for arbitrary custom themes/tokens.
 - No real screen-reader (NVDA/VoiceOver/TalkBack) pass and no browser zoom /
-  200% reflow / mobile-width text-spacing test.
+  200% reflow / mobile-width text-spacing test beyond the 330px design
+  breakpoint screenshots/overflow probes.
 - The accessible-name audit skips CSS `display:none` content only where
   jsdom/RTL role queries exclude it; it is not a layout engine and does not
   detect visual overlap, off-screen focus, or reading-order defects.

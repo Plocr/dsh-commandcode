@@ -1,0 +1,29 @@
+{
+  "busyBefore": {
+    "text": "刷新模型目录",
+    "width": 98,
+    "left": 337,
+    "center": 386,
+    "cls": "ccg-fbBtn ccg-fbBtnSm ccg-fbBtnOutline",
+    "ariaBusy": null,
+    "spinner": false
+  },
+  "busyDuring": {
+    "text": "处理中…",
+    "width": 98,
+    "left": 337,
+    "center": 386,
+    "cls": "ccg-fbBtn ccg-fbBtnSm ccg-fbBtnOutline ccg-fbBtnLoading ccg-fbBtnGainedIcon",
+    "ariaBusy": "true",
+    "spinner": true
+  },
+  "busyAfter": {
+    "text": "刷新模型目录",
+    "width": 98,
+    "left": 337,
+    "center": 386,
+    "cls": "ccg-fbBtn ccg-fbBtnSm ccg-fbBtnOutline",
+    "ariaBusy": null,
+    "spinner": false
+  }
+}

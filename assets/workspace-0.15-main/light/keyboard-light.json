@@ -1,0 +1,112 @@
+[
+  {
+    "step": 1,
+    "tag": "button",
+    "role": "",
+    "type": "button",
+    "name": "管理模型",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 2,
+    "tag": "button",
+    "role": "",
+    "type": "button",
+    "name": "查看用量与提醒",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 3,
+    "tag": "button",
+    "role": "",
+    "type": "button",
+    "name": "管理偏好",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 4,
+    "tag": "button",
+    "role": "",
+    "type": "button",
+    "name": "仪表盘风格",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 5,
+    "tag": "button",
+    "role": "",
+    "type": "button",
+    "name": "重新读取",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 6,
+    "tag": "button",
+    "role": "",
+    "type": "button",
+    "name": "创建 / 更新",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 7,
+    "tag": "button",
+    "role": "radio",
+    "type": "button",
+    "name": "GOAT",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 8,
+    "tag": "a",
+    "role": "",
+    "type": "",
+    "name": "档位说明",
+    "focusVisible": true,
+    "outlineWidth": "2px",
+    "outlineStyle": "solid",
+    "outlineOffset": "2px",
+    "tabIndex": 0,
+    "disabled": false
+  },
+  {
+    "step": 9,
+    "tag": "body",
+    "text": "新会话 Ctrl + Alt + N 插件 自动化任务 Comm",
+    "plugin": false
+  }
+]
