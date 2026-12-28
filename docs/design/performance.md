@@ -12,7 +12,7 @@ measurements, not real-device battery or real-browser field profiling.
 | Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
 
 `npm pack --dry-run` on this tree produces `dsh-commandcode-0.15.0.tgz` at
-2,237,717 bytes; 1,636,592 bytes of that are the 26 archived current-main visual
+2,241,349 bytes; 1,636,592 bytes of that are the 26 archived current-main visual
 verification PNG/JSON files under `assets/workspace-0.15-main/` (not browser
 runtime code). The runtime browser bundle remains 655,289 bytes.
 

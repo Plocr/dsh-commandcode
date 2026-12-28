@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 import { apply, Config, PLUGIN_VERSION } from '../lib/index.js'
+import { GO_PROVIDER_ID } from '../lib/go-provider.js'
 
 const mounted = []
 const nativeFetch = globalThis.fetch
@@ -108,8 +109,8 @@ describe('0.8 management host actions', () => {
     let planId = 'individual-go'
     const registrations = []
     const llm = {
-      registerAdapter(providers) {
-        const record = { providers: [...providers], disposed: 0 }
+      registerAdapter(providers, adapter) {
+        const record = { providers: [...providers], adapter, disposed: 0 }
         registrations.push(record)
         return () => { record.disposed += 1 }
       },
@@ -133,11 +134,14 @@ describe('0.8 management host actions', () => {
       assert.equal(status.ok, true)
       assert.equal(status.value.go.visible, true)
       assert.equal(status.value.go.allowed, false)
+      assert.equal(status.value.go.modelCatalogReady, true)
 
       const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
       assert.equal(enabled.ok, true)
       assert.equal(enabled.value.go.registered, true)
+      assert.equal(enabled.value.go.modelCatalogReady, true)
       assert.equal(registrations.length, 1)
+      assert.equal((await registrations[0].adapter.listModels(GO_PROVIDER_ID)).length, 70)
 
       await host.call('/manage', { action: 'api-key', op: 'clear' })
       await waitFor(() => registrations[0]?.disposed === 1, 'clearing the stored key unregisters the Go route')

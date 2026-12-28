@@ -1,14 +1,14 @@
 # Command Code Go 档位实验兼容 · 调研与设计（go-compat）
 
 日期：2026-12-28（Asia/Shanghai）  
-状态：**基础协议/守门与 post-0.15 适配器原型已落地；Go 目录与真实 Go 验收仍缺失**。`lib/go-compatibility.js` 已落库（20 项单测通过），基于官方 `command-code@1.100.3` 静态核实 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别；默认关闭、显式同意、版本/请求头变化需重确认、撤销与 kill switch 均已实现。Post-0.15 main 另有 `lib/go-provider.js`（适配器）、`lib/go-runtime.js`（仅 Go + 显式同意 + 有凭据时以 `llm.registerAdapter(['commandcode-go'])` 注册，条件变化即注销）、`lib/index.js` 的 manage/`ctx.inject(['llm'])` 接线与仅设置页的同意 UI（`tests/go-provider.test.mjs` 8 项、`tests/go-runtime.test.mjs` 8 项）。**Go 模型目录故意保持为空（`models: () => []`，`modelCatalogReady: false`）；未发起真实 `/v1/generate` 请求，未用真实 Go 账户验收。** 2026-12-28 只读实测当前凭据为 `individual-goat`（`classifyAccount` → `non-go`、`isGo:false`），只验证了门禁隐藏。0.15.0 不提供可用的 Go 档位兼容。
+状态：**官方 Go 模型目录快照、post-0.15 适配器/运行时接线与两项真实 Go `/v1/generate` 最小验收已落地；完整验收矩阵仍缺**。`lib/go-compatibility.js` 已落库（20 项单测通过），基于官方 `command-code@1.100.3` 静态核实 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别；默认关闭、显式同意、版本/请求头变化需重确认、撤销与 kill switch 均已实现。Post-0.15 main 另有 `lib/go-provider.js`（适配器）、`lib/go-runtime.js`（仅 Go + 显式同意 + 有凭据时注册，条件变化即注销）、`lib/go-models.js`（从官方 CLI 远程目录 `GET /provider/v1/models?view=client` 核实的 70 个 Go 档模型冻结快照）、`lib/index.js` 的 manage/`ctx.inject(['llm'])` 接线（`models` 提供函数返回真实快照、`modelCatalogReady: true`）与仅设置页的同意 UI（`tests/go-models.test.mjs` 3 项、`tests/go-provider.test.mjs` 9 项、`tests/go-runtime.test.mjs` 8 项）。2026-12-28 用真实 Go 凭据（`planId=individual-go-v1`、`activePlanKnown=true`、`classifyAccount` → `go`、`isGo:true`，credits 10/0/0）经适配器完成 2 次 HTTP 200 最小 `/v1/generate` 请求（`deepseek/deepseek-v4.1-flash` reasoning/max-tokens 与 `moonshotai/Kimi-K2.7-Code` `ping` tool-calls），详细脱敏结果见 [go-provider.md](go-provider.md)。仍缺真实纯文本 text-delta、取消、401/403/429/配额、图片输入与真实宿主重试路径验收；默认保持关闭。0.15.0 不提供可用的 Go 档位兼容。
 
 ## 1. 结论摘要
 
 1. **官方明确将 Go 限定在官方客户端**：Go 不属于 Provider API；官方文档写明 GOAT / Pro / Max 才包含 Provider API 访问，Provider API 请求在 Go 上返回 `403 upgrade_required`。因此任何 DSH 内的 Go 兼容都是非官方方向，**用户同意只表示对非官方实验功能的知情，不等于上游授权**。
 2. **协议依据是官方 CLI 内部 bundle，不是公开 API 文档**：`command-code@1.100.3` 的 bundle 显示生成接口为 `POST https://api.commandcode.ai/v1/generate`，响应为**逐行 JSON（NDJSON）**（不是带 `data:` 前缀的 SSE），CLI 头含 `x-cli-surface` 等，计划表识别 `individual-go` 与 `individual-go-v1`。
 3. **已实现**：`lib/go-compatibility.js` —— 默认关闭的守门与同意状态机（`GoCompatibilityGuard`/`createGoCompatibilityGuard`、显式 `accepted: true`、同意/实现/头三版本严格匹配、重确认、撤销、kill switch、不保存密钥、可序列化），账户分类（`classifyAccount` / `isGoAccount`，识别 `individual-go` / `individual-go-v1`，冲突/未知 fail-closed），以及纯协议转换（`goGenerateUrl`、`buildGoGenerateHeaders`、`toWireMessages`/`toWireTools`/`toWireSystem`、`buildGenerateRequest`、`parseGenerateEventLine` / `createGenerateEventParser` / `parseGenerateEventStream`、`classifyGenerateHttpError`、中英文文案）。
-4. **已实现但未验收/仍缺失**：Post-0.15 main 已实现 `lib/go-provider.js` 的传输/NDJSON→StreamChunk 状态机（8 项 fake-fetch 测试）、`lib/go-runtime.js` 的注册生命周期与 `lib/index.js` 的 manage/kill switch/`ctx.inject(['llm'])` 接线、仅设置页的同意 UI 与真实设置持久化；仍缺**经验证的 Go 模型目录**、图片路径（当前显式 `UNSUPPORTED_CONTENT` fail-closed）、真实 Go 账户的 `/v1/generate`/工具/取消/配额验收、原生状态条标记与真实宿主重试路径演练。**目前不能宣称「Go 在 DSH 可用」。** 具体 blocker 与当前账户只读结果见 [go-provider.md](go-provider.md)。
+4. **已实现/真实验收进度**：Post-0.15 main 已实现传输/NDJSON→StreamChunk 状态机、运行时注册生命周期、manage/kill switch/`ctx.inject(['llm'])` 接线、仅设置页同意 UI 与真实设置持久化，以及 70 个 Go 模型的可审查快照与 `models`/`modelCatalogReady` 接线；真实 Go 账户已通过 2 次最小 `/v1/generate` 请求（reasoning→`max-tokens`、`tool-call`→`tool-calls`，均 HTTP 200）验证 CLI headers、NDJSON 事件、usage 去重与 StreamChunk 转换。仍缺真实纯文本 `text-*`、取消/超时、401/403/429/quota 错误体、图片/附件（当前显式 `UNSUPPORTED_CONTENT` fail-closed）、多轮工具回传、原生状态条与真实宿主重试路径演练。**不能宣称全路径已在 DSH 可用；默认保持关闭。** 具体事实与 blocker 见 [go-provider.md](go-provider.md)。
 
 ## 2. 已确认事实与来源
 
@@ -21,19 +21,20 @@
 
 - 包：`command-code@1.100.3`（npm：<https://www.npmjs.com/package/command-code/v/1.100.3>；tarball：<https://registry.npmjs.org/command-code/-/command-code-1.100.3.tgz>），检查日期 2026-12-28。
 - 静态读取 `dist/cli.mjs` 与 changelog 确认：端点表含 `GENERATE: "/v1/generate"`；请求头可含 `content-type`、`user-agent: cli`、`x-command-code-version`、`x-cli-environment: production`、`x-cli-surface: cli`、`x-taste-learning: false`，以及按情况的 `x-session-id`、`x-project-slug`、`x-cmd-zdr`、`x-cmd-moat-credits`、`Authorization: Bearer …`；未发现 `x-co-flag`、`accept: text/event-stream` 或 `accept-encoding: identity`。流按行 `TextDecoder` + `JSON.parse` 读取裸 JSON，不剥 `data:`。
-- 请求体信封含 `config`（工作目录、日期、环境、结构、git 信息等）、`memory` / `taste` / `skills`、`permissionMode`、可选 UUID `threadId`、`params`（`model`、`messages`、`tools`、`system`、`max_tokens` 默认 64000、`stream: true` 等）；事件类型含 `text-*`、`reasoning-*`、完整 `tool-call`、`tool-result`、`finish-step`、`finish`（含 `totalUsage`/`finishReason`/`rawFinishReason`）、`error`、`provider-metadata`、`cache-write-tokens`、`abort` 等。
+- 模型目录：CLI 的 `createModelCatalogManager` 以 `GET /provider/v1/models?view=client` 作为远程目录端点和内嵌目录兜底；远程请求仅带 `accept: application/json` 与条件 `if-none-match`（不带 Authorization），响应 `{schemaVersion,catalogVersion,refreshAfterSeconds,roles,data}`。CLI 的计划访问表将 `individual-go`/`individual-go-v1` 排在最前，仅允许非 hidden、`category=opensource` 且 `minimumPlan` 在计划 rank 内的模型；按此过滤 144 条远程目录得到 70 个 Go 模型。2026-12-28 匿名实测该端点 HTTP 200（`catalogVersion 8b7e791c…`），快照见 `lib/go-models.js`。
+- 请求体信封含 `config`（工作目录、日期、环境、结构、git 信息等）、`memory` / `taste` / `skills`、`permissionMode`、可选 UUID `threadId`、`params`（`model`、`messages`、`tools`、`system`、`max_tokens` 默认 64000、`stream: true` 等）。静态 bundle 提及的事件含 `text-*`、`reasoning-*`、完整 `tool-call`、`tool-result`、`finish-step`/`finish`（`totalUsage`/`finishReason`/`rawFinishReason`）、`error`、`provider-metadata`、`cache-write-tokens`、`abort`；2026-12-28 真实 Go 流额外确认了 `start`、`start-step`、`reasoning-start/delta/end`、`tool-input-start/delta/end`、`tool-call`、`finish-step`、`finish` 及其字段。
 - 计划表将 `individual-go`、`individual-go-v1` 映射为 Go；现有 `lib/usage.js` 的 `/alpha/*` 账户读取与官方 CLI 的 `/v1/*` 存在路径差异（见第 3 节）。
 - 第三方旧插件 `@jiesou/dsh-commandcode-go-provider@0.1.17` 使用旧 `/alpha/generate` 与 `x-co-flag`，仅作历史旁证，不作为当前实现依据。
 
 ## 3. 未确认与缺口（必须诚实标注）
 
-1. **服务端放行条件未知**：目前无法确认服务端只检查 CLI 版本头，还是同时检查 `x-cli-surface`、`x-session-id`、`x-project-slug`、`x-taste-learning`、`x-cmd-zdr`、设备/会话指纹或账号行为；不能声称只换几个头就一定能用，也不能声称一定被放行。
-2. **真实 Go 账户验收未做**：没有真实请求、真实流式样本、工具调用回包或错误体验收。
+1. **服务端放行条件部分确认**：2026-12-28 的真实 Go 账户用 `POST /v1/generate` + `buildGoGenerateHeaders` 默认 CLI 头（`x-cli-surface: cli` 等，无 `x-co-flag`、无 Authorization 外泄）获得 HTTP 200；仍不能据此推断长期放行条件或所有账号/地区均可用，设备指纹/会话行为等未知。
+2. **真实 Go 账户验收部分完成**：已实测 2 次最小请求（reasoning/max-tokens 与 tool-calls），均 HTTP 200 并验证真实 NDJSON 事件、usage 与 StreamChunk 映射；尚未实测纯文本 `text-delta`、取消/超时、401/403/429/quota 错误体、图片输入、长输出续跑、多轮 tool-result 回传。
 3. **版本漂移**：`1.100.3` 是 2026-12-28 的静态快照；CLI 版本、头、端点、消息/事件结构变化都需更新版本指纹并重新确认。
-4. **账户读取差异**：官方 CLI 1.100.3 使用 `/v1/*`，仓库 `lib/usage.js` 仍调用 `/alpha/whoami`、`/alpha/billing/*`；`/v1/whoami` 形状与 Go 档订阅限制未实测。守门需要的可信 `accountInfo`（含真实 `planId`）仍需由账户层保证。
-5. **流适配层未完成**：模块只解析裸 NDJSON 为原始事件对象，尚未把它转换成 DSH `LlmAdapter` 的 chunk（块开闭/索引、完整工具调用闭合、usage 去重、`rawFinishReason ?? finishReason`、`finish-step` 与 `finish` 区分、`pause_turn` 续跑、截断检测、取消/空闲超时、server tool-result）。
-6. **Go 模型目录/能力**、图片/附件、配额/429 分类、错误体细节未验证或未实现。
-7. **UI/存储/宿主集成**：独立 `commandcode-go` provider、默认禁用的设置项、首次不预勾选的同意弹窗、设置持久化、kill switch 运营入口、i18n 均已设计但未接入运行时。
+4. **账户读取**：真实 Go 账户经仓库现有 `lib/usage.js` 的 `/alpha/whoami` + `/alpha/billing/*` 路径只读返回 `planId=individual-go-v1`、`activePlanKnown=true`、`source=personal`、`tier` 映射，`classifyAccount` 得 `kind:'go'`、`isGo:true`，credits 月度 10/已购 0/免费 0；`/v1/whoami` 差异不是当前门禁阻塞。仍需账户层持续保证 report 的 `plan.activePlanKnown` 不缺失。
+5. **流适配层已实现并有真实样本**：`lib/go-provider.js` 已将真实 NDJSON（reasoning-start/delta/end、tool-input-*、完整 tool-call、finish-step/finish）转成 DSH chunks（块 index、tool-call arguments JSON 字符串、usage 去重/互斥计数字段、`rawFinishReason`/finishReason 映射、截断 `length`→`max-tokens`、空响应→`EMPTY_RESPONSE`、取消/超时/提前 EOF 失败）；尚未真实验证 `text-*`、`pause_turn` 自动续跑、server tool-result 回传/多轮与错误体原样展示。
+6. **Go 模型目录已核实**：`lib/go-models.js` 冻结保存 2026-12-28 从 `GET /provider/v1/models?view=client` 获取并依 CLI 1.100.3 Go 计划规则过滤的 70 个模型；`lib/index.js` 已接入 `models` 与 `modelCatalogReady: true`。图片/附件路径仍未验证（显式 `UNSUPPORTED_CONTENT` fail-closed，快照仅宣传 text）；配额/429 分类与错误体细节未做真实 Go 验收；快照需随 `catalogVersion` 变化人工复核更新。
+7. **UI/存储/宿主集成**：独立 `commandcode-go` provider、默认关闭的 runtime/kill switch、设置页同意弹窗（首次不预勾选、版本变化重确认）、状态持久化与 `llm.registerAdapter` 均已接入并有测试；仍缺原生状态条/面板实验标记、真实宿主 retry coordinator 路径演练与客户端对 401/403 的专门结构化展示验证。
 
 ## 4. 已实现模块：`lib/go-compatibility.js`
 
@@ -60,11 +61,11 @@
 - 命令：`node --test --test-timeout=60000 tests/go-compatibility.test.mjs`。
 - 结果（2026-12-28）：**20 passed / 0 failed**。
 - 覆盖：默认关闭、未预勾选、非 Go 隐藏、`individual-go-v1` 与 `planId` 识别/冲突/未确认/blocked 的 fail-closed、显式同意参数校验、三版本匹配与任一版本变化重确认、密钥不落盘、已同意后付费账户隔离、disable 撤销、kill switch 抑制/释放、序列化往返与损坏状态拒绝、中英文风险文案、URL/头 profile、消息/工具/系统转换、请求信封、NDJSON 行/增量/UTF-8 拆分流解析、401/403 原样保留与禁止回退。
-- 未执行：真实 Go 账户请求、真实流式/工具/取消/额度验收、provider 集成测试。全仓库离线测试当前为 **796 tests / 114 suites / 796 pass**，其中本模块 20 项。0.15.0 本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项）；0.15.0 已于 2026-12-28 发布，GitHub Actions main CI 与 tag Release workflow 均已全绿（npm job 实际跳过发布，npm 未发布）；真实 Desktop 会话 0.15 复验仍待验证；Android 真机 0.15 复验已在发布后补做（含用户真实 GOAT Key 保存/刷新/账户用量/重启持久化，见 [Android 真机复验](android-verification.md)；当前账户为 GOAT，不含 Go 订阅验收）。这些均不构成 Go provider 集成或真实 Go 账户验收。
+- 相关测试（2026-12-28）：`tests/go-compatibility.test.mjs` 20 项、`tests/go-provider.test.mjs` 9 项、`tests/go-runtime.test.mjs` 8 项、`tests/go-models.test.mjs` 3 项、`tests/management-host.test.mjs` 的 Go host wiring 场景全部通过。真实 Go 账户已完成 2 次最小 `/v1/generate` 验收（见 [go-provider.md](go-provider.md)）；未执行真实纯文本/取消/401/403/429/quota/图片/多轮工具回传与真实宿主 retry 演练。全仓库测试以最近一次运行结果为准；0.15.0 隔离宿主与发布验证记录保留在前一版本文档。
 
 ## 6. 接入独立 `commandcode-go` Provider 仍需的工作
 
-> **Post-0.15 状态更新**：下列第 1 条注册/隔离、第 2 条传输层、第 4 条流适配与第 6 条设置/同意/撤销/kill switch/UI 均已由 `go-provider.js`、`go-runtime.js`、`index.js` 与 client 设置页实现（保持默认关闭；模型目录仍为空）。仍缺：经验证的 Go 模型目录（当前凭据为 GOAT，无法验证）、真实 Go 账户验收（含工具/取消/配额）、原生状态条与真实宿主重试演练、图片/附件路径。以下列表保留为原始需求清单。
+> **Post-0.15 状态更新**：下列第 1 条注册/隔离、第 2 条传输层、第 4 条流适配、第 5 条模型目录（70 模型快照 + `modelCatalogReady: true`）与第 6 条设置/同意/撤销/kill switch/UI 均已由 `go-provider.js`、`go-runtime.js`、`go-models.js`、`index.js` 与 client 设置页实现（保持默认关闭）；真实 Go 账户已通过 reasoning 与 tool-calls 两次最小请求验收。仍缺：纯文本真实流、取消/配额/错误体验收、多轮工具回传、原生状态条与真实宿主重试演练、图片/附件路径。以下列表保留为原始需求清单。
 
 1. **Provider 注册与隔离**：新增独立 `commandcode-go` provider/route（当前**没有**注册）；只在 Go 账户且用户默认禁用->显式启用后可选，绝不改付费 GOAT/Pro/Max 的现有 Provider API 路径；关闭/401/403/kill switch 时不得自动回退到伪装头或另一通道。`GO_COMPAT_FALLBACK_POLICY` 需由宿主代码真正执行。
 2. **传输层**：`goGenerateUrl` + `buildGoGenerateHeaders` 发 `POST`；API key 只从宿主 credentials seam 按请求取得；处理 AbortSignal、超时、空闲看门狗、HTTP/1.1 与 HTTP/2 兼容。

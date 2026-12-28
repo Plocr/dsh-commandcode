@@ -1,6 +1,6 @@
 # Provider integration path (post-0.15 follow-up)
 
-Status: **design investigation + Go adapter/runtime and settings-only consent UI; post-0.15 main also has a default-off multi-account host prototype (`lib/multi-account-host.js`) wired via the `account-pool` manage action. No verified Go model catalog, no native Go status marker, no real-Go acceptance, no multi-account UI, and no two-credential live gateway acceptance.** 0.15.0 itself shipped none of this wiring.
+Status: **design investigation + Go adapter/runtime, verified Go model snapshot, and settings-only consent UI; post-0.15 main also has a default-off multi-account host prototype (`lib/multi-account-host.js`) wired via the `account-pool` manage action.** Real Go account acceptance has completed two minimal `/v1/generate` requests (reasoning/max-tokens and tool-calls) with HTTP 200; still missing a live plain text-delta/cancellation/401/403/429/quota matrix, native Go status marker, multi-account UI, and two-credential live gateway acceptance. 0.15.0 itself shipped none of this wiring.
 This note records the live DSH host APIs discovered after the 0.15.0 release,
 so the remaining P1 gaps can be implemented without guessing.
 
@@ -46,10 +46,20 @@ When any condition changes, the registration must be disposed; removing the
 provider route is the user-visible "off". A failed/older Go request must never
 fall back to the paid provider or the normal `llm-pi-ai` route.
 
-Remaining work: register inside `apply` via `ctx.inject(['llm'])`, persist
-guard state in the plugin/profile, add the consent dialog and status strip/
-panel indicator, wire the real account classifier, and perform a controlled
-real-Go-account verification. The prototype is tested only with fake streams.
+Update (post-0.15 main): runtime registration, `ctx.inject(['llm'])`, guard
+persistence, `hasCredential` fail-closed behaviour, the settings-only consent
+dialog and the real usage/account classifier are wired. `lib/go-models.js`
+stores the verified 70-model Go snapshot from the official CLI remote catalog
+`GET /provider/v1/models?view=client`; `lib/index.js` now passes
+`models: () => goProviderModels()` and reports `modelCatalogReady: true` only
+when that non-empty snapshot exists. Real Go requests (2026-12-28) confirmed
+`POST /v1/generate` HTTP 200, CLI headers, real NDJSON reasoning/tool/usage/
+finish events and StreamChunk conversion; see `go-provider.md` for redacted
+details and `go-compat.md` for updated facts. Remaining: live plain text-delta,
+cancellation/timeout, 401/403/429/quota error bodies, image inputs, multi-turn
+tool results, native Go status strip/panel marker, stale-catalog refresh
+process, and live host retry-coordinator verification. No key or Authorization
+value was printed, stored or written into the repository.
 
 ## Multi-account and dedicated model routing
 

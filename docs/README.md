@@ -13,14 +13,14 @@
 | [可靠性矩阵](reliability.md) | 0.15 可靠性清单逐项状态、代码引用、本地测试与真实缺口。 |
 | [设计：宿主插件管理更新](design/host-updates.md) | `lib/host-updates.js` 适配层 API、DSH `pluginManager` 契约、接入现状与 npm/认证缺口。 |
 | [设计：多账号](design/multi-account.md) | `lib/account-pool.js`、`lib/multi-account-router.js` 与 `lib/multi-account-host.js`（默认关闭 opt-in 宿主接线原型）、`commandcode-pool` 组合 adapter 与 `/manage` 操作；仍无账号池 UI、双真实账号网关验收。 |
-| [设计：Go 档位实验兼容](design/go-compat.md) | 官方 CLI 1.100.3 静态核实、守门/同意/kill switch、`/v1/generate` 与 NDJSON 纯函数、`commandcode-go` runtime/adapter 注册注销原型与 fake-fetch 测试；模型目录为空、真实 Go 账户/Go 订阅验收未完成。 |
+| [设计：Go 档位实验兼容](design/go-compat.md) | 官方 CLI 1.100.3 静态核实、守门/同意/kill switch、`/v1/generate` 与 NDJSON 纯函数、`commandcode-go` runtime/adapter 与设置页同意 UI；官方匿名目录端点筛出 70 个 Go 模型快照并接 `models`/`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均 HTTP 200；仍缺 text-delta/取消/错误体/图片/长输出/多轮等完整验收，非官方。 |
 | [设计：ZDR](design/zdr.md) | 0.15 已接入的 ZDR 配置/请求头/UI/桥接/导出、全局开启时未知能力也按用户选择发头、422 不去头重试与剩余边界。 |
 
 ### Post-0.15 main 进展（未进入 v0.15.0 发布）
 
 以下说明记录 0.15.0 之后在 `main` 上继续推进的工作，**不代表 0.15.0 Release 已包含这些改动**：
 
-- [Go provider 原型与运行时](design/go-provider.md)、[provider 集成调查](design/provider-integration.md)：适配器/生命周期/设置页显式同意与 kill switch、用量/账户与密钥变化触发的刷新已有测试；多账号宿主集成原型见下条；Go 仍是 fail-closed（`models: () => []` / `modelCatalogReady: false`），真实只读账户检查当前 GOAT 被正确分类为非 Go，仍没有经验证的 Go 模型目录、真实 Go 账户验收，设置页启用按钮仍被目录门禁禁用；需要 Go 订阅后再做真实目录/端到端。
+- [Go provider 原型与运行时](design/go-provider.md)、[provider 集成调查](design/provider-integration.md)：适配器/生命周期/设置页显式同意与 kill switch、用量/账户与密钥变化触发的刷新已有测试；多账号宿主集成原型见下条；真实 Go 账户（`planId=individual-go-v1`）已通过只读分类；官方匿名目录端点返回 144 个模型中按 CLI 规则筛出 70 个 Go 模型并冻结为 `lib/go-models.js`，`modelCatalogReady:true` 已接线；经适配器 2 次真实 `/v1/generate`（reasoning/max-tokens 与 tool-call/ping）HTTP 200，NDJSON→StreamChunk、usage、finish 映射通过并核对 CLI headers。仍默认关闭/显式同意/kill switch；未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（`UNSUPPORTED_CONTENT` fail-closed）、长输出/续跑、多轮 tool-result 回传、真实宿主 retry-coordinator；70 模型快照绑定 `catalogVersion`，需人工随上游更新。
 - [跨协议 Vision / 图片预算审计](design/vision-audit.md)：确认 DSH 归一化附件与 pi-ai 图片预算契约；三协议 vision 能力测试、Go 图片输入提前显式拒绝（不取密钥/不联网）、内联图片 MIME/严格 base64 校验已补；真实图片端到端与 Go CLI 图片路径仍未验收。
 - [诊断与探测隐私审计](design/diagnostic-privacy.md)：统一脱敏器覆盖精确/URL 编码密钥、Cookie 值、Bearer、常见令牌形态、URL 凭据/查询参数与私钥块；diagnostics、probe、桥接异常、宿主日志/同步诊断/session 用量错误与 readCatalog 失败均已接入并有测试；账户端点全 429 时最多读取 4 KiB 安全配额信号且不把正文带入报告/日志；`lib/tool-schema.js` 是**未接线**纯函数模块；真实上游 429/错误目视检查仍缺。
 - [可靠性矩阵](reliability.md)：0.15 时点矩阵保留；post-0.15 main 已补诊断 `quota-exhausted` 独立分类（429 配额文案/402/403 配额/显式 QUOTA 码）与 `stream-corrupt` 流损坏分类（损坏的完整 SSE 帧，映射中文“流损坏”，截断流仍为 `stream-failed`，均不自动重发）；账户端点全 429/402 的 `rate-limited`/`quota-exhausted` `blocked` 归并、dsh-go 原生失败文案、密钥验证错误码与中英文提示已补并有测试；全 429 新增最多 4 KiB 响应正文安全识别配额信号（仅 code/message 私有布尔，正文不落报告/日志），仅当每个端点命中才 `quota-exhausted`，部分/混合失败不命名；`lib/tool-schema.js` 仅有未接线纯函数测试；REASONING_LIMIT、生产通用工具 schema 归一化与真实计费幂等仍未补或宿主侧不可验证。

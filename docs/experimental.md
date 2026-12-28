@@ -5,7 +5,7 @@
 | 特性 | 状态（0.15.0） | 默认 | 运行时可用 | 备注 |
 | --- | --- | --- | --- | --- |
 | ZDR（零数据保留） | **已接入**（正式功能） | 关闭 | 是，依赖 DSH 0.4 请求头扩展点 | 全局开启后未知能力模型也按用户选择发头，能力仍标 `unknown`；422 不自动去头重试 |
-| Go 档位实验兼容 | **守门/同意/运行时生命周期原型已有接线与测试；无经验证模型目录** | 关闭 | 否；`modelCatalogReady:false`，设置页启用被门禁禁用；真实 GOAT 账户判为非 Go | 非官方；尚无真实 Go 请求/账户验收，须显式同意、kill switch、重确认；可能违反上游条款 |
+| Go 档位实验兼容 | **70 模型 Go 快照 + runtime/adapter/UI + 2 次真实 `/v1/generate` 验收（完整矩阵仍缺）** | 关闭 | 原型可用：Go 账户 + 显式同意/启用后；默认关闭/受 kill switch | 官方匿名目录筛出 70 Go 模型；真实 Go 账户 reasoning/max-tokens 与 tool-call 两次 HTTP 200；未测纯文本/取消/错误体/图片/长输出/多轮；GOAT 账户判非 Go；非官方 |
 | 多账号 | **默认关闭的 opt-in 宿主集成原型已接线**（`commandcode-pool` adapter + `/manage` actions） | 默认关闭 | 否；`multiAccountEnabled` 未开启时不注册组合路由 | 无账号池 UI、仅支持首选协议 profile、内部路由可能出现在宿主目录、未用双真实账号验收；默认仍单账号 |
 | 成本分析（新维度/CSV 导出） | **post-0.15 main 已部分实现**（未进入 0.15.0 发布包） | — | 面板/helpers 可用；`byMinute` 需 `includeMinuteBuckets` 接线 | byDay/byTurn/byHour、范围 periods、范围/CSV 行、events/unreportedCalls 已实现；无 serving-account 账户维度、真实请求延迟/TTFB、实际账单、快照后台自动重抓 |
 | 价格快照自动过期检查 | **post-0.15 main 已实现 freshness/14 天提示与纯函数决策** | — | 提示/检测可用；后台重抓未接线 | 仅当目录提供机器可读 `deal.expiresAt` 时显示到期；未知/节假日 schedule 保持未知 |
@@ -13,11 +13,11 @@
 | 跨协议 Vision 审计 | **post-0.15 main 已实现审计与 Go 图片拒绝** | — | 能力/预算纯函数与前置拒绝可用 | 真实图片端到端与 Go CLI 图片路径未验收 |
 | P2 截图 / 视频 / 无障碍 | **post-0.15 main 已部分实现** | — | 证据/自动扫描可用；非运行时开关 | Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距、axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；真实读屏/Web 宿主视频/onboarding 完成率/人工 WCAG 未覆盖 |
 
-## Go 档位实验兼容（默认关闭原型已接线，仍不可用）
+## Go 档位实验兼容（默认关闭原型已接真实目录与真实请求验收，完整矩阵仍缺）
 
 - 这里说的是 Command Code 的 **Go 订阅档位**，与社区 Android 客户端 **dsh-go** 不是一回事。当前 `goat` / `pro` / `max` 之外不提供 Go 档位支持；0.15.0 中请使用受支持的 `GOAT`、`Pro`、`Max` 路径。
 - 已实现且可核对的是 `lib/go-compatibility.js` 与 20 项单测：基于官方 `command-code@1.100.3` 包静态核实，覆盖 `/v1/generate`、**NDJSON 而非 SSE**、`x-cli-surface` 等 CLI 头、`individual-go-v1` 等 Go 计划识别，以及默认关闭、未预勾选的显式同意、版本/请求头指纹变化需重确认、撤销和 kill switch。模块不联网、不保存密钥。
-- **Post-0.15 main 状态**：`lib/go-provider.js` 适配器、`lib/go-runtime.js` 注册/注销生命周期与 `lib/index.js` 的 manage/kill switch/设置页同意 UI 已接线并有 fake-fetch/runtime 测试；但模型目录保持空（`models:()=>[]` / `modelCatalogReady:false`），门禁禁用启用，**没有经验证的 Go 模型目录，也没有真实 `/v1/generate`/Go 订阅账户验收**，因此仍不能把 Go 兼容说成可用 DSH 能力。只读实测当前用户凭据为 GOAT（非 Go），门禁正确隐藏。形成的上游事实是：官方文档将 Go 限定在 Command Code 官方客户端，并说明 Go 不在 Provider API 内、第三方 harness 不在允许范围；该方向属于**非官方**实验，可能违反上游条款。
+- **Post-0.15 main 状态**：`lib/go-provider.js` 适配器、`lib/go-runtime.js` 注册/注销生命周期、`lib/go-models.js` 与 `lib/index.js` 的 manage/kill switch/设置页同意 UI 已接线；官方匿名 `GET /provider/v1/models?view=client` 返回 144 个模型，按官方 CLI 1.100.3 Go 计划规则筛出 70 个 Go 模型并冻结，`models:()=>goProviderModels()` / `modelCatalogReady:true`；真实 Go 账户（`planId=individual-go-v1`）只读分类 `kind:'go', isGo:true`，经适配器 2 次最小 `/v1/generate`（reasoning/max-tokens 与 tool-call/ping）均 HTTP 200，验证真实 NDJSON 事件、usage、finish 与 StreamChunk。仍默认关闭/需要显式同意；未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（显式 `UNSUPPORTED_CONTENT` fail-closed）、长输出/pause-turn、多轮 tool-result、真实宿主 retry-coordinator；70 模型快照绑定 `catalogVersion` 需人工随目录更新；旧 GOAT 账户判非 Go。形成的上游事实是：官方文档将 Go 限定在 Command Code 官方客户端，并说明 Go 不在 Provider API 内、第三方 harness 不在允许范围；该方向属于**非官方**实验，可能违反上游条款。
 - 如果将来推进集成，约束是：默认关闭、需用户逐次明确同意、仅对确认的 Go 账户可见、独立于默认档位与默认路由、显式撤销与全局 kill switch、版本/请求头变化强制重确认，且不把用户同意说成上游授权。详见 [Go 兼容设计说明](design/go-compat.md)。
 
 ## 多账号（默认关闭的宿主集成原型，无 UI/无真实双账号验收）

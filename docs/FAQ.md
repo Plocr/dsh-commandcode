@@ -12,7 +12,7 @@
 
 ### 3. 「Go 档位」和 dsh-go 是一回事吗？
 
-不是。**dsh-go** 是社区维护的 Android 客户端，本插件为它的本机引擎提供原生状态条与面板；**Go 档位** 是已从发布功能中移除的订阅档位，0.15.0 发布包不支持。Post-0.15 main 已有 `lib/go-compatibility.js` + `lib/go-provider.js` + `lib/go-runtime.js` 与 `lib/index.js` 的默认关闭实验接线（显式同意、撤销与 kill switch、基于官方 `command-code@1.100.3` 的 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别；fake-fetch/runtime 测试通过）；但**模型目录仍为空（`models:()=>[]` / `modelCatalogReady:false`），设置页启用被门禁禁用，真实 `/v1/generate` 与 Go 订阅账户验收未做**，当前用户 GOAT 账户被正确判为非 Go。该方向是非官方的，可能违反上游条款（见 [experimental](experimental.md) 与 [设计说明](design/go-compat.md)）。
+不是。**dsh-go** 是社区维护的 Android 客户端，本插件为它的本机引擎提供原生状态条与面板；**Go 档位** 是已从发布功能中移除的订阅档位，0.15.0 发布包不支持。Post-0.15 main 已有 `lib/go-compatibility.js` + `lib/go-provider.js` + `lib/go-runtime.js` + `lib/go-models.js` 与 `lib/index.js` 的默认关闭实验接线（显式同意、撤销与 kill switch、基于官方 `command-code@1.100.3` 的 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别）；官方匿名目录端点筛出 70 个 Go 模型快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）经适配器 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均 HTTP 200。仍默认关闭/显式同意，未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（fail-closed）、长输出续跑、多轮 tool-result；该方向非官方，可能违反上游条款（见 [experimental](experimental.md) 与 [设计说明](design/go-compat.md)）。
 
 ### 4. 我的对话内容会被插件作者看到吗？
 
@@ -89,7 +89,7 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 - **ZDR**：0.15.0 **已接入**，默认关闭，详见下方第 22 问。
 - **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成原型已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**仍无账号池 UI、仅支持首选协议 profile、未用两个真实账号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
-- **Go 档位实验兼容**：守门/同意/kill switch 与 `commandcode-go` runtime/adapter 注册注销生命周期已有测试接线，但模型目录为空（`modelCatalogReady:false`），设置页启用被门禁禁用；**没有经验证的 Go 模型目录、真实 `/v1/generate` 或 Go 订阅账户验收**，当前真实 GOAT 账户被正确判为非 Go，仍不可实际使用（见第 3 问与 [go-provider](design/go-provider.md)）。
+- **Go 档位实验兼容**：守门/同意/kill switch、`commandcode-go` runtime/adapter、设置页同意 UI 已接线；官方匿名目录端点筛出 70 个 Go 模型并冻结为快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）只读分类与 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均通过 HTTP 200，NDJSON→StreamChunk/usage/finish 映射已验证。仍默认关闭且需显式同意；未测纯文本 text-delta、取消/超时、错误体、图片、长输出续跑、多轮 tool-result 回传与真实宿主 retry-coordinator；旧 GOAT 账户仍判非 Go（见第 3 问与 [go-provider](design/go-provider.md)）。
 - **成本分析**：只有现有的会话 Token/估算成本只读汇总（按模型、7/30/90 天窗口）；本版没有按日期/账号/轮次的新维度、耗时与失败重试统计、CSV 导出，也没有价格快照自动过期检查。
 - **TUI**、跨协议 Vision 审计、P2 截图/视频/无障碍：0.15.0 发布包未实现；post-0.15 main 已有 `commandcode-tui`（真实 OS PTY 未验证）、三协议图片预算/Go 图片拒绝审计（真实图片端到端未做）、Android 真机截图/录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 扫描（真实读屏/Web 宿主视频等仍缺）。详见 [roadmap](roadmap.md) 与 [docs/README](README.md)。
 
