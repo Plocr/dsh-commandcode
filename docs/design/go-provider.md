@@ -120,6 +120,10 @@ The base `LlmAdapter` supplies `providerInfo`, `providerRetryPolicy`,
    chat, tool calls, reasoning, cancellation, long output and quota. Until
    then the feature remains off and unavailable in shipped releases.
 
-`imageRequestTarget` is currently a pass-through of the host image metadata;
-the Go CLI image path is not yet verified and no image model is advertised.
+`imageRequestTarget` is currently a pass-through of the host image metadata per
+the base adapter contract; the Go CLI image path is not yet verified and no
+image model is advertised. Any image block (inline, attachment, offloaded, or
+inside a tool result) is explicitly rejected with `UNSUPPORTED_CONTENT` before
+key resolution or fetch. Inline compatibility conversion also validates
+supported MIME types and strict base64. See [vision audit](vision-audit.md).
 The provisional default model id is a placeholder, not a verified Go model.

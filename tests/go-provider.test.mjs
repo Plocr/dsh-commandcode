@@ -109,6 +109,9 @@ describe('commandcode-go LlmAdapter prototype', () => {
     assert.deepEqual(adapter.providerRetryPolicy(GO_PROVIDER_ID), GO_PROVIDER_RETRY_POLICY)
     assert.equal(adapter.providerRetryPolicy(GO_PROVIDER_ID).maxRetries, 0)
     assert.equal(adapter.imageRequestPricing(GO_PROVIDER_ID, MODEL), undefined)
+    assert.deepEqual(adapter.imageRequestTarget(GO_PROVIDER_ID, MODEL, { width: 640, height: 480, bytes: 1234 }),
+      { width: 640, height: 480, maxImageBytes: 1234, imageTargetBytes: 1234 },
+      'base adapter contract preserves normalized image targets; it is not an image-support claim')
 
     const listed = await adapter.listModels(GO_PROVIDER_ID)
     assert.equal(listed.length, 1)
@@ -126,6 +129,38 @@ describe('commandcode-go LlmAdapter prototype', () => {
     const prepared = await adapter.prepareCall(GO_PROVIDER_ID, MODEL)
     assert.equal(prepared.model.id, MODEL)
     assert.equal(typeof prepared.stream, 'function')
+  })
+
+  it('rejects any image input explicitly before key resolution or fetch while the Go CLI image path is unverified', async () => {
+    let fetchCalls = 0
+    let keyCalls = 0
+    const adapter = createGoProviderAdapter({
+      fetch: async () => { fetchCalls += 1; return new Response(streamOf(['']), { status: 200 }) },
+      resolveApiKey: async () => { keyCalls += 1; return SECRET },
+      account: GO_ACCOUNT, guard: enabledGuard(), models: models(), now: () => NOW, timeoutMs: 0,
+    })
+    const images = [
+      { type: 'image', source: { media_type: 'image/png', data: 'AAAA' } },
+      { type: 'image', image: 'data:image/jpeg;base64,BBBB' },
+      { type: 'image', offloaded: true, attachment: { attachmentId: 'sha256:private-image-id', mediaType: 'image/png', width: 1, height: 1, bytes: 4 } },
+      { type: 'image', attachment: { attachmentId: 'sha256:private-image-id', mediaType: 'image/webp', width: 2, height: 2, bytes: 16 } },
+    ]
+    for (const image of images) {
+      const chunks = await collect(adapter.stream(request({ messages: [{ role: 'user', content: [image] }] })))
+      assert.equal(chunks.length, 1)
+      assert.equal(chunks[0].type, 'finish')
+      assert.equal(chunks[0].reason.kind, 'error')
+      assert.equal(chunks[0].reason.failure.code, 'UNSUPPORTED_CONTENT')
+      assert.equal(JSON.stringify(chunks).includes(SECRET), false)
+      assert.equal(JSON.stringify(chunks).includes('AAAA'), false)
+      assert.equal(JSON.stringify(chunks).includes('private-image-id'), false)
+    }
+    const nested = await collect(adapter.stream(request({
+      messages: [{ role: 'user', content: [{ type: 'tool-result', tool_use_id: 'tu_1', content: [images[0]] }] }],
+    })))
+    assert.equal(nested.at(-1).reason.failure.code, 'UNSUPPORTED_CONTENT')
+    assert.equal(fetchCalls, 0, 'image input never triggers a Go request')
+    assert.equal(keyCalls, 0, 'image input is refused before resolving the credential')
   })
 
   it('sends only the verified /v1/generate request and CLI headers with a key, on the first allowed call', async () => {

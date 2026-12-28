@@ -633,6 +633,29 @@ test('wire conversions: tool rename, tool schema, system sections and message tu
   assert.throws(() => toWireMessages([{ role: 'user', content: [{ type: 'image' }] }]), TypeError)
 })
 
+test('image blocks accept only supported MIME types and strict standard base64', () => {
+  const imagePart = (block) => toWireMessages([{ role: 'user', content: [block] }])[0].content[0]
+  assert.deepEqual(imagePart({ type: 'image', source: { media_type: 'image/jpg', data: 'AA==' } }),
+    { type: 'image', image: 'data:image/jpeg;base64,AA==', mimeType: 'image/jpeg' })
+  assert.deepEqual(imagePart({ type: 'image', image: 'data:image/webp;base64,AAAA' }),
+    { type: 'image', image: 'data:image/webp;base64,AAAA', mimeType: 'image/webp' })
+  assert.deepEqual(imagePart({ type: 'image', data: 'AAA', mimeType: 'image/gif' }),
+    { type: 'image', image: 'data:image/gif;base64,AAA', mimeType: 'image/gif' }, 'unpadded base64 is valid')
+
+  const unsupportedMime = { type: 'image', source: { media_type: 'image/svg+xml', data: 'AAAA' } }
+  assert.throws(() => imagePart(unsupportedMime), /MIME type must be png, jpeg, webp or gif/)
+  assert.throws(() => imagePart({ type: 'image', image: 'data:image/png,AAAA' }), /must be base64-encoded/)
+  assert.throws(() => imagePart({ type: 'image', image: 'data:text/html;base64,AAAA' }), /MIME type must be png/)
+  assert.throws(() => imagePart({ type: 'image', image: 'data:image/png;base64,AAAA', mimeType: 'image/jpeg' }),
+    /does not match its data URL/)
+  assert.throws(() => imagePart({ type: 'image', data: 'AAAA', mimeType: 'text/html' }), /MIME type must be png/)
+  for (const data of ['', 'A', 'A===', 'AA=A', 'AA A']) {
+    assert.throws(() => imagePart({ type: 'image', source: { media_type: 'image/png', data } }),
+      /non-empty standard base64/, JSON.stringify(data))
+  }
+  assert.throws(() => imagePart({ type: 'image', image: 'data:image/png;base64,' }), /non-empty standard base64/)
+})
+
 test('request builder mirrors the official envelope and params', () => {
   const threadId = '11111111-1111-4111-8111-111111111111'
   const input = {

@@ -473,6 +473,25 @@ describe('buildEntries', () => {
     assert.deepEqual(routes.openai[0].input, ['text', 'image'])
   })
 
+  it('applies the catalog vision capability consistently across openai, anthropic and responses routes', () => {
+    for (const [endpoint, route] of [['/chat/completions', 'openai'], ['/messages', 'anthropic'], ['/responses', 'responses']]) {
+      const vision = CATALOG_ENTRY({ id: 'vendor/a-vision', slug: 'a-vision', name: 'Vision', vision: true,
+        caps: { text: true, vision: true } })
+      const textOnly = CATALOG_ENTRY({ id: 'vendor/b-text', slug: 'b-text', name: 'Text', vision: false,
+        caps: { text: true, vision: false } })
+      const result = buildEntries({
+        apiList: [
+          { id: 'vendor/a-vision', name: 'Vision', supportedEndpoints: [endpoint] },
+          { id: 'vendor/b-text', name: 'Text', supportedEndpoints: [endpoint] },
+        ],
+        catalog: [vision, textOnly], plan: 'goat',
+      })
+      assert.deepEqual(result.routes[route].map((model) => model.id), ['vendor/a-vision', 'vendor/b-text'], endpoint)
+      assert.deepEqual(result.routes[route][0].input, ['text', 'image'], endpoint)
+      assert.deepEqual(result.routes[route][1].input, ['text'], endpoint)
+    }
+  })
+
   it('falls back to a unique display name when same-id catalog snapshots make the id ambiguous (issue #5)', () => {
     // A dated snapshot and the "(latest)" alias both point at the same API id.
     // They are not byte-identical, so the id index is ambiguous; the live
