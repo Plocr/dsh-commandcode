@@ -1130,6 +1130,112 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
     console.log('design busy button:', JSON.stringify({ busyBefore, busyDuring, busyAfter }))
     writeFileSync(join(designDir, `busy-button-${process.env.VERIFY_THEME || 'auto'}.json`), JSON.stringify({ busyBefore, busyDuring, busyAfter }, null, 2))
     check(`loading feedback keeps the toolbar button width unchanged (${busyBefore.width}px -> ${busyDuring?.width}px)`, busyFeedback && busyWidthStable, JSON.stringify({ busyFeedback, busyWidthStable, text: busyDuring?.text, cls: busyDuring?.cls }))
+
+    // Reflow and text-spacing evidence in the real rendered DOM. 320 CSS px is
+    // the WCAG 1.4.10 target (equivalent to 400% zoom on a 1280px page); 720
+    // CSS px approximates 200% zoom on a 1440px page. Text-spacing applies the
+    // WCAG 1.4.12 overrides inside the plugin root only and removes the style
+    // before returning to the ordinary layout.
+    const layoutProbe = () => evaluate(`(() => {
+      const roots = [...document.querySelectorAll('.ccg-workspace .ccg-root')]
+      const page = document.querySelector('.ccg-workspace .ccg-page')
+      if (roots.length === 0) return { error: 'plugin roots missing' }
+      const visible = (el) => {
+        const s = getComputedStyle(el)
+        if (s.display === 'none' || s.visibility === 'hidden') return false
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.height > 0
+      }
+      const labelOf = (el) => (el.getAttribute('aria-label') || el.innerText || el.value || '').trim().replace(/\\s+/g, ' ').slice(0, 44)
+      const controls = [...new Set(roots.flatMap((root) => [...root.querySelectorAll('button,input,select,textarea,a[href],summary,[role="button"],[role="tab"]')]))].filter(visible)
+      const outside = controls.map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.left < -1 || r.right > innerWidth + 1).slice(0, 12)
+        .map(({ el, r }) => ({ tag: el.tagName.toLowerCase(), text: labelOf(el), left: Math.round(r.left), right: Math.round(r.right) }))
+      const clipped = [...new Set(roots.flatMap((root) => [...root.querySelectorAll('*')]))].filter((el) => {
+        if (!visible(el)) return false
+        const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()
+        if (!own) return false
+        const s = getComputedStyle(el)
+        if (!/(hidden|clip)/.test(s.overflowX + ' ' + s.overflowY)) return false
+        return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1
+      }).slice(0, 16).map((el) => {
+        const s = getComputedStyle(el)
+        return { cls: String(el.className || ''), text: (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 48),
+          clientWidth: el.clientWidth, scrollWidth: el.scrollWidth, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight,
+          overflow: s.overflowX + '/' + s.overflowY }
+      })
+      const rootRects = roots.map((root) => {
+        const rect = root.getBoundingClientRect()
+        return { clientWidth: root.clientWidth, scrollWidth: root.scrollWidth, left: Math.round(rect.left), right: Math.round(rect.right) }
+      })
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        documentScroll: document.documentElement.scrollWidth, bodyScroll: document.body.scrollWidth,
+        roots: rootRects,
+        page: page ? { clientWidth: page.clientWidth, scrollWidth: page.scrollWidth } : null,
+        controls: controls.length, outside, clipped,
+      }
+    })()`)
+    const layoutRun = async (label, width, height, spaced) => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await sleep(350)
+      if (spaced) {
+        await evaluate(`(() => {
+          const old = document.getElementById('__ccgTextSpacingProbe')
+          if (old) old.remove()
+          const style = document.createElement('style')
+          style.id = '__ccgTextSpacingProbe'
+          style.textContent = '.ccg-workspace .ccg-root, .ccg-workspace .ccg-root * { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } .ccg-workspace .ccg-root p { margin-bottom: 2em !important; }'
+          document.head.appendChild(style)
+          return true
+        })()`)
+        await sleep(250)
+      }
+      const views = {}
+      try {
+        for (const tab of ['overview', 'models']) {
+          await clickExpression(`document.querySelector('[data-ccg-page="${tab}"]')`)
+          await sleep(450)
+          views[tab] = await layoutProbe()
+        }
+      } finally {
+        if (spaced) await evaluate(`(() => { document.getElementById('__ccgTextSpacingProbe')?.remove(); return true })()`)
+      }
+      return { label, width, height, textSpacing: spaced, ...views }
+    }
+    let layoutResults
+    try {
+      layoutResults = [
+        await layoutRun('zoom-200pct-720px', 720, 900, false),
+        await layoutRun('reflow-320px', 320, 900, false),
+        await layoutRun('text-spacing-1440px', 1440, 1000, true),
+      ]
+    } finally {
+      await evaluate(`(() => { document.getElementById('__ccgTextSpacingProbe')?.remove(); return true })()`)
+      await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+      await sleep(300)
+    }
+    writeFileSync(join(designDir, `reflow-${process.env.VERIFY_THEME || 'auto'}.json`), JSON.stringify(layoutResults, null, 2))
+    const layoutRows = layoutResults.flatMap((run) => ['overview', 'models'].map((tab) => ({ label: `${run.label}/${tab}`, run, view: run[tab] })))
+    const layoutIssues = layoutRows.flatMap(({ label, run, view }) => {
+      if (!view || view.error) return [`${label}: ${view?.error || 'probe failed'}`]
+      const issues = []
+      if (view.documentScroll > run.width + 1 || view.bodyScroll > run.width + 1) issues.push(`${label}: horizontal page scroll ${view.documentScroll}/${view.bodyScroll} > ${run.width}`)
+      const outsideRoots = view.roots.filter((root) => root.left < -1 || root.right > run.width + 1)
+      if (outsideRoots.length > 0) issues.push(`${label}: plugin root outside viewport ${outsideRoots.map((root) => `${root.left}..${root.right}`).join(', ')}`)
+      for (const item of view.outside) issues.push(`${label}: control outside viewport ${item.tag} "${item.text}" ${item.left}..${item.right}`)
+      for (const item of view.clipped) issues.push(`${label}: clipped text .${item.cls} "${item.text}" (${item.clientWidth}x${item.clientHeight} < ${item.scrollWidth}x${item.scrollHeight})`)
+      return issues
+    })
+    const spacingIssues = layoutIssues.filter((issue) => issue.startsWith('text-spacing-1440px/'))
+    const reflowIssues = layoutIssues.filter((issue) => !issue.startsWith('text-spacing-1440px/'))
+    console.log('design reflow/text spacing:', JSON.stringify({ runs: layoutResults.map((run) => ({
+      label: run.label, width: run.width, textSpacing: run.textSpacing,
+      overview: run.overview && { documentScroll: run.overview.documentScroll, controls: run.overview.controls, outside: run.overview.outside.length, clipped: run.overview.clipped.length },
+      models: run.models && { documentScroll: run.models.documentScroll, controls: run.models.controls, outside: run.models.outside.length, clipped: run.models.clipped.length },
+    })), issueCount: layoutIssues.length }))
+    check('200% zoom and 320px reflow keep plugin controls within the viewport without horizontal page scroll', reflowIssues.length === 0, reflowIssues.slice(0, 5).join(' | ').slice(0, 360))
+    check('WCAG text spacing keeps plugin content unclipped and controls within the viewport', spacingIssues.length === 0, spacingIssues.slice(0, 5).join(' | ').slice(0, 360))
   }
   check('browser plugin materialization raised no uncaught runtime errors', runtimeErrors.length === 0, runtimeErrors.join(' | ').slice(0, 300))
 }

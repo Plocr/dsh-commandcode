@@ -39,6 +39,12 @@ audit-driven safety net, not a full WCAG conformance certification.
   - keyboard walk reaches 8 named visible plugin controls and sees 2px solid
     focus rings on all; no ring failures;
   - busy-state button width remains 98px before/during/after loading.
+  - zoom/reflow/text-spacing probes now cover **720px (≈200% zoom)** and
+    **320px (WCAG 1.4.10 reflow target)** viewports plus **WCAG 1.4.12 text
+    spacing** overrides at 1440px: overview 15 controls / models 29 controls,
+    0 controls outside the viewport, 0 clipped text elements, and no
+    page-level horizontal scroll in either theme (raw measurements in
+    `assets/workspace-0.15-main/<theme>/reflow-<theme>.json`).
 - Existing DOM tests continue to cover roving tab focus, Home/End/Arrow keys,
   dialog keyboard navigation and explicit button/field labels; these new
   checks catch unnamed controls across whole views rather than one query at a
@@ -61,9 +67,10 @@ audit-driven safety net, not a full WCAG conformance certification.
 - No full automated WCAG audit (for example axe-core); real rendered contrast
   measurements exist for dark and light themes and 145 samples per theme
   (see visual-verification), not for arbitrary custom themes/tokens.
-- No real screen-reader (NVDA/VoiceOver/TalkBack) pass and no browser zoom /
-  200% reflow / mobile-width text-spacing test beyond the 330px design
-  breakpoint screenshots/overflow probes.
+- No real screen-reader (NVDA/VoiceOver/TalkBack) pass. Browser zoom,
+  320px reflow and text-spacing now have real-DOM probes in both themes,
+  but they cover the overview/models plugin views and do not replace a full
+  manual accessibility pass or axe-core scan.
 - The accessible-name audit skips CSS `display:none` content only where
   jsdom/RTL role queries exclude it; it is not a layout engine and does not
   detect visual overlap, off-screen focus, or reading-order defects.

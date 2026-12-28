@@ -14,13 +14,13 @@ Chrome over CDP, drives the actual plugin DOM, and captures design evidence:
 ```powershell
 $env:VERIFY_DESIGN = '1'
 $env:VERIFY_THEME = 'dark'   # then 'light'
-$env:VERIFY_DESIGN_DIR = 'scratch/verify-host-design-0.15/dark'
+$env:VERIFY_DESIGN_DIR = 'scratch/verify-host-design-a11y/dark'
 node scripts/verify-host.mjs --keep
 ```
 
 ## Results
 
-- **Host smoke**: dark run **61 checks passed**; light run **61 checks passed**.
+- **Host smoke**: dark run **63 checks passed**; light run **63 checks passed**.
   No uncaught browser runtime errors; only loopback fixture traffic.
 - **Computed text contrast in the real rendered DOM**:
   - dark: 145 samples checked (overview 41, segmented 10, gauge 11, models 14,
@@ -34,6 +34,19 @@ node scripts/verify-host.mjs --keep
   includes one non-plugin stop; 8 plugin stops named.)
 - **Busy button width stability**: 98px → 98px → 98px before/during/after
   loading, with spinner/ARIA busy feedback.
+- **Zoom, reflow and text spacing** (new real-DOM probes, both themes):
+  - 720px CSS viewport (approximating 200% zoom on a 1440px page) and 320px
+    CSS viewport (WCAG 1.4.10 target, equivalent to 400% zoom on 1280px):
+    overview 15 controls, models 29 controls, **0 controls outside the
+    viewport**, **0 clipped text elements**, document scrollWidth equal to the
+    viewport width, **0 page-level horizontal scroll**.
+  - 1440px with WCAG 1.4.12 text spacing overrides on every `.ccg-root`
+    (`line-height:1.5`, `letter-spacing:0.12em`, `word-spacing:0.16em`,
+    paragraph margin `2em`): same 15/29 controls, **0 outside, 0 clipped, no
+    horizontal page scroll**.
+  - Plugin roots report a small internal `scrollWidth - clientWidth` delta of
+    4px on some views; root bounds stay inside the viewport and no content is
+    clipped. Recorded verbatim in `reflow-<theme>.json` rather than hidden.
 - **Design-breakpoint screenshots**: overview and models pages at viewport
   widths 330, 390, 480 and 760 in both dark and light themes.
 - **Archived evidence** (current main, post-0.15):
@@ -43,7 +56,8 @@ node scripts/verify-host.mjs --keep
     - `contrast-<theme>.json`
     - `keyboard-<theme>.json`
     - `busy-button-<theme>.json`
-  - 22 files total, 923,820 bytes.
+    - `reflow-<theme>.json`
+  - 24 files total, 931,358 bytes.
 
 ## What this evidence is not
 
@@ -56,8 +70,8 @@ node scripts/verify-host.mjs --keep
   API key.
 - Screenshots show loopback fixture data, not a real subscriber account or
   production credentials.
-- Still no real screen-reader pass, browser zoom/reflow text-spacing test, or
-  axe-core full WCAG scan; contrast/keyboard evidence covers the rendered
-  plugin surfaces exercised by verify-host.
+- Still no real screen-reader pass or axe-core full WCAG scan. Contrast,
+  keyboard, zoom/reflow and text-spacing probes cover only the rendered plugin
+  views (overview/models) exercised by verify-host.
 - Still no onboarding completion-rate metric (no telemetry) and no dsh-market
   directory update in this round.

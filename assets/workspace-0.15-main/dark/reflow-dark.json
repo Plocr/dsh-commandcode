@@ -1,0 +1,194 @@
+[
+  {
+    "label": "zoom-200pct-720px",
+    "width": 720,
+    "height": 900,
+    "textSpacing": false,
+    "overview": {
+      "viewport": {
+        "width": 720,
+        "height": 900
+      },
+      "documentScroll": 720,
+      "bodyScroll": 720,
+      "roots": [
+        {
+          "clientWidth": 679,
+          "scrollWidth": 683,
+          "left": 18,
+          "right": 697
+        },
+        {
+          "clientWidth": 679,
+          "scrollWidth": 683,
+          "left": 18,
+          "right": 697
+        }
+      ],
+      "page": {
+        "clientWidth": 679,
+        "scrollWidth": 683
+      },
+      "controls": 15,
+      "outside": [],
+      "clipped": []
+    },
+    "models": {
+      "viewport": {
+        "width": 720,
+        "height": 900
+      },
+      "documentScroll": 720,
+      "bodyScroll": 720,
+      "roots": [
+        {
+          "clientWidth": 679,
+          "scrollWidth": 679,
+          "left": 18,
+          "right": 697
+        },
+        {
+          "clientWidth": 679,
+          "scrollWidth": 683,
+          "left": 18,
+          "right": 697
+        }
+      ],
+      "page": {
+        "clientWidth": 679,
+        "scrollWidth": 683
+      },
+      "controls": 29,
+      "outside": [],
+      "clipped": []
+    }
+  },
+  {
+    "label": "reflow-320px",
+    "width": 320,
+    "height": 900,
+    "textSpacing": false,
+    "overview": {
+      "viewport": {
+        "width": 320,
+        "height": 900
+      },
+      "documentScroll": 320,
+      "bodyScroll": 320,
+      "roots": [
+        {
+          "clientWidth": 295,
+          "scrollWidth": 299,
+          "left": 10,
+          "right": 305
+        },
+        {
+          "clientWidth": 295,
+          "scrollWidth": 299,
+          "left": 10,
+          "right": 305
+        }
+      ],
+      "page": {
+        "clientWidth": 295,
+        "scrollWidth": 299
+      },
+      "controls": 15,
+      "outside": [],
+      "clipped": []
+    },
+    "models": {
+      "viewport": {
+        "width": 320,
+        "height": 900
+      },
+      "documentScroll": 320,
+      "bodyScroll": 320,
+      "roots": [
+        {
+          "clientWidth": 295,
+          "scrollWidth": 295,
+          "left": 10,
+          "right": 305
+        },
+        {
+          "clientWidth": 295,
+          "scrollWidth": 299,
+          "left": 10,
+          "right": 305
+        }
+      ],
+      "page": {
+        "clientWidth": 295,
+        "scrollWidth": 299
+      },
+      "controls": 29,
+      "outside": [],
+      "clipped": []
+    }
+  },
+  {
+    "label": "text-spacing-1440px",
+    "width": 1440,
+    "height": 1000,
+    "textSpacing": true,
+    "overview": {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "documentScroll": 1440,
+      "bodyScroll": 1440,
+      "roots": [
+        {
+          "clientWidth": 1091,
+          "scrollWidth": 1095,
+          "left": 312,
+          "right": 1403
+        },
+        {
+          "clientWidth": 1091,
+          "scrollWidth": 1095,
+          "left": 312,
+          "right": 1403
+        }
+      ],
+      "page": {
+        "clientWidth": 1091,
+        "scrollWidth": 1095
+      },
+      "controls": 15,
+      "outside": [],
+      "clipped": []
+    },
+    "models": {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "documentScroll": 1440,
+      "bodyScroll": 1440,
+      "roots": [
+        {
+          "clientWidth": 1091,
+          "scrollWidth": 1091,
+          "left": 312,
+          "right": 1403
+        },
+        {
+          "clientWidth": 1091,
+          "scrollWidth": 1095,
+          "left": 312,
+          "right": 1403
+        }
+      ],
+      "page": {
+        "clientWidth": 1091,
+        "scrollWidth": 1095
+      },
+      "controls": 29,
+      "outside": [],
+      "clipped": []
+    }
+  }
+]

@@ -12,9 +12,9 @@ measurements, not real-device battery or real-browser field profiling.
 | Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
 
 `npm pack --dry-run` on this tree produces `dsh-commandcode-0.15.0.tgz` at
-2,172,660 bytes; 923,820 bytes of that are the 22 archived current-main visual
+2,173,353 bytes; 931,358 bytes of that are the 24 archived current-main visual
 verification PNG/JSON files under `assets/workspace-0.15-main/` (not browser
-runtime code). The runtime browser bundle remains 644,685 bytes.
+runtime code). The runtime browser bundle remains 648,104 bytes.
 
 Regression budgets asserted in `tests/client.test.mjs`:
 
@@ -62,7 +62,8 @@ Existing `tests/client.dom-ui.test.mjs` tests under
 - No real Chrome/Lighthouse TTI, INP, LCP, long-task or memory profile is
   recorded; the DOM tests use jsdom, not a layout/render benchmark.
   (Real DSH + headless Chrome *functional/visual* host smoke was run for dark
-  and light themes: 61 checks each, no uncaught browser runtime errors; see
+  and light themes: 63 checks each, including 720px/320px reflow and 1440px
+  WCAG text-spacing probes, no uncaught browser runtime errors; see
   [visual-verification](visual-verification.md). This still does not measure
   TTI/INP/LCP/memory or battery.)
 - No real-device/Android/desktop battery, wake-lock, CPU or network-energy
