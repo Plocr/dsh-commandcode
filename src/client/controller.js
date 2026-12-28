@@ -1037,6 +1037,22 @@
           const result = await request('host-update-apply', { version })
           return result?.update ?? result
         },
+        goCompatStatus: async () => {
+          const result = await request('go-compat', { op: 'status' })
+          return result?.go ?? result
+        },
+        goCompatEnable: async (accepted) => {
+          const result = await request('go-compat', { op: 'enable', accepted: accepted === true })
+          return result?.go ?? result
+        },
+        goCompatDisable: async () => {
+          const result = await request('go-compat', { op: 'disable' })
+          return result?.go ?? result
+        },
+        goCompatKillSwitch: async (enabled) => {
+          const result = await request('go-compat', { op: 'kill-switch', enabled: enabled === true })
+          return result?.go ?? result
+        },
         error: (error) => update({ error: error?.message ?? String(error) }),
       }
       // The overview reads live quota/status from the main controller. Its
@@ -1199,6 +1215,9 @@
       const [zdrDraft, setZdrDraft] = React.useState(null)
       const [zdrDraftError, setZdrDraftError] = React.useState(null)
       const [zdrSaved, setZdrSaved] = React.useState(false)
+      const [goCompat, setGoCompat] = React.useState({ phase: 'idle', result: null, error: null })
+      const [goAccepted, setGoAccepted] = React.useState(false)
+      const goPending = React.useRef(false)
       const zdr = data.zdr !== null && typeof data.zdr === 'object'
         ? data.zdr : { enabled: false, exceptions: {}, status: 'off', capability: 'unknown' }
       const zdrExceptions = zdr.exceptions !== null && typeof zdr.exceptions === 'object' && !Array.isArray(zdr.exceptions)
@@ -1215,6 +1234,9 @@
       // controller's interval is only a fallback while a surface is visible.
       React.useEffect(() => {
         if (typeof actions.refresh === 'function') void actions.refresh()
+      }, [view, actions])
+      React.useEffect(() => {
+        if (view === 'settings' && typeof actions.goCompatStatus === 'function') void refreshGoCompat()
       }, [view, actions])
       // Only the Models pane (including its diagnostics section) consumes the
       // catalog rows. Building thousands of hidden nodes on every other pane
@@ -1384,7 +1406,7 @@
       const number = (label, value, onCommit, options = {}, ariaLabel) =>
         h(NumberField, { t, label, ariaLabel, value, onCommit, disabled: busy, ...options })
       const section = (id, title, ...children) => {
-        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', zdr: 'account', transfer: 'settings', context: 'settings', update: 'settings' })[id]
+        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', zdr: 'account', goCompat: 'settings', transfer: 'settings', context: 'settings', update: 'settings' })[id]
         const folded = ['diagnostic', 'transfer', 'context'].includes(id)
         const headingId = `${uid}-section-${id}`
         return h('section', {
@@ -1525,6 +1547,40 @@
           hostApplyPending.current = false
         }
       }
+      const refreshGoCompat = async () => {
+        if (goPending.current || typeof actions.goCompatStatus !== 'function') return
+        goPending.current = true
+        setGoCompat((previous) => ({ phase: 'loading', result: previous.result, error: null }))
+        try {
+          const result = await actions.goCompatStatus()
+          setGoCompat({ phase: 'ready', result: result !== null && typeof result === 'object' ? result : null, error: null })
+          setGoAccepted(false)
+        } catch (error) {
+          setGoCompat((previous) => ({
+            phase: 'error', result: previous.result,
+            error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
+          }))
+        } finally {
+          goPending.current = false
+        }
+      }
+      const applyGoCompatAction = async (run) => {
+        if (goPending.current) return
+        goPending.current = true
+        setGoCompat((previous) => ({ phase: 'loading', result: previous.result, error: null }))
+        try {
+          const result = await run()
+          setGoCompat({ phase: 'ready', result: result !== null && typeof result === 'object' ? result : null, error: null })
+          setGoAccepted(false)
+        } catch (error) {
+          setGoCompat((previous) => ({
+            phase: 'error', result: previous.result,
+            error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
+          }))
+        } finally {
+          goPending.current = false
+        }
+      }
       const updateMessage = (error) => {
         const status = updateCheck.result?.httpStatus
         return error === 'network' ? t.updateNetworkFailed
@@ -1627,6 +1683,74 @@
               { busy: check.phase === 'loading', 'data-ccg-host-update-check': true })),
           h('p', { className: 'ccg-hint ccg-updateHint' }, t.hostUpdateHint),
           body)
+      }
+      const renderGoCompat = () => {
+        const status = goCompat.result
+        if (status === null || status === undefined || status.visible !== true) return null
+        const working = goCompat.phase === 'loading'
+        const killSwitch = status.killSwitch === true
+        const allowed = status.allowed === true
+        const live = allowed && status.registered === true
+        const needsConsent = status.needsConsent === true || status.needsReconsent === true
+        const catalogReady = status.modelCatalogReady === true
+        const versions = status.versions !== null && typeof status.versions === 'object' ? status.versions : {}
+        const consentRow = h('label', { className: 'ccg-check' },
+          h('input', {
+            className: 'ccg-checkbox', type: 'checkbox', checked: goAccepted, disabled: working,
+            'data-ccg-go-accept': true, onChange: (event) => setGoAccepted(event.target.checked),
+          }), h('span', null, t.goCompatNotChecked))
+        const killButton = button(t.goCompatKill, () => {
+          void applyGoCompatAction(() => actions.goCompatKillSwitch(true))
+        }, false, working || killSwitch, { 'data-ccg-go-kill': true })
+        let body
+        if (killSwitch) {
+          body = [
+            h('p', { key: 'kill', className: 'ccg-hint' }, t.goCompatKillActive),
+            h('div', { key: 'actions', className: 'ccg-row' },
+              button(t.goCompatReleaseKill, () => {
+                void applyGoCompatAction(() => actions.goCompatKillSwitch(false))
+              }, false, working, { 'data-ccg-go-release': true })),
+          ]
+        } else if (allowed) {
+          body = [
+            h('p', {
+              key: 'registered', className: status.registered === true ? 'ccg-ok' : 'ccg-error ccg-updateMessage',
+              role: 'status',
+            }, status.registered === true ? t.goCompatRegistered
+              : status.registrationError === 'llm-unavailable' ? t.goCompatNoLlm : t.goCompatRegistrationFailed),
+            h('div', { key: 'actions', className: 'ccg-row' },
+              button(t.goCompatDisable, () => {
+                void applyGoCompatAction(() => actions.goCompatDisable())
+              }, false, working, { 'data-ccg-go-disable': true }), killButton),
+          ]
+        } else if (needsConsent) {
+          body = [
+            status.needsReconsent === true ? h('p', { key: 'reconsent', className: 'ccg-hint' }, t.goCompatReconsent) : null,
+            h('div', { key: 'accept' }, consentRow),
+            catalogReady === false ? h('p', { key: 'catalog', className: 'ccg-hint' }, t.goCompatNoModels) : null,
+            h('div', { key: 'actions', className: 'ccg-row' },
+              button(t.goCompatEnable, () => {
+                if (goAccepted !== true) return
+                void applyGoCompatAction(() => actions.goCompatEnable(true))
+              }, true, working || !goAccepted || catalogReady === false, { 'data-ccg-go-enable': true }), killButton),
+          ]
+        } else {
+          body = [
+            h('p', { key: 'hint', className: 'ccg-hint' }, t.goCompatNoModels),
+            h('div', { key: 'actions', className: 'ccg-row' }, killButton),
+          ]
+        }
+        return section('goCompat', t.goCompatTitle,
+          h('div', { className: 'ccg-row' },
+            h(Tag, { tone: live ? 'info' : killSwitch ? 'warning' : 'neutral', 'data-ccg-go-status': true },
+              live ? t.goCompatEnabled : t.goCompatDisabled)),
+          h('p', { className: 'ccg-hint' }, t.goCompatIntro),
+          h('details', { className: 'ccg-rowDetails' },
+            h('summary', null, t.goCompatDetailsTitle),
+            h('p', { className: 'ccg-hint' },
+              t.goCompatVersions(versions.consentVersion ?? '—', versions.implementationVersion ?? '—', versions.headerVersion ?? '—'))),
+          ...body,
+          goCompat.error === null ? null : h('p', { role: 'alert', className: 'ccg-error ccg-updateMessage' }, t.goCompatBridgeFailed))
       }
       const renderUpdateResult = () => {
         if (updateCheck.phase === 'error') {
@@ -2058,6 +2182,7 @@
       ? `${quotaLabels[event.key] ?? event.key}: ${Number(event.value).toFixed(2)}${event.key === 'balance' ? words(' 积分', ' credits') : '%'} (${event.threshold})`
             : `${changeLabels[event.change] ?? event.change ?? ''} ${event.name ?? event.model ?? ''}`))),
         !events.length ? hint(words('暂无通知。相同阈值状态不会重复提醒。', 'No notifications. Unchanged threshold states are not repeated.')) : null),
+      renderGoCompat(),
       section('zdr', t.zdrTitle,
         h('div', { className: 'ccg-row' },
           h(Tag, { tone: zdr.enabled === true ? 'info' : 'neutral', 'data-ccg-zdr-status': true },

@@ -1,9 +1,9 @@
 # commandcode-go provider adapter prototype (post-0.15)
 
-Status: **host-side runtime wiring and fake-stream tests are in place on
-post-0.15 main; no consent UI, no verified Go model catalog and no real Go
-account request yet.** The route stays unregistered by default in shipped
-0.15.0. This work continues the P1 gap left after that release.
+Status: **adapter, runtime lifecycle, host wiring and client consent UI are in
+place on post-0.15 main; no verified Go model catalog and no real Go account
+request yet.** The route stays unregistered by default in shipped 0.15.0. This
+work continues the P1 gap left after that release.
 
 ## Implemented files
 
@@ -21,17 +21,28 @@ account request yet.** The route stays unregistered by default in shipped
   resolver, exposes `go-compat` `status`/`enable`/`disable`/`kill-switch`
   manage operations, and probes the saved state on `ctx.inject(['llm'])`.
   The model catalog is deliberately empty until verified Go models are wired.
+- `src/client/controller.js`, `src/client/copy.js` — a settings-only
+  **Go tier experimental compatibility** section. It asks the host status
+  action on entering Settings and renders only when the host reports a
+  confirmed Go account. It shows non-official/risk text, requires an
+  unchecked-by-default checkbox before calling enable, disables enable while
+  the verified model catalog is missing, exposes withdraw-consent and kill
+  switch/release buttons, shows version-change re-consent, and shows llm/
+  registration errors. No Go marketing is added to README/market keywords.
 - `tests/go-provider.test.mjs` — 8 tests using a fake fetch, fake NDJSON
   streams, fake timers and the real `lib/go-compatibility.js` guard/helpers.
 - `tests/go-runtime.test.mjs` — 7 lifecycle tests with a fake `llm` service:
   default-off, explicit consent, persistence rollback, account changes,
   kill switch, missing `llm`, registration failure, idempotent disposal.
+- `tests/client.dom-ui.test.mjs` — 1 new DOM scenario for the Go consent UI:
+  consent unchecked by default, enable disabled, explicit acceptance, enable
+  → registered, kill switch → forced off, release does not restore consent.
 - `docs/design/provider-integration.md` — live host extension points found
   with `cordis_inspect` and the multi-account follow-up design.
 
-The runtime is imported by `lib/index.js`, but **there is no client UI yet**:
-the manage operations are only reachable by direct bridge calls and the route
-has no usable model catalog. It must stay default-off until both are complete.
+The route still **has no usable model catalog**, so the client disables
+enablement until verified Go models are wired (`modelCatalogReady: false` from
+the host). Direct API consent alone must not be treated as a shipped feature.
 
 ## Verified DSH 0.4.0-rc.1 adapter contract
 
@@ -86,10 +97,9 @@ The base `LlmAdapter` supplies `providerInfo`, `providerRetryPolicy`,
    `saveState` and `ctx.inject(['llm'])` probe are in place. Add automatic
    refresh when usage/account changes or keys clear, and wire a **verified**
    Go model catalog (currently `models: () => []`, intentionally unusable).
-2. Render the explicit consent
-   (unchecked by default, risks and non-official status), version-change
-   re-consent, the experimental-mode status strip/panel marker and the
-   one-click kill switch. Do not put Go in market keywords or README marketing.
+2. The settings-only consent UI, version-change re-consent and kill-switch
+   buttons are in place. Still add the experimental-mode status strip/panel
+   marker, and keep Go out of market keywords and README marketing.
 3. Populate the model catalog from a verified Go source instead of the
    provisional placeholder; keep catalog failures explicit.
 4. Add structured error presentation for 401/403 and confirm the host's retry

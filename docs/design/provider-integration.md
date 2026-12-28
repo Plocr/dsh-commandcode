@@ -1,6 +1,6 @@
 # Provider integration path (post-0.15 follow-up)
 
-Status: **design investigation + Go adapter/runtime prototype; post-0.15 main has host manage wiring but no UI, verified model catalog or real-Go acceptance.** 0.15.0 itself shipped none of this wiring.
+Status: **design investigation + Go adapter/runtime and settings-only consent UI; post-0.15 main has host manage wiring but no verified model catalog, native status marker or real-Go acceptance.** 0.15.0 itself shipped none of this wiring.
 This note records the live DSH host APIs discovered after the 0.15.0 release,
 so the remaining P1 gaps can be implemented without guessing.
 

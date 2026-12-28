@@ -2527,7 +2527,7 @@ describe('real React DOM: lazy, visible-only polling', () => {
 
     assert.equal(calls.filter((call) => call.path === '/manage' && call.body.action === 'check-update').length, 3)
     assert.equal(calls.some((call) => call.path === '/manage'
-      && !['state', 'check-update'].includes(call.body.action)
+      && !['state', 'check-update', 'go-compat'].includes(call.body.action)
       && !(call.body.action === 'browser-auth' && call.body.op === 'current')), false, 'checking for updates never writes preferences or installs a package; only read-only state discovery runs')
     assert.deepEqual(context.scopeValue.value, before.value)
     assert.equal(context.scopeValue.revision, before.revision)
@@ -2647,6 +2647,70 @@ describe('real React DOM: lazy, visible-only polling', () => {
       .map((call) => call.body.options.zdrModelExceptions), [{ 'vendor/model': 'on', 'vendor/other': 'off' }])
     assert.equal(editor.value, 'vendor/model=on\nvendor/other=off')
     assert.equal(within(section).getByRole('button', { name: '保存模型例外' }).disabled, true)
+  })
+
+  it('shows Go experimental consent only for a Go account, requires explicit acceptance, and exposes kill switch controls', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let go = {
+      visible: true, allowed: false, registered: false, killSwitch: false,
+      needsConsent: true, needsReconsent: false, reason: 'consent-required',
+      modelCatalogReady: true, registrationError: null,
+      versions: { consentVersion: '1', implementationVersion: '1', headerVersion: '1.100.3' },
+      account: { kind: 'go', isGo: true },
+    }
+    const calls = []
+    await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        if (path === '/manage' && body.action === 'go-compat') {
+          calls.push(body)
+          if (body.op === 'status') return { go }
+          if (body.op === 'enable') {
+            assert.equal(body.accepted, true)
+            go = { ...go, allowed: true, registered: true, needsConsent: false, reason: 'allowed' }
+          } else if (body.op === 'disable') {
+            go = { ...go, allowed: false, registered: false, needsConsent: true, reason: 'consent-required' }
+          } else if (body.op === 'kill-switch') {
+            go = body.enabled === true
+              ? { ...go, killSwitch: true, allowed: false, registered: false, reason: 'kill-switch' }
+              : { ...go, killSwitch: false, allowed: false, registered: false, needsConsent: true, reason: 'consent-required' }
+          }
+          return { go }
+        }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('设置'))
+    await screen.findByRole('heading', { name: 'Go 档位实验兼容（非官方）' })
+    const section = document.querySelector('[data-ccg-section="goCompat"]')
+    assert.ok(section)
+    assert.equal(section.hidden, false)
+    assert.match(section.textContent, /官方只允许在 Command Code 自家的 CLI/)
+    assert.match(section.textContent, /可能随时失效，并可能导致账号受限或封禁/)
+    assert.equal(within(section).getByRole('button', { name: '同意并启用' }).disabled, true)
+    const consent = within(section).getByRole('checkbox', { name: /我已知晓这是非官方兼容/ })
+    assert.equal(consent.checked, false, 'consent is never pre-checked')
+    await user.click(consent)
+    const enable = within(section).getByRole('button', { name: '同意并启用' })
+    assert.equal(enable.disabled, false)
+    await user.click(enable)
+    await waitFor(() => assert.equal(section.querySelector('[data-ccg-go-status]').textContent, '实验兼容已启用'))
+    assert.deepEqual(calls.filter((call) => call.op === 'enable').map((call) => call.accepted), [true])
+    assert.match(section.textContent, /host provider 路由已注册/)
+
+    await user.click(within(section).getByRole('button', { name: '立即停用（Kill Switch）' }))
+    await waitFor(() => assert.match(section.textContent, /Kill Switch 已开启/))
+    assert.deepEqual(calls.filter((call) => call.op === 'kill-switch').map((call) => call.enabled), [true])
+    assert.equal(section.querySelector('[data-ccg-go-status]').textContent, '实验兼容已停用')
+    await user.click(within(section).getByRole('button', { name: '解除 Kill Switch（不会自动重新启用）' }))
+    await waitFor(() => assert.match(section.textContent, /尚未配置经验证的 Go 模型目录|同意并启用/))
+    assert.deepEqual(calls.filter((call) => call.op === 'kill-switch').map((call) => call.enabled), [true, false])
+    assert.equal(section.querySelector('[data-ccg-go-status]').textContent, '实验兼容已停用')
+    const afterReleaseConsent = within(section).getByRole('checkbox', { name: /我已知晓这是非官方兼容/ })
+    assert.equal(afterReleaseConsent.checked, false, 'releasing the kill switch does not restore consent')
   })
 
 })
