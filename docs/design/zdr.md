@@ -20,7 +20,7 @@
 - `llm-pi-ai/request-headers` 是同步 waterfall：`(request, headers, next) => Headers`，每次推理调用一份从 profile headers 复制的独立 `Headers`；上下文含 `provider`、`model`、`sessionId`、`purpose`、`baseURL`；**不覆盖 model discovery**。监听器异常或非法 header 会让本次推理在发送前失败。
 - `lib/index.js` 在 `apply()` 中注册 `ctx.on?.('llm-pi-ai/request-headers', ...)`，仅当 `parseGeneratedKey(request.provider)` 识别为本插件生成 route 时计算 ZDR 策略；命中时 `headers.set('x-cmd-zdr', '1')`，然后 `return next()`。整个计算包在 try/catch 中，避免可选的 ZDR 逻辑打断推理。
 - 另一条 route 级静态 `providers[key].headers` 路径未采用：它无法按模型表达例外，且会被带到模型发现请求。当前 profile 中没有写入该 header。
-- DSH 0.4.0-rc.1 是该扩展点唯一核实的宿主契约；**DSH 0.3 未验证支持**，0.3 上不应假定 ZDR 生效。0.15.0 的本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项），真实 Desktop 会话、Android 真机复验与 GitHub Actions 首轮/tag run 仍待验证（见 [compatibility](../compatibility.md)）。
+- DSH 0.4.0-rc.1 是该扩展点唯一核实的宿主契约；**DSH 0.3 未验证支持**，0.3 上不应假定 ZDR 生效。0.15.0 的本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项）；0.15.0 已于 2026-12-28 发布，GitHub Actions main CI 与 tag Release workflow 均已全绿（npm job 实际跳过发布，npm 未发布）；真实 Desktop 会话与 Android 真机 0.15 复验仍待验证（见 [compatibility](../compatibility.md)）。
 
 ## 3. 规则与当前实际行为
 
@@ -78,7 +78,7 @@
   1. 目录尚无明确的 ZDR 能力声明来源，`supported`/`unsupported` 只能用显式输入或测试覆盖；
   2. 真实 Command Code 请求带 `x-cmd-zdr` 的线上验证与真实 422 拒绝重试验证未执行；
   3. DSH 0.3 上的 `llm-pi-ai/request-headers` 扩展点未验证；
-  4. 0.15.0 本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项）；真实 Desktop 会话、Android 真机复验与 GitHub Actions 首轮/tag run 仍待验证；
+  4. 0.15.0 本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项）；0.15.0 已于 2026-12-28 发布，GitHub Actions main CI 与 tag Release workflow 均已全绿（npm job 实际跳过发布，npm 未发布）；真实 Desktop 会话与 Android 真机 0.15 复验仍待验证；
   5. dsh-go 原生面板未提供 ZDR 编辑/徽标。
 - 合规边界：ZDR 的实际能力、数据保留与计费由 Command Code 决定；插件只附加请求头并根据响应错误呈现，不自行承诺上游已接受或按 ZDR 处理。
 

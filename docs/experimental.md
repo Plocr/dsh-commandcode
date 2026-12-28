@@ -38,7 +38,7 @@
 - **TUI**：无独立终端界面；请使用 DSH Desktop/Web 工作区与 dsh-go 原生面板。
 - **跨协议 Vision 审计**。
 - **P2 截图 / 视频 / 无障碍**工作。
-- **npm 正式分发**：当前 `dsh-commandcode` 在 npm 上是版本 0.3.0、维护者 `code_tin` 的另一个项目；`@plocr/dsh-commandcode` 为 404，`npm whoami` 为 ENEEDAUTH。0.15.0 没有发布 npm 包。
+- **npm 正式分发**：当前 `dsh-commandcode` 在 npm 上是版本 0.3.0、维护者 `code_tin` 的另一个项目；`@plocr/dsh-commandcode` 为 404，`npm whoami` 为 ENEEDAUTH。0.15.0 已于 2026-12-28 通过 GitHub Release（`v0.15.0`）发布，但**没有发布 npm 包**：NPM_TOKEN 未配置，tag Release workflow（run `52198160587`）的 npm job 虽为 success 但实际跳过发布，无假发布；NPM_TOKEN、包名归属与 `@plocr` scope 权属仍阻塞。
 
 ## 实验特性的发布约束（如果将来引入）
 

@@ -52,7 +52,7 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 12. 能从 npm 安装吗？包名是什么？
 
-当前包的 `name` 仍是 `dsh-commandcode`，但实际查询 npm 时，`dsh-commandcode` 是版本 **0.3.0**、维护者 **`code_tin`** 的另一个项目；`@plocr/dsh-commandcode` 返回 **404**；本机 `npm whoami` 为 **ENEEDAUTH**，scope 权属未确认。因此**不要**把 npm 上的同名包当作本插件。请安装 GitHub Release 的 `.tgz`，或使用 `github:Plocr/dsh-commandcode#vX.Y.Z`。0.15.0 **没有发布 npm 包**；仓库 CI 工作流已生成但尚未在 GitHub 实际运行，其中发布作业只有在 `NPM_TOKEN` 可用时才尝试 npm 发布，否则明确跳过并记录。
+当前包的 `name` 仍是 `dsh-commandcode`，但实际查询 npm 时，`dsh-commandcode` 是版本 **0.3.0**、维护者 **`code_tin`** 的另一个项目；`@plocr/dsh-commandcode` 返回 **404**；本机 `npm whoami` 为 **ENEEDAUTH**，`NPM_TOKEN`、包名归属与 scope 权属未确认。因此**不要**把 npm 上的同名包当作本插件。请安装 GitHub Release 的 `.tgz`，或使用 `github:Plocr/dsh-commandcode#vX.Y.Z`。0.15.0 已于 **2026-12-28** 发布为 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)，但**没有发布 npm 包**：main CI（run `52197020355`）8/8 job success、tag Release workflow（run `52198160587`）10/10 job success，其中 npm job 虽为 success 但实际**跳过发布**，日志确认 “NPM_TOKEN repository secret is not configured; no fake publish was performed.”。
 
 ### 13. 「检查更新」会自动升级吗？
 
@@ -109,12 +109,14 @@ ZDR 默认关闭（`zdrEnabled: false`）。在「用量与提醒 → ZDR（零�
 
 全局开启后，模型能力未由目录明确声明时仍按你的选择发送请求头，但界面只显示「ZDR 已开启」，能力标记仍是 `unknown`，**不声称该模型支持 ZDR**；按模型 `off` 例外会阻止发送，`on` 例外强制发送。模型选择器在 ZDR 实际启用时显示 `ZDR` 徽标。上游拒绝（包括 422）不会自动去掉请求头重试。**ZDR 可能更贵，真实单价以 Studio 为准。** DSH 0.3 未验证支持该扩展点，0.3 上不应假定 ZDR 生效。
 
-### 23. 0.15.0 目前验证到什么程度？
+### 23. 0.15.0 的发布、Actions 与验证状态是什么？
 
+- **发布**：0.15.0 已于 **2026-12-28** 发布为 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)（`publishedAt` 2026-12-28T00:58:16Z，非 draft / prerelease；tag `v0.15.0` 指向 commit `75e33851479cf056d1c9594aecfeffdc7d33445c`，与 main 相同）。资产：`dsh-commandcode-0.15.0.tgz`（1,344,325 bytes；SHA-256 `d1077837d3f9b599de0dee16d5d607a47041af1facade420994d4e7bc670b5b3`）、`dsh-commandcode-0.15.0.tgz.sha256`、`SHA256SUMS`。
+- **Actions**：main CI [run `52197020355`](https://github.com/Plocr/dsh-commandcode/actions/runs/52197020355) **8/8 job success**（ubuntu/windows × DSH 0.3.0-rc.2 / 0.4.0-rc.1 / latest 0.4.x，Node 20、package）；tag Release workflow [run `52198160587`](https://github.com/Plocr/dsh-commandcode/actions/runs/52198160587) **10/10 job success**（CI gate、GitHub Release、npm job）。npm job 为 success 但实际跳过发布，日志为 “NPM_TOKEN repository secret is not configured; no fake publish was performed.”；**npm 仍未发布**，NPM_TOKEN、包名归属和 `@plocr` scope 权属仍阻塞。
 - **离线测试**：**796 tests / 114 suites / 796 pass**（DOM 69、plugin 83、dsh-go native 13、account-pool 29、go-compatibility 20、zdr 27、host-updates 9、reliability 15、dollar 14）。
 - **本地最终 tarball 隔离宿主**：DSH **0.4.0-rc.1** 上 `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；DSH **0.3.0-rc.2** 与 **0.4.0-rc.1** 的 `--packed --no-ui` 各 **21 项通过**（0.4.0-rc.1 同时有 21 项与完整 58 项通过）。
 - **dsh-go 官方检查器**：中英文各 **10 views / 0 fatal / 4 原生贡献**；试验宿主动作通过。
-- **尚未验证**：真实 Desktop 会话、Android 真机 0.15 复验、GitHub Actions 首轮/tag run。GitHub Actions 工作流已生成但尚未在 GitHub 实际运行；本地隔离宿主验证不等于真实 Desktop、真机或 Actions runner。详见 [compatibility](compatibility.md)。
+- **仍未验证**：真实 Desktop 会话、Android 真机 0.15 复验仍未做（不写成通过）；macOS 未验证。Actions 与本地隔离宿主验证不等于真实 Desktop、真机或真实账户。详见 [compatibility](compatibility.md)。
 
 ### 24. CI 的 dollar 校验如何处理快照漂移？
 

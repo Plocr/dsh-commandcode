@@ -8,7 +8,7 @@
 | 0.14.x（上一个 MINOR） | 视影响与可行性尽力修复；优先建议升级 |
 | 0.13.x 及更早 | 不再支持，请先升级到最新版再复现 |
 
-只支持 GitHub Release `.tgz` 与 `github:Plocr/dsh-commandcode#vX.Y.Z` 安装来源；npm 上的 `dsh-commandcode` 实际为 **0.3.0**、维护者 **`code_tin`** 的另一项目（`@plocr/dsh-commandcode` 为 404，`npm whoami` 为 ENEEDAUTH），不在本仓库支持范围；0.15.0 未发布 npm 包。详细版本规则见 [docs/versioning.md](docs/versioning.md)。
+只支持 GitHub Release `.tgz` 与 `github:Plocr/dsh-commandcode#vX.Y.Z` 安装来源。0.15.0 已于 **2026-12-28** 发布为 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)（tag commit `75e33851479cf056d1c9594aecfeffdc7d33445c`，与 main 相同；资产 `dsh-commandcode-0.15.0.tgz` 1,344,325 bytes，SHA-256 `d1077837d3f9b599de0dee16d5d607a47041af1facade420994d4e7bc670b5b3`，另附 `.sha256` 与 `SHA256SUMS`）。0.15.0 **未发布 npm 包**：NPM_TOKEN 未配置，tag Release workflow 的 npm job 实际跳过发布；npm 上的 `dsh-commandcode` 实际为 **0.3.0**、维护者 **`code_tin`** 的另一项目（`@plocr/dsh-commandcode` 为 404，`npm whoami` 为 ENEEDAUTH），不在本仓库支持范围。详细版本规则见 [docs/versioning.md](docs/versioning.md)。
 
 ## 私下报告漏洞
 

@@ -60,7 +60,7 @@
 - 命令：`node --test --test-timeout=60000 tests/go-compatibility.test.mjs`。
 - 结果（2026-12-28）：**20 passed / 0 failed**。
 - 覆盖：默认关闭、未预勾选、非 Go 隐藏、`individual-go-v1` 与 `planId` 识别/冲突/未确认/blocked 的 fail-closed、显式同意参数校验、三版本匹配与任一版本变化重确认、密钥不落盘、已同意后付费账户隔离、disable 撤销、kill switch 抑制/释放、序列化往返与损坏状态拒绝、中英文风险文案、URL/头 profile、消息/工具/系统转换、请求信封、NDJSON 行/增量/UTF-8 拆分流解析、401/403 原样保留与禁止回退。
-- 未执行：真实 Go 账户请求、真实流式/工具/取消/额度验收、provider 集成测试。全仓库离线测试当前为 **796 tests / 114 suites / 796 pass**，其中本模块 20 项。0.15.0 本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项），但真实 Desktop 会话、Android 真机复验与 GitHub Actions 首轮/tag run 仍待验证；这些均不构成 Go provider 集成或真实 Go 账户验收。
+- 未执行：真实 Go 账户请求、真实流式/工具/取消/额度验收、provider 集成测试。全仓库离线测试当前为 **796 tests / 114 suites / 796 pass**，其中本模块 20 项。0.15.0 本地最终 tarball 隔离宿主验证已通过（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项）；0.15.0 已于 2026-12-28 发布，GitHub Actions main CI 与 tag Release workflow 均已全绿（npm job 实际跳过发布，npm 未发布）；真实 Desktop 会话与 Android 真机复验仍待验证。这些均不构成 Go provider 集成或真实 Go 账户验收。
 
 ## 6. 接入独立 `commandcode-go` Provider 仍需的工作
 

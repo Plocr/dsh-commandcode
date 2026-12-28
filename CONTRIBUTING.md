@@ -34,8 +34,9 @@ npm run verify:live           # 可选的真实网络/宿主验证；按需运�
 - `verify:live` 可能接触真实网络/账户端点，只在自己的环境按需运行，不要把输出（含账户名等）贴到 issue；不要用真实 Key 生成测试夹具。
 - 测试使用合成凭据、隔离 `DSH_HOME` 或 fixture 服务；默认 `npm test` 必须保持离线可重复。
 - CI 的 dollar 步骤使用 `npm run verify:dollar -- --allow-drift`：实时目录漂移只输出 warning、不阻断发布；快照超过 **14 天**仍失败。本地 strict `npm run verify:dollar` 通过；PR 中只跑 strict 命令即可，不要改成忽略过期。
-- 0.15.0 当前离线套件为 **796 tests / 114 suites**（以实际 `npm test` 输出为准；最近细分为 DOM 69、plugin 83、dsh-go native 13、account-pool 29、go-compatibility 20、zdr 27、host-updates 9、reliability 15、dollar 14）。`.github/workflows/` 已生成，但首轮 GitHub Actions 实际运行结果仍待发布验证，本地通过不等于 CI/GitHub 已通过。新增模块单测在 `tests/` 下独立可跑。
-- 0.15.0 本地最终 tarball 隔离宿主验证已通过：DSH 0.4.0-rc.1 `verify-host.mjs --packed --keep` 58 项；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 21 项；dsh-go 官方检查器中英文各 10 views / 0 fatal / 4 原生贡献，试验宿主动作通过。这是本地隔离宿主验证，**不是真实 Desktop 会话、Android 真机或 GitHub Actions runner 验证**（后三者仍待验证）。
+- 0.15.0 当前离线套件为 **796 tests / 114 suites**（以实际 `npm test` 输出为准；最近细分为 DOM 69、plugin 83、dsh-go native 13、account-pool 29、go-compatibility 20、zdr 27、host-updates 9、reliability 15、dollar 14）。GitHub Actions main CI [run `52197020355`](https://github.com/Plocr/dsh-commandcode/actions/runs/52197020355) **8/8 job success**、tag Release workflow [run `52198160587`](https://github.com/Plocr/dsh-commandcode/actions/runs/52198160587) **10/10 job success**（npm job 虽 success 但实际跳过发布，日志确认 `NPM_TOKEN` 未配置、无假发布）。新增模块单测在 `tests/` 下独立可跑。
+- 0.15.0 本地最终 tarball 隔离宿主验证已通过：DSH 0.4.0-rc.1 `verify-host.mjs --packed --keep` 58 项；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 21 项；dsh-go 官方检查器中英文各 10 views / 0 fatal / 4 原生贡献，试验宿主动作通过。Actions runner 验证已全绿（见上），但这些都**不是真实 Desktop 会话或 Android 真机验证**；真实 Desktop 会话与 Android 真机 0.15 复验仍未做（待验证）。
+- 0.15.0 已于 **2026-12-28** 发布为 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)（`publishedAt` 2026-12-28T00:58:16Z，非 draft / prerelease；tag `v0.15.0` 指向 commit `75e33851479cf056d1c9594aecfeffdc7d33445c`，与 main 相同）；资产 `dsh-commandcode-0.15.0.tgz`（1,344,325 bytes，SHA-256 `d1077837d3f9b599de0dee16d5d607a47041af1facade420994d4e7bc670b5b3`）、`dsh-commandcode-0.15.0.tgz.sha256`、`SHA256SUMS`。仅有 GitHub Release 分发，**npm 未发布**（NPM_TOKEN、包名归属与 `@plocr` scope 权属仍阻塞）。
 
 ## 代码与文档约定
 

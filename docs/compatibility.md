@@ -1,50 +1,63 @@
 # 兼容性与验证范围 · Compatibility and verification scope
 
-本文区分三件事：**声明支持**（`package.json` 的 `engines` 与宿主协议）、**已验证**（有可复查的实测记录）、**待验证**（尚未完成，不作为通过声明）。最近一次已发布并完成实装验证的是 0.14.0。0.15.0 的**本地最终 tarball 隔离宿主验证已完成**（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项；dsh-go 官方检查器中英文各 10 views、0 fatal、4 原生贡献，试验宿主动作通过）；**真实 Desktop 会话、Android 真机复验和 GitHub Actions 首轮实际运行仍未完成**，相关行继续标为“待验证”。
+本文区分三件事：**声明支持**（`package.json` 的 `engines` 与宿主协议）、**已验证**（有可复查的实测记录）、**待验证**（尚未完成，不作为通过声明）。**0.15.0 已于 2026-12-28 发布**（GitHub Release `v0.15.0`，commit `75e33851479cf056d1c9594aecfeffdc7d33445c`，与 main 相同；npm 未发布）。0.15.0 的本地最终 tarball 隔离宿主验证已完成（DSH 0.4.0-rc.1 完整 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项；dsh-go 官方检查器中英文各 10 views、0 fatal、4 原生贡献，试验宿主动作通过）；main CI（run `52197020355`）**8/8 job success**，tag Release workflow（run `52198160587`）**10/10 job success**（npm job 为 success 但实际跳过发布）。**真实 Desktop 会话与 Android 真机 0.15 复验仍未完成**，相关行继续标为“待验证”。
 
 ## 1. 宿主与客户端矩阵
 
-| 组件 | 版本 | 0.14.0（已发布） | 0.15.0 | 说明 |
+| 组件 | 版本 | 0.14.0（历史） | 0.15.0（2026-12-28 已发布） | 说明 |
 | --- | --- | --- | --- | --- |
-| DSH Desktop（Windows，真实会话） | 0.4.0-rc.1 | 已实测 | 待验证（本轮未做真实 Desktop 会话） | 0.14.0 在真实 Desktop 会话和临时隔离 profile 中完成实装验证；记录见 [0.14.0 发行说明](../RELEASE_NOTES_0.14.0.md) 与 [CHANGELOG](../CHANGELOG.md)。0.15 的隔离宿主通过不等于真实 Desktop 会话验证。 |
+| DSH Desktop（Windows，真实会话） | 0.4.0-rc.1 | 已实测 | 待验证（本轮未做真实 Desktop 会话） | 0.14.0 在真实 Desktop 会话和临时隔离 profile 中完成实装验证；记录见 [0.14.0 发行说明](../RELEASE_NOTES_0.14.0.md) 与 [CHANGELOG](../CHANGELOG.md)。0.15 的隔离宿主与 Actions 通过不等于真实 Desktop 会话验证。 |
 | DSH Desktop（真实会话） | 0.4.0-alpha.1 | 已实测 | 待验证 | 开发期内使用中的 Desktop 旧版；0.15 以发布时矩阵为准。 |
-| DSH 隔离宿主（npm 包，0.14 记录） | 0.4.0-alpha.3 | 已实测 | 待验证 | 从 npm 临时安装完整包后做真实隔离宿主验证（0.14 沿用的兼容记录）。 |
-| DSH 隔离宿主（npm 包，最终 tarball） | 0.4.0-rc.1 | 已实测 | **已通过（本地隔离宿主）** | `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；`--packed --no-ui` **21 项通过**。不是真实 Desktop 会话，也不是 GitHub Actions runner。 |
+| DSH 隔离宿主（npm 包，0.14 记录） | 0.4.0-alpha.3 | 已实测 | 待验证（本版未列该版本最终包记录） | 从 npm 临时安装完整包后做真实隔离宿主验证（0.14 沿用的兼容记录）。 |
+| DSH 隔离宿主（最终 tarball） | 0.4.0-rc.1 | 已实测 | **已通过（本地隔离宿主）** | `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；`--packed --no-ui` **21 项通过**。不是真实 Desktop 会话。 |
 | DSH 隔离宿主（最终 tarball） | 0.3.0-rc.2 | 仅 `engines.dsh` 声明；发行记录未单列实测 | **已通过（本地隔离宿主）** | `node scripts/verify-host.mjs --packed --no-ui` **21 项通过**。不是真实 Desktop 会话。 |
 | DSH 0.3 线其他版本 | `^0.3.0-rc.2` 内未列出的版本 | 未逐个验证 | 待验证 | 声明范围不等于已逐版验证。 |
 | DSH 0.4 后续版本 | `>=0.4.0-alpha.1 <0.5.0-0` 内未列出的版本 | 未逐个验证 | 待验证 | 0.4 预发布/补丁可能移动公开接口；不在上表内即未验证。 |
-| dsh-go Android（本机引擎） | 2.3.3，Android 17，设备 M098FE | 已真机验证 | 待验证（Android 真机复验未完成） | 0.14.0 真机验证了导入、插件详情加载新「新手引导」面板（真实 API Key 输入框、占位符、`0/2000` 计数器）及重启后原生诊断正常；**保存动作**在官方测试宿主用合成凭据验证，未在真机写入伪造 Key。0.15 的官方 dsh-go 检查器与测试宿主动作已通过，但不替代真机复验。 |
+| dsh-go Android（本机引擎） | 2.3.3，Android 17，设备 M098FE | 已真机验证 | 待验证（Android 真机 0.15 复验未完成） | 0.14.0 真机验证了导入、插件详情加载新「新手引导」面板（真实 API Key 输入框、占位符、`0/2000` 计数器）及重启后原生诊断正常；**保存动作**在官方测试宿主用合成凭据验证，未在真机写入伪造 Key。0.15 的官方 dsh-go 检查器与测试宿主动作已通过，但不替代真机复验。 |
 | dsh-go 官方检查器 / 测试宿主 | dsh-go 2.3.3 测试宿主；中英文视图 | 已实测（0.14 检查） | **已通过（官方检查器 + 测试宿主动作）** | 中英文各 **10 views / 0 fatal / 4 原生贡献**；试验宿主动作通过。 |
 | dsh-go 其他版本 / 机型 | — | 未验证 | 待验证 | 原生贡献依赖 dsh-go 的 `dshGo` v1 协议；其他版本可能缺少对应能力。 |
 | dsh-go 远程 / SSH / 中转宿主 | — | 不保证；按上游宿主能力降级 | 不保证 | 状态条、原生面板与引导仅针对本机引擎；远程场景请在主机侧配置 Key。 |
 
 ## 2. 运行时与声明范围
 
-- **DSH 引擎声明**：`package.json` 的 `engines.dsh` 为 `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`。这是安装兼容声明，不是每个版本的通过证明；0.15.0 发布时以包内实际 `package.json` 为准。
-- **Node**：本包声明 `engines.node >=20`。DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`；0.14.0 的临时兼容验证在 Node 24.15.0 上执行。0.15.0 的本地离线与隔离宿主验证在开发机环境执行（以实际运行输出为准）；正式使用请按所装 DSH 的 Node 要求准备运行时。本仓库不包含或修改 DSH。
+- **DSH 引擎声明**：`package.json` 的 `engines.dsh` 为 `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`。这是安装兼容声明，不是每个版本的通过证明；0.15.0 已于 2026-12-28 发布，以发布包内实际 `package.json` 为准。
+- **Node**：本包声明 `engines.node >=20`。DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`；0.14.0 的临时兼容验证在 Node 24.15.0 上执行。0.15.0 的本地离线与隔离宿主验证在开发机环境执行（以实际运行输出为准）；main CI 的 Node 20 单元测试与 package job 均已通过（见 §3）。正式使用请按所装 DSH 的 Node 要求准备运行时。本仓库不包含或修改 DSH。
 - **dsh-go**：由社区维护的 Android 客户端，不是 Command Code 或 DeepSeek 的官方产品。Android 2.3.3 对第三方插件原生设置页存在上游问题（[dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)），会显示“暂不支持在这里设置”；本插件不依赖该页面，Key 在原生「新手引导」面板内保存。上游修复后，标准 `apiKey` / `targetApiKeyEnv` 字段会被原生设置页识别。
-- **npm 分发**：`package.json` 的包名仍是 `dsh-commandcode`；`npm view dsh-commandcode` 当前返回版本 **0.3.0**、维护者 **`code_tin`**，属于另一个项目。`@plocr/dsh-commandcode` 为 **404**，本机 `npm whoami` 为 **ENEEDAUTH**，scope 权属未确认。0.15.0 **没有发布 npm 包**；安装与升级请使用 GitHub Release 的 `.tgz` 或 `github:Plocr/dsh-commandcode#vX.Y.Z`，不要把 npm 上的同名包当作本插件，也不要期望当前 GitHub/tgz 安装能走 npm 宿主更新。
+- **npm 分发**：0.15.0 已于 2026-12-28 通过 GitHub Release `v0.15.0` 发布，但**没有发布 npm 包**。`package.json` 的包名仍是 `dsh-commandcode`；`npm view dsh-commandcode` 当前返回版本 **0.3.0**、维护者 **`code_tin`**，属于另一个项目。`@plocr/dsh-commandcode` 为 **404**，本机 `npm whoami` 为 **ENEEDAUTH**，NPM_TOKEN、包名归属与 scope 权属仍未确认。tag Release workflow 的 npm job 状态为 success，但实际**跳过发布**，日志通知为 “NPM_TOKEN repository secret is not configured; no fake publish was performed.”。安装与升级请使用 [GitHub Release v0.15.0](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0) 的 `.tgz` 或 `github:Plocr/dsh-commandcode#v0.15.0`，不要把 npm 上的同名包当作本插件，也不要期望当前 GitHub/tgz 安装能走 npm 宿主更新。
 - **宿主插件管理更新**：需要 DSH 宿主提供可用的 `pluginManager` 服务，且安装方式是**可写的 npm Registry 安装**。GitHub、tarball、本地包会返回“不是 npm Registry 安装”；插件管理只读或缺失时返回对应状态。实际替换与失败回滚由宿主完成，插件只转发请求并展示脱敏摘要；GitHub Releases 只读检查始终保留为后备。当前项目没有可用的 npm Registry 安装，因此该路径在 0.15.0 的真实 npm 场景下未做端到端验证；本地离线新增了 1 项 `host-update` bridge 集成测试（`tests/plugin.test.mjs`，fake `pluginManager`）。
 - **ZDR**：`x-cmd-zdr: 1` 通过 DSH 0.4 的 `llm-pi-ai/request-headers` waterfall 仅加到本插件生成 route 的每次推理请求上，不带往无关 provider 或模型发现请求。模型能力没有明确声明时保持 `unknown`；**全局开关开启时按用户选择仍发送请求头**，不表示模型支持 ZDR；显式 `off` 例外不发送。上游拒绝（包括 422）不会自动去掉请求头重试。DSH 0.4.0-rc.1 的本地最终 tarball 隔离宿主验证已通过；DSH 0.3 宿主未验证支持该扩展点，0.3 上不应假定 ZDR 生效。
 
-## 3. 平台与真机验证范围
+## 3. 平台、CI 与发布（0.15.0）
 
-| 平台 | 验证范围 | 0.14.0 状态 | 0.15.0 状态 |
+| 平台 / 流程 | 验证范围 | 0.14.0 状态 | 0.15.0 状态 |
 | --- | --- | --- | --- |
-| 本地隔离宿主（开发机，最终 tarball） | DSH 0.4.0-rc.1：`verify-host.mjs --packed --keep` 58 项；DSH 0.3.0-rc.2 与 0.4.0-rc.1：`--packed --no-ui` 各 21 项 | 0.14 有隔离宿主实测记录 | **已通过（本地隔离宿主）**；不是真实 Desktop 会话、真机或 GitHub Actions runner |
+| 本地隔离宿主（开发机，最终 tarball） | DSH 0.4.0-rc.1：`verify-host.mjs --packed --keep` 58 项；DSH 0.3.0-rc.2 与 0.4.0-rc.1：`--packed --no-ui` 各 21 项 | 0.14 有隔离宿主实测记录 | **已通过（本地隔离宿主）**；不是真实 Desktop 会话或真机；GitHub Actions runner 见下方两行（已通过） |
 | Windows（DSH Desktop，真实会话） | 真实 Desktop 会话 + 临时隔离 profile：加载、设置工作区、同步、额度读取、浏览器授权回环、更新检测等 | 已实测 | 待验证（本轮未做真实 Desktop 会话） |
-| Ubuntu / Linux（DSH Web / CLI） | 离线测试与宿主 smoke；未声明真实桌面或真机验证 | 未单独实测 | 待验证（以 Ubuntu CI 首轮结果为准；本地隔离宿主记录未按 OS 单列） |
-| Windows CI（GitHub Actions） | `windows-latest` 作业：构建检查、离线测试、dollar 校验（`--allow-drift`）、宿主 smoke、dsh-go kit 检查、打包与安装 smoke | 无 | 待验证 / 待 tag run（工作流已生成，**尚未在 GitHub 实际运行**） |
-| Ubuntu CI（GitHub Actions） | `ubuntu-latest` 作业：同上，并含 Node 20 单元测试与隔离安装 smoke | 无 | 待验证 / 待 tag run（工作流已生成，**尚未在 GitHub 实际运行**） |
-| Android（dsh-go 本机引擎） | 真机导入、插件详情、原生面板（0.15 精简用量面板/模型与档位/新手引导）显示与诊断；保存动作由官方测试宿主验证 | M098FE / Android 17 / dsh-go 2.3.3 已实测（0.14 界面） | 待验证（本轮未完成 0.15 Android 真机复验，不沿用 0.14 通过结论；官方测试宿主动作已通过） |
+| Ubuntu / Linux（DSH Web / CLI，真实环境） | 真实桌面或真机上的 DSH Web / CLI | 未单独实测 | 待验证（未声明真实环境验证；GitHub Actions `ubuntu-latest` 已通过，但 runner 不等于真实 Desktop/设备） |
+| GitHub Actions main CI（`ci.yml`） | ubuntu/windows × DSH `0.3.0-rc.2`、`0.4.0-rc.1`、`latest-0.4.x`（6 个 job）+ Node 20 + package，共 **8 个 job**：构建检查、离线测试、dollar 校验（`--allow-drift`）、宿主 smoke、dsh-go kit 检查、打包与安装 smoke | 无 | **已通过**：[run `52197020355`](https://github.com/Plocr/dsh-commandcode/actions/runs/52197020355)，**全部 8 个 job success** |
+| GitHub Actions tag Release workflow（`release.yml`） | 复用 CI gate、GitHub Release、npm job，共 **10 个 job** | 无 | **已通过**：[run `52198160587`](https://github.com/Plocr/dsh-commandcode/actions/runs/52198160587)，**全部 10 个 job success**；npm job 为 success 但**实际跳过发布**（NPM_TOKEN 未配置，无假发布） |
+| Android（dsh-go 本机引擎，真机） | 真机导入、插件详情、原生面板（0.15 精简用量面板/模型与档位/新手引导）显示与诊断；保存动作由官方测试宿主验证 | M098FE / Android 17 / dsh-go 2.3.3 已实测（0.14 界面） | 待验证（本轮未完成 0.15 Android 真机复验，不沿用 0.14 通过结论；官方 dsh-go 检查器与测试宿主动作已通过） |
 | macOS | 未验证 | 未验证 | 待验证 |
 | 远程 / SSH / 中转主机（dsh-go） | 按宿主能力降级，不承诺原生界面 | 不保证 | 不保证 |
 
-说明：本地隔离宿主验证是在本机 SDK 测试宿主中用最终 tarball 实装完成的，**不等于真实 Desktop 会话、真实设备、真实账户或 GitHub Actions runner 验证**。CI 在 `ubuntu-latest` / `windows-latest` 的实际结果以仓库 Actions 与首轮/tag run 为准。
+说明：Actions job 全部 success 代表自动化测试、构建、宿主 smoke、打包与 Release 流程在 GitHub runner 上成功；本地隔离宿主验证是在开发机 SDK 测试宿主中用最终 tarball 实装完成。两者都**不等于真实 Desktop 会话、真实 Android 设备、真实账户的完整验证**。**真实 Desktop 会话与 Android 真机 0.15 复验仍未做（待验证），不写成通过。**
 
-- **CI 的 dollar 步骤**已改为 `npm run verify:dollar -- --allow-drift`：实时目录漂移输出 warning、不阻断发布；快照超过 **14 天**仍失败。本地 strict `npm run verify:dollar` 通过。
-- **离线测试**：**796 tests / 114 suites / 796 pass**。细分：DOM **69**、plugin **83**（含新增 1 项 host-update bridge 集成测试）、dsh-go native **13**、account-pool **29**、go-compatibility **20**、zdr **27**、host-updates **9**、reliability **15**、dollar **14**。
-- **本地隔离宿主与官方检查**：DSH 0.4.0-rc.1 `--packed --keep` **58 项全部通过**；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 **21 项通过**；官方 dsh-go kit check 中英文各 **10 views / 0 fatal / 4 原生贡献**，试验宿主动作通过。
+### 发布与 Actions（0.15.0）事实
+
+- **GitHub Release**：[`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0) 已发布，`publishedAt` 为 **2026-12-28T00:58:16Z**，非 draft / 非 prerelease；tag `v0.15.0` 指向 commit **`75e33851479cf056d1c9594aecfeffdc7d33445c`**，与 main 相同。
+- **main CI**：[run `52197020355`](https://github.com/Plocr/dsh-commandcode/actions/runs/52197020355)，全部 **8 个 job success**（ubuntu/windows × DSH 0.3.0-rc.2 / 0.4.0-rc.1 / latest-0.4.x，以及 Node 20、package）。
+- **tag Release workflow**：[run `52198160587`](https://github.com/Plocr/dsh-commandcode/actions/runs/52198160587)，全部 **10 个 job success**（复用 CI gate、GitHub Release、npm job）。npm job 虽为 success，但**实际跳过发布**；日志通知确认：“NPM_TOKEN repository secret is not configured; no fake publish was performed.”。
+- **Release 资产**：
+  - `dsh-commandcode-0.15.0.tgz` — **1,344,325 bytes**，SHA-256 `d1077837d3f9b599de0dee16d5d607a47041af1facade420994d4e7bc670b5b3`
+  - `dsh-commandcode-0.15.0.tgz.sha256`
+  - `SHA256SUMS`
+- **分发结论**：0.15.0 目前**只在 GitHub Release 分发**；npm 仍未发布本项目版本。NPM_TOKEN、`dsh-commandcode` 包名归属与 `@plocr` scope 权属仍阻塞；npm 上的 `dsh-commandcode@0.3.0`（维护者 `code_tin`）与本项目无关。
+
+### 本地验证补充事实
+
+- **CI 的 dollar 步骤**：`npm run verify:dollar -- --allow-drift`：实时目录漂移输出 warning、不阻断发布；快照超过 **14 天**仍失败。本地 strict `npm run verify:dollar` 通过。
+- **离线测试**：**796 tests / 114 suites / 796 pass**。细分：DOM **69**、plugin **83**（含 1 项 host-update bridge 集成测试）、dsh-go native **13**、account-pool **29**、go-compatibility **20**、zdr **27**、host-updates **9**、reliability **15**、dollar **14**。
+- **本地隔离宿主与官方检查**：DSH 0.4.0-rc.1 `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 **21 项通过**；官方 dsh-go kit check 中英文各 **10 views / 0 fatal / 4 原生贡献**，试验宿主动作通过。
 
 ## 4. 已记录的兼容边界
 

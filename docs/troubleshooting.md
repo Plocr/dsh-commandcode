@@ -67,13 +67,13 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 ### 从 npm 安装到的是别的项目 / 找不到包
 
-实际查询结果：`npm view dsh-commandcode` 返回版本 **0.3.0**、维护者 **`code_tin`**，是另一个项目；`@plocr/dsh-commandcode` 返回 **404**；本机 `npm whoami` 为 **ENEEDAUTH**，scope 权属未确认。请从 GitHub Releases 下载 `.tgz`（`dsh plugin --profile web add ./dsh-commandcode-<version>.tgz`），或安装 `github:Plocr/dsh-commandcode#v<version>`；不要安装 npm 上的同名包。详见 [README](../README.md)。
+实际查询结果：`npm view dsh-commandcode` 返回版本 **0.3.0**、维护者 **`code_tin`**，是另一个项目；`@plocr/dsh-commandcode` 返回 **404**；本机 `npm whoami` 为 **ENEEDAUTH**，NPM_TOKEN、包名归属与 scope 权属未确认。0.15.0 已于 2026-12-28 通过 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0) 发布，但 npm 上没有本项目版本（tag workflow 的 npm job 实际跳过发布）。请从 GitHub Releases 下载 `.tgz`（`dsh plugin --profile web add ./dsh-commandcode-<version>.tgz`），或安装 `github:Plocr/dsh-commandcode#v<version>`；不要安装 npm 上的同名包。详见 [README](../README.md)。
 
 ### 宿主插件管理更新不可用 / 显示「不是 npm Registry 安装」
 
 - 该区域（「宿主插件管理更新」）只在 **DSH 宿主提供可用 `pluginManager`** 且本插件是**可写的 npm Registry 安装**时可用。GitHub、tarball、本地包会明确显示「不是 npm Registry 安装」；这不是故障，请继续用下方 GitHub Releases 只读检查并手动升级 `.tgz`/GitHub 引用。
 - 宿主版本没有插件管理服务会提示未提供；宿主管理只读时会提示只读。这是宿主能力/权限限制，可升级 DSH 或以宿主管理员方式处理。
-- 当前 npm 上的 `dsh-commandcode` 属于别的项目（0.3.0 / `code_tin`），本项目 0.15.0 未发布 npm 包且 `@plocr/dsh-commandcode` 为 404、`npm whoami` 为 `ENEEDAUTH`；因此现实中 GitHub/tgz 安装不能靠这条路径更新，不能把 npm 上同名包的版本当成本插件的可用更新。
+- 当前 npm 上的 `dsh-commandcode` 属于别的项目（0.3.0 / `code_tin`），本项目 0.15.0 已通过 GitHub Release 发布但未发布 npm 包，且 `@plocr/dsh-commandcode` 为 404、`npm whoami` 为 `ENEEDAUTH`、`NPM_TOKEN` 未配置（tag workflow 的 npm job 实际跳过发布）；因此现实中 GitHub/tgz 安装不能靠这条路径更新，不能把 npm 上同名包的版本当成本插件的可用更新。
 - 「检查 npm 更新」失败（`network` / `not-found` / `unknown` / `version-list-failed`）时检查宿主到 npm Registry 的网络/代理；插件不直接访问 npm。
 
 ### 点击「通过宿主更新到 v…」失败或页面中断
