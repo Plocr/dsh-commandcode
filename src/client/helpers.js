@@ -182,7 +182,8 @@
         'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
         'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
         'retriesStarted', 'retryDelayMs', 'retryWaitMs', 'streamSpanSamples', 'streamSpanTotalMs',
-        'streamSpanMaxMs', 'successRate']
+        'streamSpanMaxMs', 'successRate', 'pricingCapturedAt', 'pricingAgeDays', 'pricingStale',
+        'pricingStaleAfterDays']
       const cell = (value) => {
         if (value === undefined || value === null) return ''
         const text = String(value)
@@ -191,6 +192,11 @@
       if (report === null || typeof report !== 'object') return columns.join(',')
       const pricing = report.pricing !== null && typeof report.pricing === 'object' ? report.pricing : {}
       const priceStatus = typeof pricing.status === 'string' ? pricing.status : 'unavailable'
+      const priceDate = Number.isFinite(pricing.evidenceAt) ? new Date(pricing.evidenceAt) : undefined
+      const pricingCapturedAt = priceDate !== undefined && !Number.isNaN(priceDate.getTime()) ? priceDate.toISOString() : ''
+      const pricingAgeDays = Number.isFinite(pricing.ageDays) ? pricing.ageDays : ''
+      const pricingStale = typeof pricing.stale === 'boolean' ? String(pricing.stale) : ''
+      const pricingStaleAfterDays = Number.isFinite(pricing.staleAfterDays) ? pricing.staleAfterDays : ''
       const pricedCount = Number.isFinite(pricing.pricedSamples) ? pricing.pricedSamples : undefined
       const unpricedCount = Number.isFinite(pricing.unpricedSamples) ? pricing.unpricedSamples : undefined
       const coverageText = report.coverage !== null && typeof report.coverage === 'object'
@@ -206,7 +212,8 @@
         line.push(fields.cost, fields.costKind ?? 'unknown', fields.unpricedSamples, fields.share, priceStatus,
           fields.coverage, generatedAt, fields.outcome, fields.errorCode, fields.httpStatus,
           fields.retriesScheduled, fields.retriesStarted, fields.retryDelayMs, fields.retryWaitMs,
-          fields.streamSpanSamples, fields.streamSpanTotalMs, fields.streamSpanMaxMs, fields.successRate)
+          fields.streamSpanSamples, fields.streamSpanTotalMs, fields.streamSpanMaxMs, fields.successRate,
+          pricingCapturedAt, pricingAgeDays, pricingStale, pricingStaleAfterDays)
         rows.push(line.map(cell).join(','))
       }
       const copyTokens = (target, entry) => {

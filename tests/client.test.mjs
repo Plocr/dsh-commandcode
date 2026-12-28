@@ -1126,7 +1126,10 @@ describe('pure helpers and copy', () => {
       branches: [{ id: 'root', role: 'main', ...base }],
       byDay: [{ date: '2026-12-28', ...base }],
       byTurn: [{ branchId: 'root', turn: 3, role: 'main', ...base }],
-      pricing: { status: 'partial', pricedSamples: 2, unpricedSamples: 1 },
+      pricing: {
+        status: 'partial', pricedSamples: 2, unpricedSamples: 1,
+        evidenceAt: Date.UTC(2026, 11, 1, 12, 0, 0), stale: true, ageDays: 27, staleAfterDays: 14,
+      },
       coverage: { complete: false },
       analytics: {
         outcomes: { total: 4, success: 1, failed: 1, aborted: 1, unknown: 1, successRate: 0.25 },
@@ -1149,13 +1152,18 @@ describe('pure helpers and copy', () => {
       'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
       'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
       'retriesStarted', 'retryDelayMs', 'retryWaitMs', 'streamSpanSamples', 'streamSpanTotalMs',
-      'streamSpanMaxMs', 'successRate'])
+      'streamSpanMaxMs', 'successRate', 'pricingCapturedAt', 'pricingAgeDays', 'pricingStale',
+      'pricingStaleAfterDays'])
     assert.equal(value(lines[1], 'scope'), 'total')
     assert.equal(value(lines[1], 'estimatedCostUsd'), '0.5')
     assert.equal(value(lines[1], 'costKind'), 'estimated-partial')
     assert.equal(value(lines[1], 'unpricedSamples'), '1')
     assert.equal(value(lines[1], 'coverageComplete'), 'false')
     assert.equal(value(lines[1], 'generatedAt'), '2026-12-28T04:00:00.000Z')
+    assert.equal(value(lines[1], 'pricingCapturedAt'), '2026-12-01T12:00:00.000Z')
+    assert.equal(value(lines[1], 'pricingAgeDays'), '27')
+    assert.equal(value(lines[1], 'pricingStale'), 'true')
+    assert.equal(value(lines[1], 'pricingStaleAfterDays'), '14')
     assert.ok(lines.some((line) => line.startsWith('period,7d,')))
     assert.ok(lines.some((line) => line.startsWith('model,commandcode-goat-autosync/m1,')))
     assert.ok(lines.some((line) => line.startsWith('session,root,')))

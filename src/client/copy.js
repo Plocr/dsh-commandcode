@@ -62,6 +62,10 @@
       taskPricingUnavailable: '目录没有提供可靠的逐 Token 美元价格，因此只显示实际 Token，不编造金额。',
       taskPricingEstimated: '≈ 费用按官方目录 Token 单价估算，并按调用时间应用长上下文阶梯与高峰/平时价；这是估算，不是账单实收。',
       taskPricingPartial: '≈ 费用只统计能按目录定价的调用；其余 Token 已计入总量，但未计入金额。',
+      taskPricingEvidence: (date, age) => `本次估算使用的目录价格抓取于 ${date}（约 ${age} 天前）。`,
+      taskPricingEvidenceStale: (date, age, days) => date
+        ? `本次估算使用的目录价格抓取于 ${date}（约 ${age} 天前），已超过 ${days} 天新鲜度窗口，可能已过期；请刷新模型目录后再参考金额。`
+        : '本次估算的目录价格缺少抓取时间，无法确认是否有效，可能已过期。',
       taskCostPartial: '部分调用未定价',
       taskOutcomes: '调用结果',
       taskOutcomeSummary: (success, failed, aborted, unknown, rate) => `成功 ${success} · 失败 ${failed} · 中断 ${aborted} · 未知 ${unknown}${rate === undefined ? '' : ` · 成功率 ${rate}`}`,
@@ -593,6 +597,10 @@
       taskPricingUnavailable: 'The catalog has no reliable per-token USD prices, so only measured tokens are shown; no amount is invented.',
       taskPricingEstimated: '≈ cost is estimated from official catalog token rates, applying long-context tiers and peak/off-peak rates at each call time. It is not an actual invoice.',
       taskPricingPartial: '≈ cost covers only calls that could be priced from the catalog; unpriced tokens remain in the token total but not in the amount.',
+      taskPricingEvidence: (date, age) => `The catalog price evidence used for this estimate was captured ${date} (about ${age} days ago).`,
+      taskPricingEvidenceStale: (date, age, days) => date
+        ? `The catalog price evidence used for this estimate was captured ${date} (about ${age} days ago), beyond the ${days}-day freshness window and possibly outdated; refresh the model catalog before relying on the amount.`
+        : 'The catalog price evidence used for this estimate has no capture time, so its freshness is unknown and it may be outdated.',
       taskCostPartial: 'some calls unpriced',
       taskOutcomes: 'Call outcomes',
       taskOutcomeSummary: (success, failed, aborted, unknown, rate) => `Success ${success} · Failed ${failed} · Aborted ${aborted} · Unknown ${unknown}${rate === undefined ? '' : ` · Success rate ${rate}`}`,

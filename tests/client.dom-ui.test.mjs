@@ -452,7 +452,11 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
         { id: 'child', role: 'subagent', totalTokens: 100, share: 100 / 235, unreportedCalls: 0 },
       ],
       byKind: [], coverage: { complete: false }, gaps: [{ code: 'session-read-failed', sessionId: 'gone', role: 'subagent' }],
-      pricing: { status: 'unavailable', complete: false }, privacy: { stored: false }, timeRange: { from: 1, to: 2 },
+      pricing: {
+        status: 'unavailable', complete: false, evidenceAt: Date.UTC(2026, 11, 1, 12, 0, 0),
+        stale: true, ageDays: 27, staleAfterDays: 14,
+      },
+      privacy: { stored: false }, timeRange: { from: 1, to: 2 },
       analytics: {
         outcomes: { total: 4, success: 1, failed: 1, aborted: 1, unknown: 1, successRate: 0.25 },
         errors: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }],
@@ -497,6 +501,10 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.match(analyticsRegion.textContent, /已计划 2 · 已开始 1 · 计划等待 3s · 实测等待 2s/)
     assert.match(analyticsRegion.textContent, /provider-a · 计划 2 · 开始 1 · 计划等待 3s · 实测 2s/)
     assert.match(analyticsRegion.textContent, /流记录跨度：平均 700ms · 最大 600ms · 3 个样本（首条持久化流记录到终态事件，不是完整请求延迟）/)
+    const pricingStale = region.querySelector('[data-ccg-session-pricing-stale]')
+    assert.ok(pricingStale)
+    assert.equal(pricingStale.getAttribute('role'), 'status')
+    assert.match(pricingStale.textContent, /抓取于 2026-12-01（约 27 天前），已超过 14 天新鲜度窗口/)
     assert.match(region.textContent, /目录没有提供可靠的逐 Token 美元价格/)
     assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
     const before = calls.filter((call) => call.path === '/session-usage').length

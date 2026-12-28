@@ -33,6 +33,9 @@ no conversation text is read into the report or exported.
 - Session usage panel
   - shows up to the latest 14 UTC date aggregates and first 16 session-turn
     aggregates inside the existing details disclosure;
+  - shows the catalog capture date used for the estimate; when the evidence
+    is missing or older than the 14-day window it renders a stale-price
+    warning instead of silently presenting the estimate as current;
   - adds an **Export CSV** button and downloads
     `commandcode-session-usage-<sessionId>.csv`.
 - `sessionUsageCsv(report)` (client helper)
@@ -46,6 +49,9 @@ no conversation text is read into the report or exported.
   - adds columns for outcome, error code, HTTP status, scheduled/started
     retries, scheduled/observed wait, stream-span samples/total/max and
     success rate; absent values remain empty;
+  - adds `pricingCapturedAt`, `pricingAgeDays`, `pricingStale` and
+    `pricingStaleAfterDays` so every exported estimate row identifies the
+    dated catalog snapshot and its freshness;
   - RFC-4180 quotes cells containing commas/quotes/newlines and prepends a
     UTF-8 BOM in the downloaded file.
 
@@ -66,9 +72,9 @@ no conversation text is read into the report or exported.
 - **Real vendor-billed cost**: only estimates from the captured model catalog
   are available. There is no actual-charge source.
 - **Time-range UI beyond 7/30/90 days** and arbitrary date filtering: not built.
-- **Price snapshot in the cost CSV**: the model page now has a 14-day
-  freshness warning, but the session-usage report/CSV does not yet include a
-  catalog capture timestamp or freshness status.
+- **Automatic snapshot repair**: the cost report carries the dated evidence
+  and freshness status, but it still does not refetch or repair a stale
+  catalog snapshot in the background.
 
 ## Future data model
 

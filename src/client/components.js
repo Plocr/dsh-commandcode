@@ -2903,6 +2903,9 @@
       const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
   const gaps = Array.isArray(report?.gaps) ? report.gaps : []
   const pricing = report?.pricing
+  const pricingDate = pricing !== undefined && Number.isFinite(pricing.evidenceAt) ? new Date(pricing.evidenceAt) : undefined
+  const pricingEvidenceDate = pricingDate !== undefined && !Number.isNaN(pricingDate.getTime())
+    ? pricingDate.toISOString().slice(0, 10) : ''
   const analytics = report?.analytics !== null && typeof report?.analytics === 'object' ? report.analytics : undefined
   const outcomes = analytics?.outcomes
   const outcomeErrors = Array.isArray(analytics?.errors) ? analytics.errors : []
@@ -3019,6 +3022,15 @@
                   streamSpan !== undefined && streamSpan.samples > 0
                     ? h('p', { className: 'ccg-hint' }, t.taskStreamSpan(durationMs(streamSpan.averageMs), durationMs(streamSpan.maxMs), tokenValue(streamSpan.samples)))
                     : null) : null,
+                pricing?.stale === true
+                  ? h('p', { className: 'ccg-warnText', role: 'status', 'data-ccg-session-pricing-stale': true },
+                    t.taskPricingEvidenceStale(pricingEvidenceDate,
+                      Number.isFinite(pricing.ageDays) ? pricing.ageDays : '—',
+                      Number.isFinite(pricing.staleAfterDays) ? pricing.staleAfterDays : 14))
+                  : pricingEvidenceDate === '' ? null
+                    : h('p', { className: 'ccg-hint', 'data-ccg-session-pricing-captured': true },
+                      t.taskPricingEvidence(pricingEvidenceDate,
+                        Number.isFinite(pricing.ageDays) ? pricing.ageDays : '—')),
                 h('p', { className: 'ccg-hint' }, pricing?.status === 'estimated' || pricing?.status === 'partial'
                   ? (pricing.status === 'partial' ? t.taskPricingPartial : t.taskPricingEstimated) : t.taskPricingUnavailable)))]
       )
