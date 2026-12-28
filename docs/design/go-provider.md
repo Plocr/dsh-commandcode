@@ -1,8 +1,9 @@
 # commandcode-go provider adapter prototype (post-0.15)
 
-Status: **isolated adapter prototype with fake-stream tests; not registered
-with DSH yet.** This work continues the P1 gap left after the 0.15.0 release.
-No real Command Code Go account or network request was used.
+Status: **host-side runtime wiring and fake-stream tests are in place on
+post-0.15 main; no consent UI, no verified Go model catalog and no real Go
+account request yet.** The route stays unregistered by default in shipped
+0.15.0. This work continues the P1 gap left after that release.
 
 ## Implemented files
 
@@ -13,6 +14,13 @@ No real Command Code Go account or network request was used.
   allows a confirmed Go account, and disposes it on non-Go/unknown accounts,
   consent withdrawal, kill switch, failed persistence, or runtime disposal.
   It returns visible/allowed/registered/reason status for a future consent UI.
+- `lib/index.js` (post-0.15 main) — imports the runtime, adds the
+  `goCompatKillSwitch` config field (default off, not portable), persists guard
+  state in the profile state under `goCompat`, reads the account from the
+  existing usage reader, resolves the key only through the existing credential
+  resolver, exposes `go-compat` `status`/`enable`/`disable`/`kill-switch`
+  manage operations, and probes the saved state on `ctx.inject(['llm'])`.
+  The model catalog is deliberately empty until verified Go models are wired.
 - `tests/go-provider.test.mjs` — 8 tests using a fake fetch, fake NDJSON
   streams, fake timers and the real `lib/go-compatibility.js` guard/helpers.
 - `tests/go-runtime.test.mjs` — 7 lifecycle tests with a fake `llm` service:
@@ -21,8 +29,9 @@ No real Command Code Go account or network request was used.
 - `docs/design/provider-integration.md` — live host extension points found
   with `cordis_inspect` and the multi-account follow-up design.
 
-The prototype and runtime controller are **not imported by `lib/index.js`**;
-consent UI/profile persistence still have to be wired deliberately.
+The runtime is imported by `lib/index.js`, but **there is no client UI yet**:
+the manage operations are only reachable by direct bridge calls and the route
+has no usable model catalog. It must stay default-off until both are complete.
 
 ## Verified DSH 0.4.0-rc.1 adapter contract
 
@@ -73,9 +82,10 @@ The base `LlmAdapter` supplies `providerInfo`, `providerRetryPolicy`,
 
 ## Remaining work before runtime availability
 
-1. Wire `createGoRuntime` inside `apply` via `ctx.inject(['llm'])`, pass the
-   real account reader/credential resolver/model catalog and profile-backed
-   `saveState`, and call `refresh()` on account/config changes or unload.
+1. Finish runtime wiring: the account reader/credential resolver/profile
+   `saveState` and `ctx.inject(['llm'])` probe are in place. Add automatic
+   refresh when usage/account changes or keys clear, and wire a **verified**
+   Go model catalog (currently `models: () => []`, intentionally unusable).
 2. Render the explicit consent
    (unchecked by default, risks and non-official status), version-change
    re-consent, the experimental-mode status strip/panel marker and the

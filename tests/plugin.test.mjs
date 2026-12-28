@@ -2066,3 +2066,33 @@ describe('the bridge fence', () => {
     assert.equal(res.statusCode, 401)
   })
 })
+
+describe('Go experimental compatibility host wiring', () => {
+  it('keeps the kill switch default-off and normalizes its explicit boolean', () => {
+    const defaults = normalizeConfig(Config({}))
+    assert.equal(defaults.goCompatKillSwitch, false)
+    assert.equal(normalizeConfig(Config({ goCompatKillSwitch: true })).goCompatKillSwitch, true)
+    assert.equal(normalizeConfig({ goCompatKillSwitch: 'yes' }).goCompatKillSwitch, false)
+  })
+
+  it('returns a default-off status through the bridge without registering a provider or requiring a key', async () => {
+    const settings = mockSettings()
+    const webServer = mockWebServer()
+    const { ctx } = mockContext({ settings, webServer })
+    apply(ctx, Config({ autoSync: false }))
+    const route = webServer.state.routes.find((entry) => entry.path.endsWith('/manage'))
+    assert.ok(route)
+    const res = bridgeResponse()
+    await withFetch(async () => { throw new TypeError('offline') }, () => route.handler(
+      bridgeRequest({ action: 'go-compat', op: 'status' }), res, OWNER_PEER,
+    ))
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body)
+    assert.equal(body.ok, true)
+    assert.equal(body.value.go.registered, false)
+    assert.equal(body.value.go.allowed, false)
+    assert.equal(body.value.go.visible, false)
+    assert.match(body.value.go.reason, /account-unavailable|consent-required|not-go|account-unconfirmed/)
+    assert.equal(JSON.stringify(body).includes('sk-'), false)
+  })
+})
