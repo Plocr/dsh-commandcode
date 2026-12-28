@@ -479,6 +479,13 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
         { date: '2026-12-24', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, totalTokens: 50 },
         { date: '2026-12-28', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, totalTokens: 10 },
       ],
+      byHour: [
+        { hour: '2026-12-24T08:00Z', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, totalTokens: 50 },
+        { hour: '2026-12-28T09:00Z', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, totalTokens: 10 },
+      ],
+      byMinute: [
+        { minute: '2026-12-28T09:07Z', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, totalTokens: 10 },
+      ],
       byDayModel: [
         { date: '2026-12-20', provider: 'p', model: 'old', totalTokens: 100, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5 },
         { date: '2026-12-24', provider: 'p', model: 'm1', totalTokens: 50, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
@@ -558,6 +565,13 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.match(region.textContent, /任务 Token 145/)
     assert.match(region.textContent, /commandcode-goat-autosync\/deepseek-v4 · 135 · 占比 57%/)
     assert.match(region.textContent, /子代理 \/ 团队 · child · 100 · 占比 43%/)
+    const hourRegion = region.querySelector('[data-ccg-session-hours]')
+    assert.ok(hourRegion)
+    assert.match(hourRegion.textContent, /2026-12-24T08:00Z · 50 · 未估算（缺少逐 Token 定价）/)
+    assert.match(hourRegion.textContent, /2026-12-28T09:00Z · 10 · ≈ \$0\.1000/)
+    const minuteRegion = region.querySelector('[data-ccg-session-minutes]')
+    assert.ok(minuteRegion)
+    assert.match(minuteRegion.textContent, /2026-12-28T09:07Z · 10 · ≈ \$0\.1000/)
     const analyticsRegion = region.querySelector('[data-ccg-session-analytics]')
     assert.ok(analyticsRegion)
     assert.match(analyticsRegion.textContent, /成功 1 · 失败 1 · 中断 1 · 未知 1 · 成功率 25%/)
@@ -583,6 +597,12 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     const rangeSummary = region.querySelector('[data-ccg-session-range-summary]')
     assert.equal(rangeSummary.getAttribute('role'), 'status')
     assert.match(rangeSummary.textContent, /自定义范围 2026-12-24 至 2026-12-28 · 2 天 · Token 60 · 样本 2 · ≈ \$0\.1000 · 部分调用未定价/)
+    const rangePeriod = region.querySelector('[data-ccg-session-period]')
+    assert.ok(rangePeriod)
+    assert.equal(rangePeriod.getAttribute('data-ccg-session-period'), 'range')
+    assert.match(rangePeriod.textContent, /任务 Token 60/)
+    assert.match(rangePeriod.querySelector('[data-ccg-session-range-period]').textContent,
+      /窗口 2026-12-24 至 2026-12-28（UTC 日历日，含首尾）/)
     assert.match(region.querySelector('[data-ccg-session-range-outcomes]').textContent,
       /成功 1 · 失败 1 · 中断 0 · 未知 0 · 成功率 50%/)
     assert.match(region.querySelector('[data-ccg-session-range-retries]').textContent,
@@ -602,6 +622,9 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.equal(fromInput.value, '')
     assert.equal(toInput.value, '')
     assert.equal(within(region).queryByRole('button', { name: '导出范围 CSV' }), null)
+    assert.equal(region.querySelector('[data-ccg-session-range-period]'), null)
+    assert.equal(region.querySelector('[data-ccg-session-period]').getAttribute('data-ccg-session-period'), 'report')
+    assert.match(region.querySelector('[data-ccg-session-period]').textContent, /任务 Token 145/)
     assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
     const before = calls.filter((call) => call.path === '/session-usage').length
     await user.click(within(region).getByRole('button', { name: '刷新任务用量' }))
@@ -2038,24 +2061,34 @@ describe('real React DOM: management pages', () => {
   it('shows structured deal and plan labels, a peak countdown and a stale price snapshot warning', async () => {
     const user = userEvent.setup({ document: win.document })
     const staleAt = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const activeUntil = Date.now() + 2 * 60 * 60 * 1000
     const state = {
       ...EMPTY_STATE,
       pricingContext: {
         plan: 'goat', currency: 'USD', capturedAt: staleAt, staleAfterDays: 14,
         stale: true, ageDays: 27,
       },
-      models: [{
-        id: 'discount/model', name: 'Discount · 50% off', route: 'openai', published: true, selected: true,
-        pricing: {
-          base: { input: 0.5, output: 2, cacheRead: 0.1, cacheWrite: 0.5 },
-          deal: { label: '50% off', free: false, discountPercent: 50, term: 'until further notice' },
-          requiredPlan: 'Pro',
+      models: [
+        {
+          id: 'discount/model', name: 'Discount · 50% off', route: 'openai', published: true, selected: true,
+          pricing: {
+            base: { input: 0.5, output: 2, cacheRead: 0.1, cacheWrite: 0.5 },
+            deal: { label: '50% off', free: false, discountPercent: 50, term: 'until further notice', expiresAt: activeUntil },
+            requiredPlan: 'Pro',
+          },
+          quotaRate: {
+            kind: 'paid', multiplier: 0.5, baseMultiplier: 0.5, peakMultiplier: 1, isPeak: false,
+            peakKnown: true, monthlyValue: 100, nextPeakChangeAt: Date.now() + 90 * 60 * 1000,
+          },
         },
-        quotaRate: {
-          kind: 'paid', multiplier: 0.5, baseMultiplier: 0.5, peakMultiplier: 1, isPeak: false,
-          peakKnown: true, monthlyValue: 100, nextPeakChangeAt: Date.now() + 90 * 60 * 1000,
+        {
+          id: 'expired/model', name: 'Expired deal model', route: 'openai', published: true, selected: true,
+          pricing: {
+            base: { input: 0.5, output: 2, cacheRead: 0.1, cacheWrite: 0.5 },
+            deal: { label: '60% off', free: true, discountPercent: 60, term: 'while stocks last', expiresAt: Date.now() - 60_000 },
+          },
         },
-      }],
+      ],
     }
     await mountDom({
       handler: (path, body) => path === '/describe' ? DESCRIBE
@@ -2073,6 +2106,11 @@ describe('real React DOM: management pages', () => {
     const deal = within(row).getByText('50% off')
     assert.equal(deal.getAttribute('data-ccg-model-deal'), 'true')
     assert.match(deal.getAttribute('title'), /until further notice/)
+    assert.match(deal.getAttribute('title'), /有效至 \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/)
+    const expiredRow = within(region).getByText('Expired deal model').closest('[data-model-row]')
+    assert.equal(within(expiredRow).queryByText('60% off'), null, 'an explicitly expired deal is not advertised as current')
+    assert.equal(expiredRow.querySelector('[data-ccg-model-deal]'), null)
+    assert.equal(within(expiredRow).queryByText('FREE'), null)
     const plan = within(row).getByText('需 Pro 档')
     assert.equal(plan.getAttribute('data-ccg-model-plan'), 'Pro')
     assert.match(plan.getAttribute('title'), /至少需要 Pro 档位/)

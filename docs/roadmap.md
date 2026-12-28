@@ -4,7 +4,7 @@
 
 ## 0.15.0（当前版本：已落地范围）
 
-0.15.0 把 dsh-go 原生用量/档位操作做精简，并补上分发、更新、ZDR 与信任文档。**0.15.0 已于 2026-12-28 发布**（GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)）；本地最终 tarball 隔离宿主验证已通过，GitHub Actions 的 main CI 与 tag Release workflow 均全绿；**真实 Desktop 会话 0.15 复验仍未做（待验证）**；**Android 真机 0.15 复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3，未输入真实 Key 的范围见 [Android 真机复验](design/android-verification.md)），不沿用 0.14 的通过结论（见 [compatibility](compatibility.md)）。
+0.15.0 把 dsh-go 原生用量/档位操作做精简，并补上分发、更新、ZDR 与信任文档。**0.15.0 已于 2026-12-28 发布**（GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)）；本地最终 tarball 隔离宿主验证已通过，GitHub Actions 的 main CI 与 tag Release workflow 均全绿；**真实 Desktop 会话 0.15 复验仍未做（待验证）**；**Android 真机 0.15 复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3；后续使用用户提供的真实 GOAT Key 验证保存、保存后刷新、真实账户用量与重启持久化；浏览器授权/真实账单/Go 订阅/Key 撤销仍未覆盖，见 [Android 真机复验](design/android-verification.md)），不沿用 0.14 的通过结论（见 [compatibility](compatibility.md)）。
 
 - [x] **dsh-go 精简用量面板**（已落地）：`cc-usage-panel` 一行 3 个额度百分比 +「额度明细 · 积分」3 行 + 本期调用/Token/成本 3 块指标 + 单行页脚，只保留「模型与档位」「刷新用量」两个动作；`cc-usage-panel` 增加 `plugin` placement（插件详情、对话页签、全部功能）。
 - [x] **dsh-go 原生「模型与档位」面板 `cc-models`**（已落地）：GOAT / Pro / Max 切换、已选/已发布计数、自动同步状态、「同步 / 发布模型」、「打开模型页」；切档保存 `plan`，发布调用既有同步流程，失败不改当前对话模型。
@@ -16,22 +16,21 @@
 - [x] **本地最终包验证（隔离宿主与官方检查）**：离线 **796 tests / 114 suites / 796 pass**；DSH 0.4.0-rc.1 `node scripts/verify-host.mjs --packed --keep` **58 项通过**；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 **21 项通过**；dsh-go 官方检查器中英文各 **10 views / 0 fatal / 4 原生贡献**，试验宿主动作通过。本地隔离宿主验证不是真实 Desktop 会话或真机；Actions runner 结果另见上条。
 - [x] **公开信任与设计文档**：英文 `DETAIL`、兼容矩阵、隐私数据流、FAQ、故障排查、实验特性、版本策略、路线图、CONTRIBUTING、SECURITY、issue/PR 模板；新增 `docs/design/{host-updates,multi-account,go-compat,zdr}.md` 与 [reliability](reliability.md)。
 
-## 基础模块已实现，但未接线（0.15.0 不可作为运行时功能）
+## 0.15.0 发布包未交付的实验/基础项（post-0.15 main 进度）
 
 | 方向 | 当前状态 | 说明 |
 | --- | --- | --- |
-| 多账号 | **基础模块已实现，接线未完成** | `lib/account-pool.js` 实现有序凭据引用、按模型资格/优先级固定路由、429/quota 冷却、401/403 未授权、显式恢复、重复请求选择保护、切换原因与安全序列化；29 项单测通过。**未接入 `llm-pi-ai` 或请求主路径**，运行时仍是单账号；真实验证待接线后。详见 [design/multi-account](design/multi-account.md)。 |
-| Go 档位实验兼容 | **基础模块已实现，provider 集成未完成** | `lib/go-compatibility.js` 基于官方 `command-code@1.100.3` 静态核实：`/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、识别 `individual-go-v1`；守门/显式同意/三版本重确认/kill switch/默认关闭；20 项单测通过。**没有注册独立 `commandcode-go` provider，也未接入正常请求或付费套餐路径；真实 Go 账户验收未执行**。非官方，可能违反上游条款。详见 [design/go-compat](design/go-compat.md) 与 [experimental](experimental.md)。 |
+| 多账号 | **宿主集成原型完成，默认关闭；无 UI/双账号真实验收** | `lib/account-pool.js` 纯池 + `lib/multi-account-router.js` 隔离组合流 + 新增 `lib/multi-account-host.js` 默认关闭 opt-in 宿主接线（`piAiProviders` 内部账号路由、`commandcode-pool` 组合 adapter、首包前 429/quota/AUTH 换号、失败 usage 丢弃、输出后不重放、SERVER 不重试、凭据缺失零上游、对账清理、`/manage` account-pool actions 与持久化）；新增 9 项集成测试，相关 112 项通过。仍无账号池 UI、仅复制首选协议 profile、内部路由会出现在宿主目录、usage/probe 仍单 key、真实双账号网关 429/quota/AUTH 未验收。详见 [design/multi-account](design/multi-account.md)。 |
+| Go 档位实验兼容 | **默认关闭原型已接线；无经验证模型目录/真实 Go 账户验收** | `lib/go-compatibility.js`（静态核实 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1`；20 项单测）+ `lib/go-provider.js` adapter（fake-fetch 测试）+ `lib/go-runtime.js` 注册注销生命周期 + `lib/index.js` manage/kill switch/设置页同意 + 仅设置页 UI 已接线。**模型目录仍为空（`models:()=>[]` / `modelCatalogReady:false`）、设置页启用被门禁禁用；无经验证 Go 模型目录、无真实 `/v1/generate`/Go 订阅验收；当前真实 GOAT 账户被判非 Go**。非官方，可能违反上游条款。详见 [design/go-compat](design/go-compat.md)、[go-provider](design/go-provider.md) 与 [experimental](experimental.md)。 |
 
-## 仍未实现（0.15.0 未交付，继续规划）
+## 0.15.0 发布包未交付、post-0.15 main 已推进/剩余（继续规划）
 
-- **成本分析新增维度与 CSV 导出**：按日期/账号/轮次的新维度、耗时与失败/重试统计、CSV 导出未实现；现有「会话用量」仅保留按模型与 7/30/90 天窗口的只读 Token/估算成本汇总，不采集对话正文。
-- **价格快照自动过期检查**：未实现，仍使用带抓取日期的快照。
-- **TUI**：未实现；当前只有 DSH Web/Desktop 工作区与 dsh-go 原生面板。
-- **跨协议 Vision 审计**：未实现。
-- **P2 截图 / 视频 / 无障碍**：未实现。
-- **npm 正式分发**：`npm view dsh-commandcode` 实际为 **0.3.0**、维护者 **`code_tin`**（另一个项目）；`@plocr/dsh-commandcode` 为 **404**；`npm whoami` 为 **ENEEDAUTH**，NPM_TOKEN、包名归属与 `@plocr` scope 权属未确认。0.15.0 已于 2026-12-28 通过 GitHub Release 发布，但**未发布 npm 包**（tag workflow 的 npm job 虽 success 但实际 skip，无假发布）；当前 GitHub/tgz 安装只能只读检查 + 手动 tgz/GitHub 引用升级。
-- **宿主与设备验证扩展**：0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI（run `52197020355`）与 tag Release workflow（run `52198160587`）已通过；**真实 Desktop 会话 0.15 复验仍待验证**；Android 真机 0.15 复验已在发布后补做（vivo V2324A / Android 17 / dsh-go 2.3.3，未输入真实 Key 的边界见 [Android 真机复验](design/android-verification.md)）；后续扩展 DSH 0.4 后续/0.5 预发布适配与更多 dsh-go 机型/版本（见 [compatibility](compatibility.md)）。
+- **成本/模型分析**：post-0.15 main 已实现 byDay/byTurn/byHour（byMinute opt-in）、范围 periods、范围/CSV 行、events/unreportedCalls、outcome/error/retry/streamSpan、价格快照 freshness/14天提示与未知 schedule 修复；仍缺账户维度（事件无 serving-account）、真实请求延迟/TTFB（仅流记录跨度）、实际账单费用、`byMinute` host 接线、自动后台快照重抓、当前目录 `deal.expiresAt` 与节假日/特殊价格规则。
+- **TUI**：post-0.15 main 已实现 `commandcode-tui`（只读、env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 宿主集成未做。
+- **跨协议 Vision 审计**：post-0.15 main 已有三协议图片预算/能力测试、Go 图片前置拒绝、内联 MIME/严格 base64 校验；真实图片端到端与 Go CLI 图片路径未验收。
+- **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（每个主题 65 项检查，0 WCAG A/AA 违规，仍有 6 条 best-practice/8 节点建议与 color-contrast incomplete）；仍缺真实读屏、Web 宿主视频、onboarding 完成率、dsh-market 更新与人工 WCAG 全扫描。
+- **npm 正式分发**：`dsh-commandcode@0.3.0` 属 `code_tin` 的另一个项目；`@plocr/dsh-commandcode` 与 `dsh-commandcode-goat` 均 **404**；`npm whoami` 为 **ENEEDAUTH**，NPM_TOKEN 未配置。用户已接受 `@plocr/dsh-commandcode` 名称；需先注册 npm 账号/拥有 `@plocr` scope 或组织，登录并生成发布 token，在 GitHub 配置 `NPM_TOKEN`，再改包名/publishConfig 与做真实发布验证。
+- **宿主与设备验证扩展**：0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI（run `52197020355`）与 tag Release workflow（run `52198160587`）已通过；**真实 Desktop 会话 0.15 复验仍待验证**；Android 真机 0.15 复验已在发布后补做（vivo V2324A / Android 17 / dsh-go 2.3.3；真实 GOAT Key 保存/刷新/账户用量/重启持久化见 [Android 真机复验](design/android-verification.md)，仍未覆盖浏览器授权/真实账单/Go 订阅/Key 撤销）；后续扩展 DSH 0.4 后续/0.5 预发布适配与更多 dsh-go 机型/版本（见 [compatibility](compatibility.md)）。
 - **dsh-go 上游设置页跟进**：跟进 [dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)，修复后验证标准 `apiKey` 字段渲染；当前继续用原生「新手引导」。
 
 ## 非目标

@@ -177,6 +177,49 @@
       return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
     }
 
+    /** Shift a validated UTC calendar day without touching local time. */
+    const sessionUsageAddDays = (day, offset) => {
+      const date = new Date(`${day}T00:00:00.000Z`)
+      date.setUTCDate(date.getUTCDate() + offset)
+      return date.toISOString().slice(0, 10)
+    }
+
+    /**
+     * Sum selected daily usage rows. All-unpriced selections keep
+     * `estimatedCostUsd` absent/undefined rather than claiming a zero amount.
+     */
+    const sessionUsageDayTotals = (entries) => {
+      const sum = (field) => entries.reduce((total, entry) => total + (Number.isFinite(entry[field]) ? entry[field] : 0), 0)
+      const samples = sum('samples')
+      const unpricedSamples = sum('unpricedSamples')
+      const pricedSamples = Math.max(samples - unpricedSamples, 0)
+      return {
+        samples, unpricedSamples, pricedSamples,
+        inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'),
+        cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'),
+        reasoningTokens: sum('reasoningTokens'), totalTokens: sum('totalTokens'),
+        estimatedCostUsd: pricedSamples > 0 ? sum('estimatedCostUsd') : undefined,
+      }
+    }
+
+    /**
+     * 7/30/90-day windows for a custom range, expressed as inclusive UTC
+     * calendar days ending at `anchor` (the range end, or its latest selected
+     * day when the end is open). Each window is further intersected with the
+     * already-filtered range entries. Missing/unpriced cost stays unknown.
+     */
+    const sessionUsageRangePeriods = (entries, anchor, rangeFrom) => {
+      const periods = {}
+      for (const days of [7, 30, 90]) {
+        const windowStart = sessionUsageAddDays(anchor, -(days - 1))
+        const from = rangeFrom !== '' && rangeFrom > windowStart ? rangeFrom : windowStart
+        const selected = entries.filter((entry) => typeof entry.date === 'string'
+          && entry.date >= windowStart && entry.date <= anchor)
+        periods[days] = { days, from, to: anchor, ...sessionUsageDayTotals(selected) }
+      }
+      return periods
+    }
+
     const aggregateSessionUsageAnalytics = (rows, start, end) => {
       if (!Array.isArray(rows)) return undefined
       const selected = rows.filter((entry) => entry !== null && typeof entry === 'object'
@@ -326,18 +369,15 @@
           }
         }
       }
-      const sum = (field) => entries.reduce((total, entry) => total + (Number.isFinite(entry[field]) ? entry[field] : 0), 0)
-      const samples = sum('samples')
-      const unpricedSamples = sum('unpricedSamples')
-      const pricedSamples = Math.max(samples - unpricedSamples, 0)
+      const totals = sessionUsageDayTotals(entries)
       const analytics = aggregateSessionUsageAnalytics(analyticsByDay, start, end)
+      const periodAnchor = end ?? (selectedDates.size > 0 ? [...selectedDates].sort().at(-1) : undefined)
       const result = {
         from: start ?? '', to: end ?? '', days: selectedDates.size,
-        samples, unpricedSamples, pricedSamples,
-        inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'),
-        cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'),
-        reasoningTokens: sum('reasoningTokens'), totalTokens: sum('totalTokens'),
-        estimatedCostUsd: pricedSamples > 0 ? sum('estimatedCostUsd') : undefined,
+        ...totals,
+        ...periodAnchor === undefined || !Array.isArray(rows) ? {} : {
+          periodAnchor, periods: sessionUsageRangePeriods(entries, periodAnchor, start ?? ''),
+        },
         ...analytics === undefined ? {} : { analytics },
       }
       if (dailyDimensions !== null && typeof dailyDimensions === 'object') {
@@ -385,10 +425,17 @@
         samples: summary.samples, unpricedSamples: unpriced,
         estimatedCostUsd: summary.estimatedCostUsd ?? 0,
       }
+      const filterTimeRows = (rows, keyName) => Array.isArray(rows) ? rows.filter((entry) => entry !== null && typeof entry === 'object'
+        && typeof entry[keyName] === 'string'
+        && (summary.from === '' || entry[keyName].slice(0, 10) >= summary.from)
+        && (summary.to === '' || entry[keyName].slice(0, 10) <= summary.to)) : []
       return {
         targetId: report.targetId, generatedAt: report.generatedAt, totals,
-        periods: {}, byModel: summary.byModel ?? [], byKind: summary.byKind ?? [],
+        periods: Array.isArray(report.byDay) && summary.periods !== undefined ? summary.periods : {},
+        ...summary.periodAnchor === undefined ? {} : { periodAnchor: summary.periodAnchor },
+        byModel: summary.byModel ?? [], byKind: summary.byKind ?? [],
         branches: summary.branches ?? [], byDay: selected, byTurn: summary.byTurn ?? [],
+        byHour: filterTimeRows(report.byHour, 'hour'), byMinute: filterTimeRows(report.byMinute, 'minute'),
         pricing: {
           ...basePricing, status, pricedSamples: priced, unpricedSamples: unpriced,
           complete: priced > 0 && unpriced === 0,
@@ -406,7 +453,8 @@
      * never a fabricated zero.
      */
     const sessionUsageCsv = (report) => {
-      const columns = ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
+      const columns = ['scope', 'key', 'date', 'hour', 'minute', 'windowFrom', 'windowTo',
+        'session', 'turn', 'role', 'provider', 'model', 'kind',
         'samples', 'events', 'unreportedCalls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
         'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
         'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
@@ -435,7 +483,8 @@
       const tokenFields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens', 'totalTokens']
       const rows = []
       const row = (scope, key, fields = {}) => {
-        const line = [scope, key, fields.date, fields.session, fields.turn, fields.role, fields.provider, fields.model, fields.kind,
+        const line = [scope, key, fields.date, fields.hour, fields.minute, fields.windowFrom, fields.windowTo,
+          fields.session, fields.turn, fields.role, fields.provider, fields.model, fields.kind,
           fields.samples, fields.events, fields.unreportedCalls]
         for (const field of tokenFields) line.push(fields[field])
         line.push(fields.cost, fields.costKind ?? 'unknown', fields.unpricedSamples, fields.share, priceStatus,
@@ -483,11 +532,23 @@
       for (const days of [7, 30, 90]) {
         const period = report.periods?.[days] ?? report.periods?.[String(days)]
         if (period === undefined) continue
-        const fields = copyTokens({ unpricedSamples: unpricedCount, coverage: coverageText }, period)
-        if (pricedCount !== undefined && pricedCount > 0 && Number.isFinite(period.estimatedCostUsd)
+        const periodUnpriced = Number.isFinite(period.unpricedSamples) ? period.unpricedSamples : unpricedCount
+        const periodSamples = Number.isFinite(period.samples) ? period.samples : undefined
+        const periodPriced = Number.isFinite(period.pricedSamples)
+          ? period.pricedSamples
+          : periodSamples !== undefined && periodUnpriced !== undefined
+            ? Math.max(periodSamples - periodUnpriced, 0)
+            : pricedCount
+        const fields = copyTokens({
+          unpricedSamples: periodUnpriced, coverage: coverageText,
+          ...Number.isFinite(period.samples) ? { samples: period.samples } : {},
+          ...typeof period.from === 'string' ? { windowFrom: period.from } : {},
+          ...typeof period.to === 'string' ? { windowTo: period.to } : {},
+        }, period)
+        if (periodPriced !== undefined && periodPriced > 0 && Number.isFinite(period.estimatedCostUsd)
           && (priceStatus === 'estimated' || priceStatus === 'partial')) {
           fields.cost = period.estimatedCostUsd
-          fields.costKind = unpricedCount !== undefined && unpricedCount > 0 ? 'estimated-partial' : 'estimated'
+          fields.costKind = periodUnpriced !== undefined && periodUnpriced > 0 ? 'estimated-partial' : 'estimated'
         }
         row('period', `${days}d`, fields)
       }
@@ -502,6 +563,12 @@
       }
       for (const entry of Array.isArray(report.byDay) ? report.byDay : []) {
         row('date', entry.date, groupFields(entry, { date: entry.date }))
+      }
+      for (const entry of Array.isArray(report.byHour) ? report.byHour : []) {
+        row('hour', entry.hour, groupFields(entry, { hour: entry.hour }))
+      }
+      for (const entry of Array.isArray(report.byMinute) ? report.byMinute : []) {
+        row('minute', entry.minute, groupFields(entry, { minute: entry.minute }))
       }
       for (const entry of Array.isArray(report.byTurn) ? report.byTurn : []) {
         row('turn', `${entry.branchId}#${entry.turn}`, groupFields(entry, {

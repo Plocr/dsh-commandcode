@@ -1198,7 +1198,8 @@ describe('pure helpers and copy', () => {
     const lines = sessionUsageCsv(report).trim().split('\n')
     const header = lines[0].split(',')
     const value = (line, name) => line.split(',')[header.indexOf(name)]
-    assert.deepEqual(header, ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
+    assert.deepEqual(header, ['scope', 'key', 'date', 'hour', 'minute', 'windowFrom', 'windowTo',
+      'session', 'turn', 'role', 'provider', 'model', 'kind',
       'samples', 'events', 'unreportedCalls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
       'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
       'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
@@ -1273,21 +1274,37 @@ describe('pure helpers and copy', () => {
       { date: '2026-12-24', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, inputTokens: 30, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 5, totalTokens: 40 },
       { date: '2026-12-28', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, inputTokens: 8, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 10 },
     ]
+    const periodsFor = (fromFor, to, totals) => Object.fromEntries([7, 30, 90].map((days) => [days, {
+      days, from: typeof fromFor === 'function' ? fromFor(days) : fromFor, to, ...totals,
+    }]))
     assert.deepEqual(sessionUsageRangeSummary(rows, '2026-12-24', '2026-12-28'), {
       from: '2026-12-24', to: '2026-12-28', days: 2, samples: 2, unpricedSamples: 1, pricedSamples: 1,
       inputTokens: 38, outputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 5,
       totalTokens: 50, estimatedCostUsd: 0.1,
+      periodAnchor: '2026-12-28',
+      periods: periodsFor('2026-12-24', '2026-12-28', {
+        samples: 2, unpricedSamples: 1, pricedSamples: 1, inputTokens: 38, outputTokens: 12, cacheReadTokens: 0,
+        cacheWriteTokens: 0, reasoningTokens: 5, totalTokens: 50, estimatedCostUsd: 0.1,
+      }),
     })
     assert.deepEqual(sessionUsageRangeSummary(rows, '', '2026-12-24'), {
       from: '', to: '2026-12-24', days: 2, samples: 3, unpricedSamples: 1, pricedSamples: 2,
       inputTokens: 100, outputTokens: 30, cacheReadTokens: 5, cacheWriteTokens: 0, reasoningTokens: 7,
       totalTokens: 135, estimatedCostUsd: 0.5,
+      periodAnchor: '2026-12-24',
+      periods: periodsFor((days) => ({ 7: '2026-12-18', 30: '2026-11-25', 90: '2026-09-26' })[days], '2026-12-24', {
+        samples: 3, unpricedSamples: 1, pricedSamples: 2, inputTokens: 100, outputTokens: 30, cacheReadTokens: 5,
+        cacheWriteTokens: 0, reasoningTokens: 7, totalTokens: 135, estimatedCostUsd: 0.5,
+      }),
     })
     assert.equal(sessionUsageRangeSummary(rows, '2026-12-25', '').totalTokens, 10)
     const onlyUnpriced = sessionUsageRangeSummary(rows, '2026-12-24', '2026-12-24')
     assert.equal(onlyUnpriced.samples, 1)
     assert.equal(onlyUnpriced.pricedSamples, 0)
     assert.equal(onlyUnpriced.estimatedCostUsd, undefined, 'all-unpriced range must not claim zero estimated cost')
+    assert.equal(onlyUnpriced.periodAnchor, '2026-12-24')
+    assert.equal(onlyUnpriced.periods[7].estimatedCostUsd, undefined,
+      'an all-unpriced range period must not claim zero estimated cost')
     const empty = sessionUsageRangeSummary([], '2027-01-01', '2027-01-31')
     assert.equal(empty.days, 0)
     assert.equal(empty.totalTokens, 0)
@@ -1323,7 +1340,16 @@ describe('pure helpers and copy', () => {
     assert.deepEqual(derived.byModel, [])
     assert.deepEqual(derived.branches, [])
     assert.deepEqual(derived.byTurn, [])
-    assert.deepEqual(derived.periods, {})
+    assert.equal(derived.periodAnchor, '2026-12-28')
+    for (const days of [7, 30, 90]) {
+      assert.equal(derived.periods[days].days, days)
+      assert.equal(derived.periods[days].from, '2026-12-24')
+      assert.equal(derived.periods[days].to, '2026-12-28')
+      assert.equal(derived.periods[days].totalTokens, 50)
+      assert.equal(derived.periods[days].samples, 2)
+      assert.equal(derived.periods[days].unpricedSamples, 1)
+      assert.equal(derived.periods[days].estimatedCostUsd, 0.1)
+    }
     assert.equal(derived.analytics, undefined)
     assert.equal(derived.totals.totalTokens, 50)
     assert.equal(derived.totals.samples, 2)
@@ -1333,20 +1359,28 @@ describe('pure helpers and copy', () => {
     const lines = sessionUsageCsv(derived).trim().split('\n')
     const header = lines[0].split(',')
     const value = (line, name) => line.split(',')[header.indexOf(name)]
-    assert.deepEqual(lines.slice(1).map((line) => line.split(',')[0]), ['total', 'date', 'date'])
+    assert.deepEqual(lines.slice(1).map((line) => line.split(',')[0]), ['total', 'period', 'period', 'period', 'date', 'date'])
     assert.equal(value(lines[1], 'totalTokens'), '50')
     assert.equal(value(lines[1], 'samples'), '2')
     assert.equal(value(lines[1], 'estimatedCostUsd'), '0.1')
     assert.equal(value(lines[1], 'costKind'), 'estimated-partial')
     assert.equal(value(lines[1], 'unpricedSamples'), '1')
     assert.equal(value(lines[1], 'pricingCapturedAt'), '2026-12-01T00:00:00.000Z')
-    assert.ok(lines[2].startsWith('date,2026-12-24,'))
-    assert.equal(value(lines[2], 'estimatedCostUsd'), '')
-    assert.equal(value(lines[2], 'costKind'), 'unknown')
-    assert.ok(lines[3].startsWith('date,2026-12-28,'))
+    assert.ok(lines[2].startsWith('period,7d,'))
+    assert.equal(value(lines[2], 'samples'), '2')
+    assert.equal(value(lines[2], 'estimatedCostUsd'), '0.1')
+    assert.equal(value(lines[2], 'costKind'), 'estimated-partial')
+    assert.equal(value(lines[2], 'windowFrom'), '2026-12-24')
+    assert.equal(value(lines[2], 'windowTo'), '2026-12-28')
+    assert.ok(lines[5].startsWith('date,2026-12-24,'))
+    assert.equal(value(lines[5], 'estimatedCostUsd'), '')
+    assert.equal(value(lines[5], 'costKind'), 'unknown')
+    assert.ok(lines[6].startsWith('date,2026-12-28,'))
     const unpriced = sessionUsageCsv(sessionUsageRangeReport(report, '2026-12-24', '2026-12-24')).trim().split('\n')
     assert.equal(value(unpriced[1], 'estimatedCostUsd'), '')
     assert.equal(value(unpriced[1], 'costKind'), 'unknown')
+    assert.equal(value(unpriced[2], 'estimatedCostUsd'), '', 'an all-unpriced period never claims zero cost')
+    assert.equal(value(unpriced[2], 'costKind'), 'unknown')
 
     const dailyAnalytics = [
       { date: '2026-12-20', outcomes: { success: 9, failed: 9, aborted: 0, unknown: 0 }, errors: [], retries: { scheduled: 1 }, streamSpan: { samples: 1, totalMs: 100, maxMs: 100 } },
@@ -1376,7 +1410,7 @@ describe('pure helpers and copy', () => {
     assert.equal(derivedAnalytics.analytics.outcomes.total, 2)
     const analyticsLines = sessionUsageCsv(derivedAnalytics).trim().split('\n')
     const analyticScopes = analyticsLines.slice(1).map((line) => line.split(',')[0])
-    assert.deepEqual(analyticScopes, ['total', 'date', 'date', 'outcome', 'outcome', 'outcome', 'outcome',
+    assert.deepEqual(analyticScopes, ['total', 'period', 'period', 'period', 'date', 'date', 'outcome', 'outcome', 'outcome', 'outcome',
       'error', 'retry', 'retry-provider', 'retry-error', 'latency'])
     assert.equal(value(analyticsLines[1], 'successRate'), '0.5')
     assert.equal(value(analyticsLines[1], 'streamSpanSamples'), '2')
@@ -1422,7 +1456,7 @@ describe('pure helpers and copy', () => {
     const dimensionReport = sessionUsageRangeReport(withDimensions, '2026-12-24', '2026-12-28')
     const dimensionCsv = sessionUsageCsv(dimensionReport).trim().split('\n')
     assert.deepEqual(dimensionCsv.slice(1).map((line) => line.split(',')[0]),
-      ['total', 'model', 'model', 'kind', 'kind', 'session', 'date', 'date', 'turn', 'turn',
+      ['total', 'period', 'period', 'period', 'model', 'model', 'kind', 'kind', 'session', 'date', 'date', 'turn', 'turn',
         'outcome', 'outcome', 'outcome', 'outcome', 'error', 'retry', 'retry-provider', 'retry-error', 'latency'])
     assert.ok(dimensionCsv.some((line) => line.startsWith('model,p/m1,')))
     assert.ok(dimensionCsv.some((line) => line.startsWith('kind,compaction,')))
@@ -1456,6 +1490,101 @@ describe('pure helpers and copy', () => {
     assert.equal(sessionUsageRangeReport(report, '2026-12-28', '2026-12-24'), undefined)
     assert.equal(sessionUsageRangeReport(report, '', ''), undefined)
     assert.equal(sessionUsageRangeReport(null, '2026-12-24', '2026-12-28'), undefined)
+  })
+
+  it('anchors custom-range periods on UTC calendar days and clips them to the selected range', async () => {
+    const { exports } = await loadBundle()
+    const { sessionUsageRangeSummary, sessionUsageRangeReport, sessionUsageCsv } = exports.__internals
+    const row = (date, totalTokens, estimatedCostUsd) => ({
+      date, samples: 1, unpricedSamples: 0, estimatedCostUsd,
+      inputTokens: Math.floor(totalTokens / 2), outputTokens: Math.ceil(totalTokens / 2),
+      cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens,
+    })
+    const rows = [
+      row('2026-11-28', 2, 1), row('2026-11-29', 4, 2), row('2026-12-21', 6, 3),
+      row('2026-12-22', 9, 4), row('2026-12-28', 10, 5),
+    ]
+    const summary = sessionUsageRangeSummary(rows, '2026-12-01', '2026-12-28')
+    assert.equal(summary.periodAnchor, '2026-12-28')
+    assert.equal(summary.periods[7].from, '2026-12-22')
+    assert.equal(summary.periods[7].to, '2026-12-28')
+    assert.equal(summary.periods[7].totalTokens, 19, '7-day window includes Dec 22 through Dec 28, not Dec 21')
+    assert.equal(summary.periods[7].samples, 2)
+    assert.equal(summary.periods[7].estimatedCostUsd, 9)
+    assert.equal(summary.periods[30].from, '2026-12-01', 'a window starting before the range is clipped to the range start')
+    assert.equal(summary.periods[30].totalTokens, 25, '30-day window covers Nov 29–Dec 28 but stays inside the selected range')
+    assert.equal(summary.periods[90].from, '2026-12-01')
+    assert.equal(summary.periods[90].totalTokens, 25, 'rows outside the selected range never enter its periods')
+    const openStart = sessionUsageRangeSummary(rows, '', '2026-12-28')
+    assert.equal(openStart.periods[7].from, '2026-12-22')
+    assert.equal(openStart.periods[30].totalTokens, 29, 'an open start admits Nov 29 inside the 30-day calendar window')
+    const openEnd = sessionUsageRangeSummary(rows, '2026-12-01', '')
+    assert.equal(openEnd.periodAnchor, '2026-12-28', 'an open end anchors on the latest selected UTC day')
+    assert.equal(openEnd.periods[7].to, '2026-12-28')
+    assert.equal(openEnd.periods[7].totalTokens, 19)
+
+    const report = {
+      targetId: 'root', generatedAt: 1, totals: {}, coverage: { complete: true },
+      pricing: { status: 'estimated', pricedSamples: 5, unpricedSamples: 0 },
+      byDay: rows,
+      byHour: [{ hour: '2026-11-28T23:00Z', totalTokens: 2, samples: 1, unpricedSamples: 0, estimatedCostUsd: 1 },
+        { hour: '2026-12-22T01:00Z', totalTokens: 9, samples: 1, unpricedSamples: 0, estimatedCostUsd: 4 }],
+      byMinute: [{ minute: '2026-12-22T01:07Z', totalTokens: 9, samples: 1, unpricedSamples: 0, estimatedCostUsd: 4 },
+        { minute: '2026-12-28T23:59Z', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 5 }],
+    }
+    const derived = sessionUsageRangeReport(report, '2026-12-01', '2026-12-28')
+    assert.equal(derived.periods[7].from, '2026-12-22')
+    assert.deepEqual(derived.byHour.map((entry) => entry.hour), ['2026-12-22T01:00Z'])
+    assert.deepEqual(derived.byMinute.map((entry) => entry.minute), ['2026-12-22T01:07Z', '2026-12-28T23:59Z'])
+    const lines = sessionUsageCsv(derived).trim().split('\n')
+    const header = lines[0].split(',')
+    const value = (line, name) => line.split(',')[header.indexOf(name)]
+    const period7 = lines.find((line) => line.startsWith('period,7d,'))
+    assert.equal(value(period7, 'windowFrom'), '2026-12-22')
+    assert.equal(value(period7, 'windowTo'), '2026-12-28')
+    assert.equal(value(period7, 'totalTokens'), '19')
+    assert.equal(value(period7, 'samples'), '2')
+    assert.equal(value(period7, 'estimatedCostUsd'), '9')
+    assert.equal(value(period7, 'costKind'), 'estimated')
+    assert.ok(lines.some((line) => line.startsWith('hour,2026-12-22T01:00Z,')))
+    assert.ok(lines.some((line) => line.startsWith('minute,2026-12-22T01:07Z,')))
+  })
+
+  it('exports UTC hour and minute usage buckets without inventing cost for unpriced buckets', async () => {
+    const { exports } = await loadBundle()
+    const { sessionUsageCsv } = exports.__internals
+    const report = {
+      targetId: 'root', generatedAt: Date.UTC(2026, 11, 28, 4, 0, 0),
+      totals: { samples: 2, totalTokens: 5, unpricedSamples: 1 },
+      pricing: { status: 'partial', pricedSamples: 1, unpricedSamples: 1 },
+      coverage: { complete: false },
+      byHour: [
+        { hour: '2026-12-28T04:00Z', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.25, totalTokens: 2,
+          inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, share: 2 / 5 },
+        { hour: '2026-12-28T05:00Z', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, totalTokens: 3,
+          inputTokens: 3, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, share: 3 / 5 },
+      ],
+      byMinute: [
+        { minute: '2026-12-28T04:07Z', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.25, totalTokens: 2,
+          inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, share: 2 / 5 },
+      ],
+    }
+    const lines = sessionUsageCsv(report).trim().split('\n')
+    const header = lines[0].split(',')
+    const value = (line, name) => line.split(',')[header.indexOf(name)]
+    const pricedHour = lines.find((line) => line.startsWith('hour,2026-12-28T04:00Z,'))
+    assert.ok(pricedHour)
+    assert.equal(value(pricedHour, 'hour'), '2026-12-28T04:00Z')
+    assert.equal(value(pricedHour, 'estimatedCostUsd'), '0.25')
+    assert.equal(value(pricedHour, 'costKind'), 'estimated')
+    const unpricedHour = lines.find((line) => line.startsWith('hour,2026-12-28T05:00Z,'))
+    assert.equal(value(unpricedHour, 'estimatedCostUsd'), '')
+    assert.equal(value(unpricedHour, 'costKind'), 'unknown')
+    assert.equal(value(unpricedHour, 'unpricedSamples'), '1')
+    const minute = lines.find((line) => line.startsWith('minute,2026-12-28T04:07Z,'))
+    assert.equal(value(minute, 'minute'), '2026-12-28T04:07Z')
+    assert.equal(value(minute, 'estimatedCostUsd'), '0.25')
+    assert.equal(value(minute, 'costKind'), 'estimated')
   })
 
   it('scales dollar tables safely and rejects unknown or invalid Max multipliers', async () => {

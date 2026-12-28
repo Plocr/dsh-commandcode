@@ -12,7 +12,7 @@
 
 ### 3. 「Go 档位」和 dsh-go 是一回事吗？
 
-不是。**dsh-go** 是社区维护的 Android 客户端，本插件为它的本机引擎提供原生状态条与面板；**Go 档位** 是已从发布功能中移除的订阅档位，当前不受支持。0.15.0 已有 `lib/go-compatibility.js` 基础模块（默认关闭、显式同意、撤销与 kill switch、基于官方 `command-code@1.100.3` 静态核实的 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别；20 项单测通过），但**没有注册独立 `commandcode-go` provider，也未接入正常请求或付费套餐路径**，真实 Go 账户验收未做。该方向是非官方的，可能违反上游条款（见 [experimental](experimental.md) 与 [设计说明](design/go-compat.md)）。
+不是。**dsh-go** 是社区维护的 Android 客户端，本插件为它的本机引擎提供原生状态条与面板；**Go 档位** 是已从发布功能中移除的订阅档位，0.15.0 发布包不支持。Post-0.15 main 已有 `lib/go-compatibility.js` + `lib/go-provider.js` + `lib/go-runtime.js` 与 `lib/index.js` 的默认关闭实验接线（显式同意、撤销与 kill switch、基于官方 `command-code@1.100.3` 的 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别；fake-fetch/runtime 测试通过）；但**模型目录仍为空（`models:()=>[]` / `modelCatalogReady:false`），设置页启用被门禁禁用，真实 `/v1/generate` 与 Go 订阅账户验收未做**，当前用户 GOAT 账户被正确判为非 Go。该方向是非官方的，可能违反上游条款（见 [experimental](experimental.md) 与 [设计说明](design/go-compat.md)）。
 
 ### 4. 我的对话内容会被插件作者看到吗？
 
@@ -88,10 +88,10 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 逐项说明：
 
 - **ZDR**：0.15.0 **已接入**，默认关闭，详见下方第 22 问。
-- **多账号**：`lib/account-pool.js` 基础模块已实现并通过 29 项测试（有序凭据引用、冷却/未授权状态、模型资格、重复选择保护），但**未接入 `llm-pi-ai` 或请求主路径**；运行时仍是每个插件配置一个活动凭据引用，需替换 Key 或改引用名来切换账号。
-- **Go 档位实验兼容**：基础守门/同意/协议模块已实现并有 20 项测试，但**未注册 provider、未接入正常请求**，当前不可用（见第 3 问）。
+- **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成原型已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**仍无账号池 UI、仅支持首选协议 profile、未用两个真实账号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
+- **Go 档位实验兼容**：守门/同意/kill switch 与 `commandcode-go` runtime/adapter 注册注销生命周期已有测试接线，但模型目录为空（`modelCatalogReady:false`），设置页启用被门禁禁用；**没有经验证的 Go 模型目录、真实 `/v1/generate` 或 Go 订阅账户验收**，当前真实 GOAT 账户被正确判为非 Go，仍不可实际使用（见第 3 问与 [go-provider](design/go-provider.md)）。
 - **成本分析**：只有现有的会话 Token/估算成本只读汇总（按模型、7/30/90 天窗口）；本版没有按日期/账号/轮次的新维度、耗时与失败重试统计、CSV 导出，也没有价格快照自动过期检查。
-- **TUI**、跨协议 Vision 审计、P2 截图/视频/无障碍：0.15.0 **未实现**。现有界面是 Web/Desktop 工作区与 dsh-go 原生面板。
+- **TUI**、跨协议 Vision 审计、P2 截图/视频/无障碍：0.15.0 发布包未实现；post-0.15 main 已有 `commandcode-tui`（真实 OS PTY 未验证）、三协议图片预算/Go 图片拒绝审计（真实图片端到端未做）、Android 真机截图/录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 扫描（真实读屏/Web 宿主视频等仍缺）。详见 [roadmap](roadmap.md) 与 [docs/README](README.md)。
 
 详见 [roadmap](roadmap.md)、[experimental](experimental.md)。
 
@@ -101,7 +101,7 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 21. 为什么 dsh-go 上有些界面不显示或显示旧数据？
 
-原生状态条、面板与「模型与档位」只针对 dsh-go **本机引擎**，远程/SSH/中转主机按其宿主能力降级，不保证显示。数据读取失败时会保留上次结果并标记过期；清除 Key 后不再显示旧账户数据。若刚在 App 运行中卸载重装仍看到旧诊断，完全关闭并重开一次 App。0.15.0 的 dsh-go 原生改动已通过官方检查器与测试宿主验证（中英文各 10 views、0 fatal、4 原生贡献，测试宿主动作通过）；**Android 真机复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3：导入、重启后底栏、三块原生面板、空表单校验、档位切换/发布与恢复实测；未输入真实 Key），见 [Android 真机复验](design/android-verification.md) 与 [compatibility](compatibility.md)。
+原生状态条、面板与「模型与档位」只针对 dsh-go **本机引擎**，远程/SSH/中转主机按其宿主能力降级，不保证显示。数据读取失败时会保留上次结果并标记过期；清除 Key 后不再显示旧账户数据。若刚在 App 运行中卸载重装仍看到旧诊断，完全关闭并重开一次 App。0.15.0 的 dsh-go 原生改动已通过官方检查器与测试宿主验证（中英文各 10 views、0 fatal、4 原生贡献，测试宿主动作通过）；**Android 真机复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3：导入、重启后底栏、三块原生面板、空表单校验、档位切换/发布与恢复；随后用用户提供的真实 GOAT Key 实测保存、保存后刷新、真实账户用量与重启持久化；保存当次输入框未即时清空、重开为空白；浏览器授权/真实账单/Go 订阅/Key 撤销清除仍未真机验证），见 [Android 真机复验](design/android-verification.md) 与 [compatibility](compatibility.md)。
 
 ### 22. ZDR 默认开启吗？全局开启后为什么未知能力的模型也会发送请求头？
 
@@ -116,7 +116,7 @@ ZDR 默认关闭（`zdrEnabled: false`）。在「用量与提醒 → ZDR（零�
 - **离线测试**：**796 tests / 114 suites / 796 pass**（DOM 69、plugin 83、dsh-go native 13、account-pool 29、go-compatibility 20、zdr 27、host-updates 9、reliability 15、dollar 14）。
 - **本地最终 tarball 隔离宿主**：DSH **0.4.0-rc.1** 上 `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；DSH **0.3.0-rc.2** 与 **0.4.0-rc.1** 的 `--packed --no-ui` 各 **21 项通过**（0.4.0-rc.1 同时有 21 项与完整 58 项通过）。
 - **dsh-go 官方检查器**：中英文各 **10 views / 0 fatal / 4 原生贡献**；试验宿主动作通过。
-- **仍未验证**：真实 Desktop 会话 0.15 复验仍未做；Android 真机 0.15 复验已在发布后补做（覆盖范围与未覆盖的真实 Key/账户/计费路径见 [Android 真机复验](design/android-verification.md)）；macOS 未验证。Actions 与本地隔离宿主验证不等于真实 Desktop、真机或真实账户。详见 [compatibility](compatibility.md)。
+- **仍未验证**：真实 Desktop 会话 0.15 复验仍未做；Android 真机 0.15 复验已覆盖真实 GOAT Key 保存/刷新/账户用量/重启持久化，浏览器授权、真实账单、Go 订阅与 Key 撤销/清除仍未真机验证（见 [Android 真机复验](design/android-verification.md)）；macOS 未验证。Actions 与本地隔离宿主验证不等于真实 Desktop、真机或真实账户。详见 [compatibility](compatibility.md)。
 
 ### 24. CI 的 dollar 校验如何处理快照漂移？
 

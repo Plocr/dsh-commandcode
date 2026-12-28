@@ -1982,11 +1982,17 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
             const isHidden = pref.hidden === true || model.autoDisabled === true
             const quota = model.quotaRate
             const deal = model.pricing?.deal !== null && typeof model.pricing?.deal === 'object' ? model.pricing.deal : undefined
+            const dealExpiry = Number.isFinite(deal?.expiresAt) && deal.expiresAt > 0 ? deal.expiresAt : undefined
+            const dealExpired = dealExpiry !== undefined && Date.now() >= dealExpiry
+            const dealUntilDate = dealExpiry !== undefined && !dealExpired ? new Date(dealExpiry) : undefined
+            const dealUntil = dealUntilDate !== undefined && !Number.isNaN(dealUntilDate.getTime())
+              ? `${dealUntilDate.toISOString().slice(0, 16).replace('T', ' ')} UTC` : undefined
             const dealLabel = deal === undefined
               ? undefined
               : typeof deal.label === 'string' && deal.label !== '' ? deal.label : deal.free === true ? 'Free' : undefined
-            const dealText = dealLabel === undefined ? (free(model) ? 'FREE' : null)
-              : deal.free === true || /^free$/i.test(dealLabel) ? 'FREE' : dealLabel
+            const dealText = dealExpired ? null
+              : dealLabel === undefined ? (free(model) ? 'FREE' : null)
+                : deal.free === true || /^free$/i.test(dealLabel) ? 'FREE' : dealLabel
             const requiredPlan = typeof model.pricing?.requiredPlan === 'string' && model.pricing.requiredPlan !== ''
               ? model.pricing.requiredPlan : undefined
             const nextPeakChangeAt = Number.isFinite(quota?.nextPeakChangeAt) ? quota.nextPeakChangeAt : undefined
@@ -2017,7 +2023,7 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
                   model.autoDisabled === true ? h(Tag, { tone: 'outline' }, words('新模型 · 待手动启用', 'New · enable manually')) : null,
                   dealText === null ? null : h(Tag, {
                     tone: 'info', 'data-ccg-model-deal': true,
-                    title: t.modelDealTooltip(dealLabel ?? dealText, deal?.term),
+                    title: t.modelDealTooltip(dealLabel ?? dealText, deal?.term, dealUntil),
                   }, dealText),
                   requiredPlan === undefined ? null : h(Tag, {
                     tone: 'quiet', 'data-ccg-model-plan': requiredPlan,

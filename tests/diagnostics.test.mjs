@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { classifyDiagnostic, diagnoseModel } from '../lib/diagnostics.js'
+import { classifyDiagnostic, diagnoseModel, isQuotaCode, isQuotaWording } from '../lib/diagnostics.js'
 
 const target = { route: 'openai', model: 'fixture', key: 'provider-id', apiKey: 'fake-secret', baseURL: 'http://localhost:1/v1', timeoutMs: 100 }
 
@@ -453,6 +453,16 @@ it('classifies quota exhaustion distinctly from ordinary rate limits and permiss
   assert.equal(classifyDiagnostic({ status: 401, text: 'invalid key; quota endpoint unavailable' }), 'credential-invalid')
   assert.equal(classifyDiagnostic({ code: 'ACCOUNT_QUOTA' }), 'quota-exhausted')
   assert.equal(classifyDiagnostic({ code: 'QUOTA' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ code: 'insufficient_quota' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ code: 'billing_hard_limit_reached' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ status: 429, code: 'RATE_LIMIT', text: 'slow down' }), 'rate-limited')
+  assert.equal(isQuotaCode('insufficient_quota'), true)
+  assert.equal(isQuotaCode('ACCOUNT_QUOTA'), true)
+  assert.equal(isQuotaCode('quota_limit'), true)
+  assert.equal(isQuotaCode('RATE_LIMIT'), false)
+  assert.equal(isQuotaCode(undefined), false)
+  assert.equal(isQuotaWording('Monthly quota exhausted'), true)
+  assert.equal(isQuotaWording('slow down'), false)
   for (const mode of ['connection', 'tools']) {
     const result = await diagnoseModel({ ...target, mode,
       fetch: async () => new Response('{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}', { status: 429 }) })

@@ -106,6 +106,13 @@ describe('session and task usage accounting', () => {
     assert.ok(Math.abs(report.periods[7].estimatedCostUsd - 195e-6) < 1e-12, 'main plus summary inside seven days')
     assert.ok(Math.abs(report.periods[30].estimatedCostUsd - 195e-6) < 1e-12, 'the same two priced calls, not the unpriced call or 40-day child')
     assert.ok(Math.abs(report.periods[90].estimatedCostUsd - 225e-6) < 1e-12)
+    assert.equal(report.periods[7].samples, 3)
+    assert.equal(report.periods[7].pricedSamples, 2)
+    assert.equal(report.periods[7].unpricedSamples, 1)
+    assert.equal(report.periods[30].samples, 3)
+    assert.equal(report.periods[90].samples, 4)
+    assert.equal(report.periods[90].pricedSamples, 3)
+    assert.equal(report.periods[90].unpricedSamples, 1)
     assert.equal(report.pricing.status, 'partial')
     assert.equal(report.pricing.complete, false)
     assert.equal(report.pricing.approximate, true)
@@ -346,5 +353,63 @@ describe('session and task usage accounting', () => {
     assert.equal(report.totals.samples, 1, 'unreported calls are never counted as usage samples')
     assert.deepEqual(report.byDay.map((entry) => entry.date), ['2026-12-25'],
       'event-only days are kept out of the byDay token/cost ledger')
+  })
+
+  it('buckets timestamped usage by UTC hour and opt-in minute rows without inventing untimed entries', () => {
+    const flat = { free: false, base: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }, tiers: [] }
+    const first = Date.UTC(2026, 11, 26, 12, 34, 56, 123)
+    const second = Date.UTC(2026, 11, 26, 12, 59, 0)
+    const third = Date.UTC(2026, 11, 26, 13, 2, 3)
+    const events = [
+      assistant(first, 'commandcode-goat-autosync', 'priced-model', usage(10, 5)),
+      assistant(second, 'commandcode-goat-autosync', 'unpriced-model', usage(2, 1)),
+      assistant(third, 'commandcode-goat-autosync', 'priced-model', usage(4, 2)),
+      { type: 'assistant/message', data: { turn: 1, step: 1,
+        message: { role: 'assistant', source: { provider: 'commandcode-goat-autosync', model: 'priced-model' } },
+        stream: [], usage: usage(99, 99) } },
+    ]
+    const snapshots = [{ id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events }]
+    const options = { targetId: 'root', now: NOW, rateOf: (model) => model === 'priced-model' ? flat : undefined }
+    const report = summarizeSessionUsage(snapshots, options)
+    assert.deepEqual(report.byHour.map((entry) => [entry.hour, entry.totalTokens, entry.samples, entry.unpricedSamples]),
+      [['2026-12-26T12:00Z', 18, 2, 1], ['2026-12-26T13:00Z', 6, 1, 0]])
+    assert.ok(Math.abs(report.byHour[0].estimatedCostUsd - 15e-6) < 1e-12)
+    assert.equal(report.byHour[0].samples, 2)
+    assert.equal(report.byHour[0].unpricedSamples, 1)
+    assert.equal(report.byHour[0].share, 18 / 222, 'share is relative to all tokens, including untimed samples')
+    assert.equal('byMinute' in report, false, 'minute buckets are opt-in so the default bridge report stays small')
+    assert.equal(report.byHour.reduce((total, entry) => total + entry.totalTokens, 0), 24,
+      'the untimed sample never enters an hourly row')
+
+    const withMinutes = summarizeSessionUsage(snapshots, { ...options, includeMinuteBuckets: true })
+    assert.deepEqual(withMinutes.byMinute.map((entry) => [entry.minute, entry.totalTokens, entry.samples, entry.unpricedSamples]), [
+      ['2026-12-26T12:34Z', 15, 1, 0],
+      ['2026-12-26T12:59Z', 3, 1, 1],
+      ['2026-12-26T13:02Z', 6, 1, 0],
+    ])
+    assert.ok(Math.abs(withMinutes.byMinute[0].estimatedCostUsd - 15e-6) < 1e-12)
+    assert.equal(withMinutes.byMinute[1].estimatedCostUsd, 0, 'unpriced minute contributes no invented cost')
+    assert.equal(withMinutes.byMinute[1].unpricedSamples, 1)
+    assert.equal(withMinutes.byHour.length, 2, 'enabling minute rows keeps hourly rows too')
+    assert.equal(withMinutes.byMinute[0].share, 15 / 222)
+
+    const withoutHours = summarizeSessionUsage(snapshots, { ...options, includeHourBuckets: false })
+    assert.equal('byHour' in withoutHours, false)
+    assert.equal(JSON.stringify(report).includes('secret'), false)
+  })
+
+  it('ignores unrepresentable timestamps in time buckets while keeping their usage in totals', () => {
+    const report = summarizeSessionUsage([{
+      id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events: [
+        assistant(9e15, 'commandcode-goat-autosync', 'm', usage(1, 1)),
+        assistant(NOW, 'commandcode-goat-autosync', 'm', usage(2, 2)),
+      ],
+    }], { targetId: 'root', now: NOW })
+    assert.equal(report.totals.totalTokens, 6)
+    assert.deepEqual(report.byDay.map((entry) => entry.date), ['2026-12-26'])
+    assert.deepEqual(report.byHour.map((entry) => entry.hour), ['2026-12-26T12:00Z'])
+    assert.equal(report.byHour[0].totalTokens, 4)
+    assert.equal(report.timeRange.from, NOW)
+    assert.equal(report.timeRange.to, NOW)
   })
 })

@@ -784,6 +784,79 @@ describe('fetchUsageReport', () => {
       wrapped.restore()
     }
   })
+
+  it('distinguishes quota wording in all-429 error bodies without storing or printing the body', async () => {
+    const original = globalThis.fetch
+    const marker = 'do-not-leak@example.test'
+    const cases = [
+      { payload: { error: { code: 'insufficient_quota', message: `You exceeded your current quota for ${marker}` } }, blocked: 'quota-exhausted' },
+      { payload: { error: { message: `monthly quota exhausted; contact ${marker}` } }, blocked: 'quota-exhausted' },
+      { payload: { error: { code: 'ACCOUNT_QUOTA', message: `secret ${marker}` } }, blocked: 'quota-exhausted' },
+      { payload: { error: { code: 'RATE_LIMIT', message: `slow down ${marker}` } }, blocked: 'rate-limited' },
+      { payload: {}, blocked: 'rate-limited' },
+    ]
+    try {
+      for (const { payload, blocked } of cases) {
+        globalThis.fetch = async () => new Response(JSON.stringify(payload), { status: 429 })
+        const report = await fetchUsageReport('key', BASE)
+        assert.equal(report.blocked, blocked)
+        assert.equal(report.failures.length, 4)
+        assert.ok(report.failures.every((failure) => /: HTTP 429$/.test(failure)))
+        const exposed = JSON.stringify(report) + describeUsage(report)
+        assert.equal(exposed.includes(marker), false)
+        assert.equal(exposed.includes('insufficient_quota'), false)
+        assert.equal(exposed.includes('ACCOUNT_QUOTA'), false)
+      }
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('does not name quota on 429 when only some endpoints carry a quota signal', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = async (url) => new Response(
+      String(url).endsWith('/alpha/whoami')
+        ? JSON.stringify({ error: { code: 'insufficient_quota' } })
+        : JSON.stringify({ error: { code: 'RATE_LIMIT' } }),
+      { status: 429 },
+    )
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.blocked, 'rate-limited')
+      assert.equal(report.failures.length, 4)
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('reads at most a few KiB of each 429 body and cancels the stream instead of consuming it', async () => {
+    const original = globalThis.fetch
+    let pulls = 0
+    let cancelled = 0
+    const encoder = new TextEncoder()
+    globalThis.fetch = async () => {
+      let chunk = 0
+      const body = new ReadableStream({
+        pull(controller) {
+          pulls += 1
+          chunk += 1
+          // The quota phrase sits past the 4 KiB bound and must not be read.
+          controller.enqueue(encoder.encode(chunk <= 8 ? 'x'.repeat(512) : 'insufficient_quota'))
+        },
+        cancel() { cancelled += 1 },
+      })
+      return new Response(body, { status: 429 })
+    }
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.blocked, 'rate-limited')
+      assert.equal(report.failures.length, 4)
+      assert.equal(cancelled, 4)
+      assert.ok(pulls <= 4 * 9, `bounded body reads, saw ${pulls} pulls for four endpoints`)
+    } finally {
+      globalThis.fetch = original
+    }
+  })
 })
 
 describe('presentation helpers', () => {

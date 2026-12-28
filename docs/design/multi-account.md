@@ -1,14 +1,19 @@
 # 多账号凭据池设计（P1）：现状边界、已实现模块与接线方案
 
-> **Post-0.15 main 更新**：新增 [`lib/multi-account-router.js`](../../lib/multi-account-router.js)
-> 隔离组合流式适配器原型——在每次上游 attempt 前调用 `account-pool.select()`，
-> 只解析被选账号的凭据，并仅在**尚未产生可见输出**且为显式账号拒绝
-> （RATE_LIMIT / QUOTA / AUTH）时在同一个 router 流内切换下一账号；
-> 已输出内容后只报告失败并转发脱敏错误，不静默重放；usage 在失败切换时丢弃、
-> 成功时按原顺序输出；组合路由声明宿主零重试（`MULTI_ACCOUNT_RETRY_POLICY`）。
-> 由 `tests/multi-account-router.test.mjs` 的 9 项假流/并发测试覆盖。它**仍未在
-> `lib/index.js` 注册到 host LLM 服务、没有 UI、没有真实 429/quota 上游验收**。
-> 以下原始状态块保留为 0.15.0 时点记录；第 9 节记录本次原型细节。
+> **Post-0.15 main 更新（宿主集成原型）**：在 [`lib/multi-account-router.js`](../../lib/multi-account-router.js)
+> 之上新增 [`lib/multi-account-host.js`](../../lib/multi-account-host.js)，并已以**默认关闭**方式接入
+> `lib/index.js`：通过 `manage` 的 `account-pool` action 显式启用/配置账户池后，为每个 enabled 账号用
+> `piAiProviders.register(provider, profile)` 注册内部 pi-ai 路由（仅把 `apiKeyEnv` 换成该账号的
+> credentialRef，不保存/记录密钥），再以 `llm.registerAdapter(['commandcode-pool'], adapter)` 暴露组合路由。
+> 组合 adapter 的每次 stream 里，路由通过 `account-pool.select()` 选号并调用宿主 `llm.stream()` 走对应内部
+> pi-ai 路由；只有尚未产生任何可见输出（非 `usage`/`finish` chunk）且上游为显式账号拒绝
+> （RATE_LIMIT / QUOTA / AUTH）时才换下一个账号，已输出后不重放，非账号失败不重试/不换号；
+> 失败 attempt 的 usage 丢弃，成功 attempt 的 usage 在 finish 前原样输出；组合路由声明零宿主重试
+> （`MULTI_ACCOUNT_RETRY_POLICY`）。`tests/multi-account-router.test.mjs` 9 项 +
+> `tests/multi-account-host.test.mjs` 9 项（8 项 host 模块 + 1 项经 `apply`/`/manage` 的接线测试）通过。
+> 仍**没有账号池 UI、没有账号级模型选择/冷却展示、没有用两条真实 Command Code 凭据验收 429/quota/AUTH**；
+> 宿主的 `llm.listProviders()` 仍会列出内部账号路由（宿主无隐藏路由扩展点），且当前组合路由只复制当前 plan
+> 第一条有模型的生成 profile（单协议）。详见第 9、10 节；以下原始状态块保留为 0.15.0 时点记录。
 
 > 状态：**纯逻辑模块与测试已落地，尚未接入运行时**。本次只编写/维护：
 > [lib/account-pool.js](../../lib/account-pool.js)、
@@ -486,7 +491,43 @@ node --test --test-timeout=60000 tests/account-pool.test.mjs
 
 ### 9.3 仍未完成
 
-- **未注册到 `lib/index.js` / host `llm.registerAdapter`**：没有可用 provider route、没有管理面/UI、没有配置持久化或 `accountPool` 设置项。
-- **未接现有 `llm-pi-ai` upstream**：调用方必须提供 `streamUpstream`；没有把手写 provider 的流式协议或 pi-ai 适配器接入真实 Command Code 网关，也没有真实账号的 RATE_LIMIT/QUOTA/AUTH 验收。
-- **未做 host `llm/stream` 范围控制/注销生命周期/诊断/用量聚合**；现有 usage 读取、通知、probe 仍按单 `targetApiKeyEnv`。
-- **没有真实模型的专用路由 UI**（模型列表不能标出账号/冷却状态），也没有流内取消后 key 清零之外的更细粒度审计。
+- 以上是第 9 节纯 router 原型阶段的缺口；宿主 wiring/内部路由/管理操作见第 10 节。
+
+## 10. 宿主集成原型（post-0.15，默认关闭）
+
+### 10.1 接线结构
+
+`lib/multi-account-host.js` 导出 `createMultiAccountHost(options)`、`internalAccountProviderId(routeId, accountId)`、`MULTI_ACCOUNT_ROUTE_ID` 与 `MULTI_ACCOUNT_PROVIDER_NAME`。传入：`pool`、宿主 `llm`（`registerAdapter` + `stream`）、`piAiProviders`（`register`）、`resolveApiKey(ref)`、`getSourceProfile()`、可选 `enabled()`、`resolveSourceModel`/`listSourceModels` 与 `maxAttempts`。
+
+- **内部账号路由**：`sync()` 对 `pool.list()` 中 `enabled === true` 的每个账号，用 `piAiProviders.register(internalAccountProviderId(routeId, account.id), profile)` 注册一条 pi-ai 路由。profile 是当前 Command Code 源 profile 的 `structuredClone`，仅替换 `apiKeyEnv = account.credentialRef`、`displayName`（追加账号 label）和保守零重试 `retryPolicy`；`api`、`baseURL`、`models`、`compat`、`headers` 等保持源 profile 内容。源 profile 对象不被修改。
+- **组合路由**：当 `enabled()` 为 true、源 profile 有非空 `models`、`piAiProviders` 可用且至少一个 enabled 账号时，`llm.registerAdapter([routeId], adapter)` 注册 `commandcode-pool`（默认 route id）。`providerInfo` 返回 `{ id, name: 'Command Code Multi-Account (Experimental)' }`；`providerRetryPolicy` 返回 `MULTI_ACCOUNT_RETRY_POLICY`（`mode:'normal', maxRetries:0`，永不含 RATE_LIMIT/QUOTA/AUTH）；`listModels`/`resolveModel`/`prepareCall` 以当前源 profile 为目录，并优先委托注入的宿主源路由 `llm.listModels(sourceKey)` / `llm.resolveModelInfo(sourceKey, model, signal)`（把 metadata 的 `provider` 改回组合 route id），无注入时回退到源 profile 的 models 字段（contextWindow/maxTokens/inputModalities，不臆造 reasoning 能力）。
+- **每次尝试**：组合 adapter 的 `stream(options)` 直接交给 `createMultiAccountRouter`。router 的 `streamUpstream` 只通过 `llm.stream({ ...options, provider: internalProviderFor(account.id) })` 调用当前选中账号的内部 pi-ai 路由；router 先调用 index 注入的 `resolveKey(credentialRef)` 确认凭据可用，pi-ai 自己再按内部 profile 的 `apiKeyEnv` 从 credential seam 解析实际 key。`apiKey` 不进入日志/错误/chunk/状态；API key 由 pi-ai 在每次请求重解析，不持有全局单引用。
+- **为什么不用 `llm/stream` waterfall 直接换号**：已核实 Cordis `waterfall` 中每个 listener 的 `next()` 只能调用一次（重复调用抛 `next() called multiple times`）。因此不能在同一个 waterfall listener 内对失败 attempt 重新 `next()`；本实现走“组合 adapter → 对每个新 attempt 重新调用 `llm.stream()` 内部路由”的宿主支持路径。
+- **默认关闭与生命周期**：`lib/index.js` 中 `accountPoolBundle` 惰性创建；`state.multiAccountEnabled !== true` 时不会创建/注册任何路由。`manage` 的 `account-pool` action 提供：`status`、`enable`/`disable`/`set-enabled`、`add`、`remove`、`reset`、`set-account-enabled`、`reorder`；任何变更经 `persistAccountPool()` 把 `pool.serialize()` 与 `multiAccountEnabled` 写入 profile state（只含凭证引用名/安全状态，不含密钥）。启用时 `sync()` 注册/就绪，停用时注销组合 adapter 与全部内部路由；账号 disable/remove、源 profile 变化（rename/模型列表）通过 `replace()`/dispose 对账。`ctx.effect` 在插件卸载时 `host.dispose()`。使用 `resolveKey` 的事件（保存/清除 key、任务同步、usage 读）会调用 `notifyAccountPool()` 触发 refresh；插件启动时仅当 persisted `multiAccountEnabled === true` 才在 `ctx.inject(['llm','piAiProviders'])` 内 sync。
+- **ZDR**：`llm-pi-ai/request-headers` 监听器除生成路由外，也识别本 runtime 注册的内部路由（`host.isInternalProvider(provider)`），使 ZDR opt-in 仍作用于内部 pi-ai 请求。
+
+### 10.2 已验证行为（假宿主/假上游）
+
+`tests/multi-account-host.test.mjs` 9 项：
+
+1. 默认/空池/无 `piAiProviders`/空源目录均不注册（且不读取 key、不调用上游）；
+2. 每个 enabled 账号注册一条内部路由、disabled 账号不注册；profile 仅改 `apiKeyEnv`/显示名/零重试，源 profile 未被修改；组合 adapter 元数据/零重试策略/listModels/resolveModel/prepareCall/错 provider/未知模型/abort；
+3. 注入源 resolver 时原样采纳精确 metadata（context/defaultMaxTokens/reasoning efforts/defaultEffort/inputModalities）并改 provider；
+4. **首包前 failover**：主账号仅产出 usage + RATE_LIMIT(429) error finish → 丢弃失败 usage、切到备账号输出文本+usage+finish(stop)，内部路由只各调一次，主账号进入 cooldown(rate-limit)，返回 chunk/状态不含测试密钥哨兵；
+5. **已输出后不切号**：先有 text-delta 后 RATE_LIMIT → 只保留错误 finish 并记录 cooldown、不调用备账号；SERVER(500) 不记为账号失败、不切号；
+6. 选中账号凭据缺失/解析失败 → `MISSING_CREDENTIAL`、零上游调用、不尝试备账号、池状态不变；
+7. 禁用账号/改名/源 profile 模型与显示名变更的对账（dispose/replace），以及 `dispose()` 幂等清理组合路由与内部路由；
+8. 显式 `enabled` 开关关闭/重新开启时注册与注销；宿主 `registerAdapter` 抛错时 fail-closed 并清理已注册内部路由；
+9. `apply()` + `/manage` 接线测试：未启用时零注册 → `account-pool.add` 仅存池不注册 → `enable` 后注册 2 条内部 pi-ai 路由与组合 adapter → 通过 adapter 模拟主账号 429、备账号成功并在首包前换号 → `disable` 注销全部路由。
+
+### 10.3 仍存在的缺口/未验收
+
+- **无账号管理/状态 UI**：`src/client/*` 未改；`account-pool` manage action 已可用，但没有设置页增删改、没有账号/冷却展示、没有流内切换的可见状态条。
+- **内部路由对外可见**：`piAiProviders.register` 注册的 `commandcode-pool-acct-<base64url(accountId)>` 路由及其模型会出现在宿主 `llm.listProviders()` 与模型目录中；宿主 0.4.0-rc.1 没有 hide/internal-route 扩展点，客户端模型选择器可能重复显示同一模型。需要宿主/客户端的可见性控制才能算完整产品接线。
+- **单一源 profile/协议**：组合路由只复制当前 plan 中 `ROUTE_ORDER` 第一条拥有非空模型的生成 profile（通常是 openai/chat 路由）；不覆盖 anthropic/responses 路由的不同模型能力集合，也未为每个协议派生独立组合路由。
+- **未做真实双账号 429/quota/AUTH 验收**：9 项测试均为假上游；没有两条真实 Command Code 凭据来确认实际网关的 429/insufficient_quota/401/403 响应映射，也没有实测是否会被上游按模型/账号额外限流或计费。
+- **没有真实用量聚合/探测**：`lib/usage.js`、`lib/diagnostics.js`、`lib/probe.js` 仍按单 `targetApiKeyEnv`/单 key；账号池的 cooldown/unauthorized 状态不参与现有用量与诊断面板。
+- **凭据更新恢复**：router 对选中账号缺凭据会直接失败且不切换下一账号（现有 `multi-account-router.test.mjs` 明确覆盖）；修复/写入对应 credentialRef 后需下一次请求重新 select，未做“自动跳过缺凭据账号”。
+- **组合 adapter 的 call config**：宿主经 `resolveModel` 对 reasoning effort 的校验依赖注入的源路由 metadata；若注入 `llm.resolveModelInfo` 不可用（非真实宿主/源路由未注册），回退 metadata 不声明 reasoning，显式 reasoning effort 会被宿主拒绝。
+- **settings 配置字段**：没有新增 `accountPool` 设置项；账户池及启用标志保存在 profile state（`accountPool` / `multiAccountEnabled`），只能通过 `account-pool` manage action 或状态文件管理。
+- **真实 Go 账户**：本轮只读实测当前用户凭据为 `individual-goat`（`classifyAccount(...).kind === 'non-go'`, `isGo: false`），因此无法用该账户验证或发现真实 Go 模型目录；Go provider 继续空目录 fail-closed（见 `go-provider.md`）。

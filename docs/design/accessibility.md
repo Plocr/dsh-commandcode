@@ -1,8 +1,9 @@
 # Accessibility audit — post-0.15 progress
 
-Status: **automated accessible-name and focus-style regression checks added on
-post-0.15 main; not part of the shipped 0.15.0 release.** This is an
-audit-driven safety net, not a full WCAG conformance certification.
+Status: **automated accessible-name, focus-style, computed-contrast and
+axe-core rule checks added on post-0.15 main; not part of the shipped 0.15.0
+release.** This is an audit-driven safety net, not a full WCAG conformance
+certification.
 
 ## Implemented checks
 
@@ -39,42 +40,111 @@ audit-driven safety net, not a full WCAG conformance certification.
   - keyboard walk reaches 8 named visible plugin controls and sees 2px solid
     focus rings on all; no ring failures;
   - busy-state button width remains 98px before/during/after loading.
-  - zoom/reflow/text-spacing probes now cover **720px (≈200% zoom)** and
+  - zoom/reflow/text-spacing probes cover **720px (≈200% zoom)** and
     **320px (WCAG 1.4.10 reflow target)** viewports plus **WCAG 1.4.12 text
     spacing** overrides at 1440px: overview 15 controls / models 29 controls,
     0 controls outside the viewport, 0 clipped text elements, and no
     page-level horizontal scroll in either theme (raw measurements in
     `assets/workspace-0.15-main/<theme>/reflow-<theme>.json`).
-- Existing DOM tests continue to cover roving tab focus, Home/End/Arrow keys,
-  dialog keyboard navigation and explicit button/field labels; these new
-  checks catch unnamed controls across whole views rather than one query at a
-  time.
+  - **axe-core 4.14.1 real-host scan** (new): axe-core is installed as a
+    devDependency only (`npm install`; runtime dependencies are unchanged).
+    The isolated headless page evaluates `axe.min.js` and runs axe against the
+    real `.ccg-workspace` after activating each of the five management views:
+    overview / models / account (用量与提醒) / settings / appearance, at
+    1440×1000 in both dark and light themes. `verify-host` now performs
+    **65 checks per theme** (the previous 63 plus axe bundle load and the axe
+    gate).
+    - Rule selection: axe-core's default-enabled rules plus the WCAG 2.2 AA
+      rule `target-size` (disabled by default in axe-core 4.14.1, explicitly
+      enabled with `axe.configure`). **63 of the 70** WCAG 2.0/2.1/2.2 A/AA-
+      tagged rules run per view (90 rule results per view including
+      best-practice rules). The 7 not run are recorded in
+      `wcagRules.notRun`: 2 deprecated (`aria-roledescription`,
+      `audio-caption`), 4 experimental (`css-orientation-lock`, `p-as-heading`,
+      `table-fake-caption`, `td-has-header`), and the page-level `bypass` rule
+      that axe skips for element-scoped contexts.
+    - WCAG result: **0 WCAG A/AA violations** (0 rules / 0 nodes) and **0
+      serious/critical violations** of any rule across the 5 views in each
+      theme. `target-size` executed on every view (22/25/20/26/23 pass nodes
+      for overview/models/account/settings/appearance; 0 violations).
+    - Best-practice advisories (not WCAG A/AA, left open): **6 rule results /
+      8 nodes per theme** — `aria-allowed-role` (minor, 3 nodes on overview:
+      `<article role="group">` gauge tiles) and `heading-order` (moderate,
+      1 node on each view: `<h4>` card titles after the `<h2>` console title).
+      Both are best-practice rules; fixing them needs `src/client` changes,
+      which are outside this script/doc/test round and have been reported to
+      the lead.
+    - `color-contrast` rule: **0 violations, 71 passing nodes and 270
+      incomplete nodes per theme** (overview 53, models 55, account 57,
+      settings 36, appearance 69). axe marks them incomplete (not pass) with
+      reasons `bgOverlap` (227), `pseudoContent` (30), `nonBmp` (7),
+      `shortTextContent` (5), `emptyValue` (1); it cannot resolve the effective
+      background for those nodes. Contrast evidence therefore remains the
+      computed 145-sample probe above, not an axe pass.
+    - Passing rule nodes: **1635 per theme** — per view 335 / 338 / 276 / 317 /
+      369 for overview / models / account / settings / appearance.
+    - Archived: `assets/workspace-0.15-main/dark/axe-dark.json` and
+      `assets/workspace-0.15-main/light/axe-light.json` (full violations,
+      incomplete nodes with axe reason data, summarized passes, inapplicable
+      rule ids, executed rule ids and WCAG rule coverage). No credentials or
+      session tokens are written.
+    - Fail-closed gate in `verify-host.mjs`: the run fails if axe-core is
+      missing, the browser bundle/version does not load, the rendered
+      appearance does not match `VERIFY_THEME`, `target-size` did not execute,
+      WCAG rule coverage is inconsistent across views, or any WCAG A/AA
+      violation / any serious or critical violation is present.
+- `tests/accessibility-axe.test.mjs` — static + evidence contract for the axe
+  scan: devDependency-only install, WCAG tag-group coverage, verify-host wiring
+  (real host, `.ccg-workspace`, five views, `axe-<theme>.json` archive, gate),
+  archived dark/light reports (0 WCAG A/AA, 0 serious/critical, observed
+  best-practice and incomplete counts, no secret strings), documentation
+  claims, and an untouched Android evidence guard (10 PNGs, observations.json,
+  MP4 size/SHA-256).
 
 ## What the audit observed
 
 - Main management controls (including icon-only controls with title/label
   fallbacks) already expose accessible names through text, `aria-label` or
   title/CSS-associated labels; no UI code change was needed for the audited
-  views.
+  views. The axe run also passes `button-name`, `link-name`, `label`,
+  `select-name`, `summary-name`, `aria-progressbar-name`,
+  `aria-valid-attr-value`, `aria-hidden-focus`, `nested-interactive`,
+  `scrollable-region-focusable` and `target-size` on the rendered views.
 - Onboarding already keeps initial focus and step focus in the dialog; no
   focus-containment defect appeared in the four-step walk.
 - Primary interactive primitives already have visible focus styling in the
   generated CSS; inputs intentionally replace the outline with a border-color
   focus cue, while buttons/tabs/switches/checkboxes keep an outline.
+- The only axe violations are the best-practice advisories listed above
+  (`aria-allowed-role`, `heading-order`); they are not WCAG 2.0/2.1/2.2 A/AA
+  failures and remain open.
 
 ## Still missing / limits
 
-- No full automated WCAG audit (for example axe-core); real rendered contrast
-  measurements exist for dark and light themes and 145 samples per theme
-  (see visual-verification), not for arbitrary custom themes/tokens.
-- No real screen-reader (NVDA/VoiceOver/TalkBack) pass. Browser zoom,
-  320px reflow and text-spacing now have real-DOM probes in both themes,
-  but they cover the overview/models plugin views and do not replace a full
-  manual accessibility pass or axe-core scan.
-- The accessible-name audit skips CSS `display:none` content only where
-  jsdom/RTL role queries exclude it; it is not a layout engine and does not
-  detect visual overlap, off-screen focus, or reading-order defects.
+- **No real screen-reader pass yet** (NVDA, VoiceOver, TalkBack). This needs a
+  physical device or a human tester and cannot be automated or faked by this
+  round; the DOM/axe checks do not replace it.
+- The axe scan is an automated rule subset, not full WCAG conformance
+  certification: 7 of the 70 A/AA-tagged rules were not run (2 deprecated, 4
+  experimental, 1 page-level `bypass`), WCAG AAA rules were not scanned, and
+  manual success criteria are still required.
+- axe scan scope is the `.ccg-workspace` management views (overview, models,
+  usage & alerts, settings, appearance) at 1440×1000 in dark and light only.
+  It does not scan the DSH host chrome, sidebar quota card, composer mini
+  usage, onboarding dialog or DSH settings dialog; the sidebar is covered by
+  the computed-contrast probe and the onboarding by the jsdom focus/name test,
+  not by axe. Other custom themes/tokens are not measured.
+- axe marks 270 text nodes per theme as `color-contrast` incomplete
+  (`bgOverlap` etc.); the custom computed contrast audit covers 145 selected
+  text samples per theme, not every node. It is not a full visual audit.
+- The jsdom accessible-name audit is not a layout engine and does not detect
+  visual overlap, off-screen focus, or reading-order defects.
 - No keyboard end-to-end test of every action (the four-step onboarding and
   tab navigation are covered; full destructive flows are not).
 - The audit is UI-side only; terminal TUI accessibility (screen reader
   behaviour, colour-independent output) has not been assessed.
+- Not done in this round: **Web-host video** recording,
+  **onboarding completion-rate** measurement (no telemetry exists), and a
+  **dsh-market** directory update. Android 0.15 real-device screenshots and
+  recording under `assets/android-0.15-verify/` were not overwritten by this
+  accessibility work.

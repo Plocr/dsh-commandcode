@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  estimateUsageCostUsd, formatQuotaMultiplier, pricingFreshness, pricingSnapshot, quotaBurnRate, ratesAt, TYPICAL_TURN,
+  dealStateAt, estimateUsageCostUsd, formatQuotaMultiplier, PRICING_REFRESH_COOLDOWN_MS,
+  pricingFreshness, pricingRefreshDecision, pricingSnapshot, quotaBurnRate, ratesAt, TYPICAL_TURN,
 } from '../lib/model-economics.js'
 import { modelPlanValue } from '../lib/dollar-equivalents.js'
 
@@ -136,5 +137,117 @@ describe('Command Code model economics', () => {
     assert.equal(modelPlanValue('max', { monthly: 300 }, 'DeepSeek V4.1 Flash 1214 (latest)'), 300)
     assert.equal(modelPlanValue('max', { monthly: 150 }, 'DeepSeek V4.1 Flash 1214 (latest)'), 150)
     assert.equal(modelPlanValue('goat', undefined, 'Not a model'), undefined)
+  })
+
+  it('preserves an explicit machine-readable deal expiry and never infers one from free text', () => {
+    const expiresAt = Date.UTC(2026, 11, 31, 23, 59, 0)
+    const iso = pricingSnapshot({
+      inputCost: 0.5, outputCost: 2,
+      deal: { label: '50% off', free: false, discountPercent: 50, term: 'until Dec 31', expiresAt: '2026-12-31T23:59:00Z' },
+    })
+    assert.equal(iso.deal.expiresAt, expiresAt)
+    const offset = pricingSnapshot({
+      inputCost: 0.5, outputCost: 2,
+      deal: { label: '50% off', expiresAt: '2027-01-01T07:59:00+08:00' },
+    })
+    assert.equal(offset.deal.expiresAt, expiresAt)
+    const numeric = pricingSnapshot({ inputCost: 1, outputCost: 1, deal: { expiresAt } })
+    assert.equal(numeric.deal.expiresAt, expiresAt)
+    for (const invalid of ['2026-12-31', '2026-02-30T10:00:00Z', 'tomorrow 10:00', '2026-12-31T24:00:00Z',
+      '2026-12-31T23:59:00', -1, 0, 9e15, 'not-a-date']) {
+      const snap = pricingSnapshot({
+        inputCost: 1, outputCost: 1,
+        deal: { label: '50% off', term: 'until 2027-01-01T00:00:00Z', expiresAt: invalid },
+      })
+      assert.equal('expiresAt' in snap.deal, false, `${JSON.stringify(invalid)} must not become an expiry`)
+    }
+    const prose = pricingSnapshot({
+      inputCost: 1, outputCost: 1, deal: { label: '50% off', term: 'until 2026-12-31T23:59:00Z' },
+    })
+    assert.equal('expiresAt' in prose.deal, false, 'free-text terms are never parsed into a timestamp')
+
+    assert.deepEqual(dealStateAt({ expiresAt }, { at: expiresAt - 1 }),
+      { expiryKnown: true, expiresAt, active: true, expired: false, remainingMs: 1 })
+    assert.deepEqual(dealStateAt({ expiresAt }, { at: expiresAt }),
+      { expiryKnown: true, expiresAt, active: false, expired: true }, 'the expiry instant itself is already expired')
+    assert.deepEqual(dealStateAt({ term: 'until 2027' }, { at: 0 }),
+      { expiryKnown: false, active: undefined, expired: undefined })
+    assert.deepEqual(dealStateAt({ expiresAt }, { at: Number.NaN }),
+      { expiryKnown: true, expiresAt, active: undefined, expired: undefined })
+    assert.equal(dealStateAt(null), undefined)
+  })
+
+  it('decides stale snapshot refreshes from explicit timestamps without assuming any expiry', () => {
+    const captured = Date.UTC(2026, 11, 1, 12, 0, 0)
+    const day = 24 * 60 * 60 * 1000
+    assert.deepEqual(pricingRefreshDecision({ capturedAt: captured, now: captured + 14 * day }), {
+      stale: false, ageDays: 14, maxAgeDays: 14, action: 'none', reason: 'fresh',
+    })
+    const staleAt = captured + 14 * day + 1
+    const due = pricingRefreshDecision({ capturedAt: captured, now: staleAt })
+    assert.equal(due.action, 'refresh')
+    assert.equal(due.reason, 'stale')
+    assert.equal(due.stale, true)
+    assert.equal(due.ageDays, 14 + 1 / day)
+    assert.equal(due.dueAt, staleAt)
+    assert.equal(pricingRefreshDecision({
+      capturedAt: captured, now: staleAt, lastAttemptAt: staleAt - PRICING_REFRESH_COOLDOWN_MS,
+    }).action, 'refresh', 'a full cooldown elapsed allows another attempt')
+    const cooling = pricingRefreshDecision({
+      capturedAt: captured, now: staleAt, lastAttemptAt: staleAt - PRICING_REFRESH_COOLDOWN_MS + 1,
+    })
+    assert.equal(cooling.action, 'wait')
+    assert.equal(cooling.reason, 'cooldown')
+    assert.equal(cooling.nextAttemptAt, staleAt + 1)
+    const inFlight = pricingRefreshDecision({
+      capturedAt: captured, now: staleAt, inFlight: true, lastAttemptAt: staleAt - 1000,
+    })
+    assert.equal(inFlight.action, 'wait')
+    assert.equal(inFlight.reason, 'in-flight')
+    assert.equal(pricingRefreshDecision({ capturedAt: captured, now: captured + 1, inFlight: true }).action, 'none')
+    const missing = pricingRefreshDecision({ capturedAt: null, now: staleAt })
+    assert.equal(missing.action, 'refresh')
+    assert.equal(missing.reason, 'missing-capture-time')
+    assert.equal(missing.ageDays, null)
+    assert.equal(missing.dueAt, staleAt)
+    assert.equal(pricingRefreshDecision({
+      capturedAt: captured, now: staleAt, lastAttemptAt: staleAt, cooldownMs: 0,
+    }).action, 'refresh', 'zero cooldown disables the wait')
+    assert.equal(pricingRefreshDecision({
+      capturedAt: captured, now: staleAt, lastAttemptAt: staleAt + 1,
+    }).action, 'refresh', 'a future lastAttemptAt is ignored')
+    assert.equal(pricingRefreshDecision({ capturedAt: captured, now: captured + 2 * day, maxAgeDays: 1 }).action, 'refresh')
+    assert.equal(pricingRefreshDecision({ capturedAt: captured, now: Number.NaN }), undefined)
+  })
+
+  it('keeps unrecognised, missing or holiday-qualified peak schedules unknown instead of assuming off-peak', () => {
+    const base = {
+      name: 'Scheduled model', inputCost: 1, outputCost: 2,
+      timeOfDay: {
+        effective: '2026-08-16T16:00:00Z',
+        peak: { input: 2, output: 4 }, offPeak: { input: 0.5, output: 1 },
+      },
+    }
+    for (const windows of [undefined, 'weekdays 09:00–17:00 local time', '01–04 UTC, Mon–Fri except holidays']) {
+      const pricing = pricingSnapshot({ ...base, timeOfDay: { ...base.timeOfDay, windows } })
+      assert.equal(pricing.peak.schedule, undefined, `${String(windows)} stays unknown`)
+      const selected = ratesAt(pricing, { at: MONDAY_PEAK })
+      assert.equal(selected.peakSchedule, undefined)
+      assert.equal(selected.isPeak, false)
+      assert.equal(selected.nextPeakChangeAt, undefined)
+      assert.deepEqual(selected.rates, pricing.base, 'unknown time rule uses base rates, never off-peak or peak')
+      const estimate = estimateUsageCostUsd(pricing, { inputTokens: 1000, cacheReadTokens: 0, outputTokens: 1000 }, { at: MONDAY_PEAK })
+      assert.equal(estimate.peakKnown, false)
+      assert.ok(Math.abs(estimate.usd - 0.003) < 1e-12)
+      const burn = quotaBurnRate(pricing, { monthlyValue: 100, at: MONDAY_PEAK })
+      assert.equal(burn.isPeak, false)
+      assert.equal(burn.peakKnown, false)
+      assert.equal(burn.multiplier, burn.baseMultiplier)
+    }
+    const withException = pricingSnapshot({ ...base, timeOfDay: { ...base.timeOfDay, windows: '01–04 UTC, Mon–Fri except holidays' } })
+    const withoutException = pricingSnapshot({ ...base, timeOfDay: { ...base.timeOfDay, windows: '01–04 UTC, Mon–Fri' } })
+    assert.equal(withoutException.peak.schedule.days.has(1), true, 'plain Mon–Fri schedule remains parseable')
+    assert.equal(withoutException.peak.schedule.days.has(6), false)
+    assert.equal(withException.peak.schedule, undefined)
   })
 })

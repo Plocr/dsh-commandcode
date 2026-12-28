@@ -2892,16 +2892,17 @@
       if (sessionId === '') return null
       const report = currentReport
       const totals = report?.totals
-      const period = report?.periods?.[String(days)] ?? report?.periods?.[days]
       const loading = currentLoading
       const tokenValue = (value) => Number.isFinite(value) ? formatCount(value) : '—'
       const stat = (label, value, detail) => h('div', { className: 'ccg-stat' },
         h('span', { className: 'ccg-statLabel' }, label),
         h('span', { className: 'ccg-statValue' }, value),
         detail === undefined ? null : h('span', { className: 'ccg-statDetail' }, detail))
-      const modelRows = Array.isArray(report?.byModel) ? report.byModel : []
-      const branches = Array.isArray(report?.branches) ? report.branches : []
+  const modelRows = Array.isArray(report?.byModel) ? report.byModel : []
+  const branches = Array.isArray(report?.branches) ? report.branches : []
   const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
+  const hourRows = Array.isArray(report?.byHour) ? report.byHour : []
+  const minuteRows = Array.isArray(report?.byMinute) ? report.byMinute : []
   const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
   const rangeSummary = sessionUsageRangeSummary(dayRows, rangeFrom, rangeTo, report?.analytics?.byDay,
     { byModel: report?.byDayModel, byKind: report?.byDayKind, byTurn: report?.byDayTurn, byBranch: report?.byDayBranch })
@@ -2909,6 +2910,14 @@
     && typeof rangeSummary === 'object' && typeof rangeSummary.invalid === 'string' ? rangeSummary.invalid : undefined
   const rangeValid = rangeSummary !== undefined && rangeSummary !== null
     && typeof rangeSummary === 'object' && rangeInvalid === undefined ? rangeSummary : undefined
+  const rangeActive = rangeFrom !== '' || rangeTo !== ''
+  // A custom range computes its own 7/30/90-day windows from the selected UTC
+  // calendar days. When a range is active but invalid/empty, never fall back
+  // to the full-report window while it is on screen.
+  const period = rangeActive
+    ? (rangeValid !== undefined && rangeValid.days > 0
+      ? (rangeValid.periods?.[days] ?? rangeValid.periods?.[String(days)]) : undefined)
+    : report?.periods?.[String(days)] ?? report?.periods?.[days]
   const rangeAnalytics = rangeValid?.analytics
   const rangeSuccessRate = Number.isFinite(rangeAnalytics?.outcomes?.successRate)
     ? formatPercent(rangeAnalytics.outcomes.successRate * 100) : undefined
@@ -2992,11 +3001,17 @@
                     key: value, type: 'button', className: 'ccg-pillBtn', 'aria-pressed': days === value ? 'true' : 'false',
                     onClick: () => setDays(value),
                   }, t.taskUsageRange(value)))),
-                period === undefined ? null : h('div', { className: 'ccg-sessionPeriod' },
+                period === undefined ? null : h('div', {
+                  className: 'ccg-sessionPeriod',
+                  'data-ccg-session-period': rangeActive ? 'range' : 'report',
+                },
                   h('span', null, `${t.taskTokens} ${tokenValue(period.totalTokens)}`),
                   costKnown && Number.isFinite(period.estimatedCostUsd) ? h('span', null, `≈ ${formatMoney(period.estimatedCostUsd)}`) : null,
                   h('span', { className: 'ccg-muted' }, `${t.taskUsageInput(tokenValue(period.inputTokens))} · ${t.taskUsageOutput(tokenValue(period.outputTokens))}`),
-                  h('span', { className: 'ccg-muted' }, t.taskUsageCache(tokenValue(period.cacheReadTokens), tokenValue(period.cacheWriteTokens)))),
+                  h('span', { className: 'ccg-muted' }, t.taskUsageCache(tokenValue(period.cacheReadTokens), tokenValue(period.cacheWriteTokens))),
+                  rangeActive && typeof period.from === 'string' && typeof period.to === 'string'
+                    ? h('span', { className: 'ccg-muted', 'data-ccg-session-range-period': true },
+                      t.taskUsageRangePeriod(period.from, period.to)) : null),
                 h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-range': true },
                   h('strong', null, t.taskUsageDateFilter),
                   h('div', { className: 'ccg-row', role: 'group', 'aria-label': t.taskUsageDateFilter },
@@ -3080,6 +3095,18 @@
                   h('strong', null, t.taskByDay),
                   h('ul', { className: 'ccg-diffList' }, dayRows.slice(-14).map((entry) => h('li', { key: `date-${entry.date}` },
                     `${entry.date} · ${tokenValue(entry.totalTokens)}`,
+                    Number.isFinite(entry.estimatedCostUsd) && Number.isFinite(entry.unpricedSamples) && entry.unpricedSamples < entry.samples
+                      ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : ` · ${t.taskCostUnavailable}`)))),
+                hourRows.length === 0 ? null : h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-hours': true },
+                  h('strong', null, t.taskByHour),
+                  h('ul', { className: 'ccg-diffList' }, hourRows.slice(-12).map((entry) => h('li', { key: `hour-${entry.hour}` },
+                    `${entry.hour} · ${tokenValue(entry.totalTokens)}`,
+                    Number.isFinite(entry.estimatedCostUsd) && Number.isFinite(entry.unpricedSamples) && entry.unpricedSamples < entry.samples
+                      ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : ` · ${t.taskCostUnavailable}`)))),
+                minuteRows.length === 0 ? null : h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-minutes': true },
+                  h('strong', null, t.taskByMinute),
+                  h('ul', { className: 'ccg-diffList' }, minuteRows.slice(-12).map((entry) => h('li', { key: `minute-${entry.minute}` },
+                    `${entry.minute} · ${tokenValue(entry.totalTokens)}`,
                     Number.isFinite(entry.estimatedCostUsd) && Number.isFinite(entry.unpricedSamples) && entry.unpricedSamples < entry.samples
                       ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : ` · ${t.taskCostUnavailable}`)))),
                 turnRows.length === 0 ? null : h('div', { className: 'ccg-sessionGroup' },

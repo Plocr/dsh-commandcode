@@ -1,6 +1,6 @@
 # Provider integration path (post-0.15 follow-up)
 
-Status: **design investigation + Go adapter/runtime and settings-only consent UI; post-0.15 main has host manage wiring but no verified model catalog, native status marker or real-Go acceptance.** 0.15.0 itself shipped none of this wiring.
+Status: **design investigation + Go adapter/runtime and settings-only consent UI; post-0.15 main also has a default-off multi-account host prototype (`lib/multi-account-host.js`) wired via the `account-pool` manage action. No verified Go model catalog, no native Go status marker, no real-Go acceptance, no multi-account UI, and no two-credential live gateway acceptance.** 0.15.0 itself shipped none of this wiring.
 This note records the live DSH host APIs discovered after the 0.15.0 release,
 so the remaining P1 gaps can be implemented without guessing.
 
@@ -65,18 +65,33 @@ real-Go-account verification. The prototype is tested only with fake streams.
    and never retry a request that could already be billed without recording
    the attempt and the user-visible reason.
 
+Update (post-0.15 main): `lib/multi-account-host.js` now implements the composite-adapter path with
+`piAiProviders.register` + `llm.registerAdapter(['commandcode-pool'], adapter)`, invoked from
+`lib/index.js` through the `account-pool` manage action (default off; state in profile state; no client UI).
+Each enabled pool account gets one internal pi-ai profile cloned from the current Command Code source profile
+with only `apiKeyEnv` replaced by the account's credentialRef. The composite adapter routes each attempt with
+`account-pool.select()` and `ctx.llm.stream({ provider: internalRoute })`; the existing router switches only on an
+explicit RATE_LIMIT/QUOTA/AUTH rejection before any visible output. `tests/multi-account-host.test.mjs` has 9 tests
+(8 host-module + 1 apply/manage wiring test). Cordis `llm/stream` waterfall `next()` may be called only once, so
+the supported seam is the composite adapter calling `llm.stream()` afresh for every attempt (not replaying
+inside one waterfall listener).
+
 Open problems that prevent calling this complete:
 
-- per-account upstream routes would also appear in `modelController` unless
-  the host offers a way to hide internal routes, or the plugin implements the
-  complete paid API protocol itself;
+- per-account upstream routes (`commandcode-pool-acct-<base64url(id)>`) still
+  appear in `llm.listProviders()` / model catalogs because DSH 0.4.0-rc.1 has
+  no hide/internal-route facility; the client model selector can show duplicate
+  models. A complete product needs host/client visibility control or an
+  in-plugin protocol implementation;
 - `providerRetryPolicy` from an adapter is captured at registration, while a
   TPM/RPM key pool needs per-request failover rather than the host's generic
   429 retry;
-- the existing `profileState.canonical` status model has no account-field
-  hydration, so a grouped provider's badge and model metadata need changes;
+- `account-pool` manage actions exist, but there is no account list/manage UI,
+  no serving-account/cooldown indicator, and the composite route copies only
+  the first non-empty source profile (one protocol) of the current plan;
 - real 429/quota/401 fixtures with two credentials are required to prove that
   no request is double-billed and that the UI names the serving account.
 
-These gaps are why 0.15.0 ships `lib/account-pool.js` only as a tested module
-and does not expose a misleading account picker.
+These gaps, plus the absence of a two-credential live 429/quota/AUTH
+acceptance, are why this remains default-off with no account picker in the
+shipped client; see `multi-account.md` sections 9–10 for the exact state.

@@ -423,6 +423,18 @@ describe('HTTP auth, rate, and quota-exhaustion classification', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+
+    try {
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        error: { code: 'insufficient_quota', message: 'monthly quota exhausted' },
+      }), { status: 429 })
+      const quotaLimited = await fetchUsageReport('key', BASE)
+      assert.equal(quotaLimited.failures.length, 4)
+      assert.equal(quotaLimited.blocked, 'quota-exhausted')
+      assert.equal(JSON.stringify(quotaLimited).includes('monthly quota exhausted'), false)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })
 

@@ -116,5 +116,25 @@
     "recording": "Recorded on the vivo device with adb shell screenrecord at 720x1600/1.5Mbps.",
     "content": "Shows active-conversation All features scrolled to the three Command Code entries, native usage panel without a key, native Models & tier panel (GOAT, 86/86), return to usage/All features, then native Novice guide with API-key field and steps. Frames were spot-checked at 1.5s, 4.5s, 8s, and 14s; no chat body or balance banner appears in the recorded plugin pages.",
     "proNotInVideo": "During a separate later recording attempt, tapping Pro displayed a transient \"usage data temporarily unavailable\" notice and stayed on GOAT, so the clean final video omits tier switching. The earlier successful Pro selection (0/0), publish (105/105), and GOAT restore (86/86) remain recorded in screenshots 08/09/10."
+  },
+  "realKeyFollowup": {
+    "status": "verified_on_device_with_user_provided_real_GOAT_key",
+    "secretHandling": "Key was written only to a user-profile temp file outside the repo for device input; no key is in the repository, docs or logs. Raw screenshots showing the key/account usage were deleted and not archived.",
+    "saveViaNativeGuide": true,
+    "connectedStatusAfterSave": "已连接 · GOAT",
+    "postSaveAutomaticRefresh": true,
+    "realUsagePanelObserved": "non-zero five-hour/weekly/monthly quota, request/token/cost values and updated timestamp shown",
+    "immediateFieldClearAfterSave": false,
+    "immediateFieldObservation": "After save, the field still showed 92/2000 while status showed connected; raw screenshot deleted.",
+    "reopenGuideAfterLeavingAndRestart": "field 0/2000 with 已连接 · GOAT",
+    "persistenceAfterForceStopRelaunch": true,
+    "composerStripAfterRestart": "Command Code 用量 5时6% · 周36% · 月18%",
+    "rawScreenshotsArchived": false,
+    "notVerifiedOnDevice": [
+      "browser authorization callback",
+      "actual vendor-billed charge",
+      "Go subscription plan",
+      "real key revocation/clearing UI"
+    ]
   }
 }

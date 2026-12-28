@@ -3,7 +3,11 @@
 Status: **adapter, runtime lifecycle, host wiring and client consent UI are in
 place on post-0.15 main; no verified Go model catalog and no real Go account
 request yet.** The route stays unregistered by default in shipped 0.15.0. This
-work continues the P1 gap left after that release.
+work continues the P1 gap left after that release. A read-only account check on
+2026-12-28 with the current user credential returned `planId:
+'individual-goat'`, `activePlanKnown: true`, `classifyAccount(...).kind:
+'non-go'`, `isGo: false`; the current account is therefore correctly hidden by
+the Go gate and cannot verify a Go catalog or fetch a real Go stream.
 
 ## Implemented files
 
@@ -110,6 +114,13 @@ The base `LlmAdapter` supplies `providerInfo`, `providerRetryPolicy`,
    (currently `models: () => []`, intentionally unusable) from a verified Go
    source instead of a provisional placeholder, and keep catalog failures
    explicit.
+   Blocker: the available credential is GOAT, not Go. Go is reported only in
+   the official CLI client and Provider API returns `403 upgrade_required`;
+   no Go-plan model list or `/v1/generate` response has been captured. A Go
+   subscription plus a redacted capture from official CLI 1.100.3 is required
+   before advertising models. Until then `modelCatalogReady` stays `false` and
+   the client keeps enable disabled; direct manage enable may register the
+   route with an empty catalog but no model can be resolved.
 2. The settings-only consent UI, version-change re-consent and kill-switch
    buttons are in place. Still add the experimental-mode status strip/panel
    marker, and keep Go out of market keywords and README marketing.

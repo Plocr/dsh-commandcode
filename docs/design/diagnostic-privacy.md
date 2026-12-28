@@ -35,6 +35,23 @@ prompt/tool-stream content is returned as telemetry or stored by this helper.
     `readCatalog` failure messages and the thrown session-usage errors that
     interpolate raw exception text now pass through the same redactor;
   - no other module emits host logger warnings directly.
+- `lib/usage.js`
+  - only when every standard account endpoint fails (and only for a 429
+    response) `getJson` reads at most 4 KiB of the error response and
+    immediately cancels the rest of the stream; the input to
+    `quotaSignalInPayload` is either the bounded JSON error envelope or the
+    bounded raw slice, neither of which is retained;
+  - the reader inspects only known error fields (`code`, `type`, `message`
+    and nested `error`/`errors`/`details`/`detail`) for an allowlisted quota
+    code or quota wording. Account metadata and arbitrary future fields are
+    not interpreted;
+  - the only value kept is a boolean on the private per-endpoint result used
+    to choose `report.blocked` (`quota-exhausted` only when all failed
+    endpoints carry the signal, otherwise `rate-limited`). `failures` strings
+    remain `<path>: HTTP <status>`; error messages, codes from the body and
+    the body itself never enter the report, logs or UI;
+  - a stream or parse failure while inspecting the body degrades to "no quota
+    signal observed" and never replaces the HTTP status or throws.
 - Tests
   - `tests/redaction.test.mjs`: exact/encoded secret, token-shape matrix,
     sensitive header extraction (including cookie values), short-secret
@@ -44,6 +61,10 @@ prompt/tool-stream content is returned as telemetry or stored by this helper.
   - probe: answer and network-error paths for credentials, cookies,
     encoded secrets and token shapes;
   - bridge: thrown handler token shapes masked before the JSON response.
+  - usage: all-429 quota wording/code vs ordinary rate limit, partial signal
+    not named, a 4 KiB bounded read that cancels the stream (a phrase beyond
+    the bound is not read), and a marker in the error body never appearing in
+    the report or `describeUsage`.
 
 ## Privacy properties kept
 
@@ -54,6 +75,9 @@ prompt/tool-stream content is returned as telemetry or stored by this helper.
 - Browser-auth callbacks still never return the credential; key state is a
   masked preview only.
 - No telemetry or diagnostic upload is added.
+- Account 429 error bodies are inspected only up to a 4 KiB bound; only a
+  boolean quota signal survives that inspection, so raw error text is never
+  included in `failures`, the report, logs or UI.
 
 ## Still missing / limits
 
@@ -71,3 +95,7 @@ prompt/tool-stream content is returned as telemetry or stored by this helper.
 - A visual/real end-to-end check of the settings card against live upstream
   errors with real credentials is not performed (no real keys in this
   workspace).
+- The 4 KiB bound can miss quota wording placed later in an unusually long
+  error body; such a response stays `rate-limited`. Mixed failure states or
+  only some endpoints carrying the signal are deliberately not named, and no
+  live upstream 429 fixture was exercised (local Response fixtures only).

@@ -13,7 +13,7 @@
 | DSH 隔离宿主（最终 tarball） | 0.3.0-rc.2 | 仅 `engines.dsh` 声明；发行记录未单列实测 | **已通过（本地隔离宿主）** | `node scripts/verify-host.mjs --packed --no-ui` **21 项通过**。不是真实 Desktop 会话。 |
 | DSH 0.3 线其他版本 | `^0.3.0-rc.2` 内未列出的版本 | 未逐个验证 | 待验证 | 声明范围不等于已逐版验证。 |
 | DSH 0.4 后续版本 | `>=0.4.0-alpha.1 <0.5.0-0` 内未列出的版本 | 未逐个验证 | 待验证 | 0.4 预发布/补丁可能移动公开接口；不在上表内即未验证。 |
-| dsh-go Android（本机引擎） | 2.3.3，Android 17，设备 M098FE（0.14 历史）/ vivo V2324A（0.15 发布后复验） | 已真机验证（M098FE） | **已通过（发布后补做；范围见 §3）** | 2026-12-28 在 vivo V2324A（Android 17）用 dsh-go 2.3.3 导入已发布 0.15.0 tarball（SHA-256 与 Release 一致）：重启后原生底栏、全部功能入口、精简用量面板、模型与档位面板、新手引导面板显示正常；空表单校验、Pro 档切换、同步/发布与恢复 GOAT 已实操。**未输入真实 API Key**，真实保存后刷新、真实账户用量、计费与授权路径未在真机复验；官方测试宿主的合成凭据动作仍作为保存路径证据。详见 [Android 真机复验](design/android-verification.md)。 |
+| dsh-go Android（本机引擎） | 2.3.3，Android 17，设备 M098FE（0.14 历史）/ vivo V2324A（0.15 发布后复验） | 已真机验证（M098FE） | **已通过（发布后补做；范围见 §3）** | 2026-12-28 在 vivo V2324A（Android 17）用 dsh-go 2.3.3 导入已发布 0.15.0 tarball（SHA-256 与 Release 一致）：重启后原生底栏、全部功能入口、精简用量面板、模型与档位面板、新手引导面板显示正常；空表单校验、Pro 档切换、同步/发布与恢复 GOAT 已实操。**随后使用用户提供的真实 GOAT API Key 完成真机保存、保存后自动刷新、真实账户用量读取与重启后底栏/凭据持久化**；保存当次输入框未即时清空（重开为 0/2000）作为 dsh-go 原生表单观察记录；浏览器授权路径、真实账单、Go 订阅/Go 账户与真实 Key 撤销/清除界面未在真机复验。详见 [Android 真机复验](design/android-verification.md)。 |
 | dsh-go 官方检查器 / 测试宿主 | dsh-go 2.3.3 测试宿主；中英文视图 | 已实测（0.14 检查） | **已通过（官方检查器 + 测试宿主动作）** | 中英文各 **10 views / 0 fatal / 4 原生贡献**；试验宿主动作通过。 |
 | dsh-go 其他版本 / 机型 | — | 未验证 | 待验证 | 原生贡献依赖 dsh-go 的 `dshGo` v1 协议；其他版本可能缺少对应能力。 |
 | dsh-go 远程 / SSH / 中转宿主 | — | 不保证；按上游宿主能力降级 | 不保证 | 状态条、原生面板与引导仅针对本机引擎；远程场景请在主机侧配置 Key。 |
@@ -36,11 +36,11 @@
 | Ubuntu / Linux（DSH Web / CLI，真实环境） | 真实桌面或真机上的 DSH Web / CLI | 未单独实测 | 待验证（未声明真实环境验证；GitHub Actions `ubuntu-latest` 已通过，但 runner 不等于真实 Desktop/设备） |
 | GitHub Actions main CI（`ci.yml`） | ubuntu/windows × DSH `0.3.0-rc.2`、`0.4.0-rc.1`、`latest-0.4.x`（6 个 job）+ Node 20 + package，共 **8 个 job**：构建检查、离线测试、dollar 校验（`--allow-drift`）、宿主 smoke、dsh-go kit 检查、打包与安装 smoke | 无 | **已通过**：[run `52197020355`](https://github.com/Plocr/dsh-commandcode/actions/runs/52197020355)，**全部 8 个 job success** |
 | GitHub Actions tag Release workflow（`release.yml`） | 复用 CI gate、GitHub Release、npm job，共 **10 个 job** | 无 | **已通过**：[run `52198160587`](https://github.com/Plocr/dsh-commandcode/actions/runs/52198160587)，**全部 10 个 job success**；npm job 为 success 但**实际跳过发布**（NPM_TOKEN 未配置，无假发布） |
-| Android（dsh-go 本机引擎，真机） | 真机导入、插件详情、原生面板（0.15 精简用量面板/模型与档位/新手引导）显示与诊断；空表单校验、原生档位切换/发布与恢复；保存动作由官方测试宿主验证 | M098FE / Android 17 / dsh-go 2.3.3 已实测（0.14 界面） | **已通过（发布后补做，0.15.0 最终 tarball）**：V2324A / Android 17 / dsh-go 2.3.3 真机导入、详情、重启后底栏、全部功能入口、三块原生面板与空表单校验显示正常；Pro 档切换与同步/发布（105/105）、恢复 GOAT（86/86）实测。未输入真实 Key，真实账户数据与保存后刷新未在真机验证；见 [Android 真机复验](design/android-verification.md)。 |
+| Android（dsh-go 本机引擎，真机） | 真机导入、插件详情、原生面板（0.15 精简用量面板/模型与档位/新手引导）显示与诊断；空表单校验、原生档位切换/发布与恢复；保存动作由官方测试宿主验证 | M098FE / Android 17 / dsh-go 2.3.3 已实测（0.14 界面） | **已通过（发布后补做，0.15.0 最终 tarball）**：V2324A / Android 17 / dsh-go 2.3.3 真机导入、详情、重启后底栏、全部功能入口、三块原生面板与空表单校验显示正常；Pro 档切换与同步/发布（105/105）、恢复 GOAT（86/86）实测。随后使用用户提供的真实 GOAT Key 完成真机保存、保存后自动刷新真实账户用量、重启后底栏/凭据持久化；保存当次输入框未即时清空（重开空白）与未覆盖的浏览器授权/真实账单/Go 订阅/Key 撤销边界见 [Android 真机复验](design/android-verification.md)。 |
 | macOS | 未验证 | 未验证 | 待验证 |
 | 远程 / SSH / 中转主机（dsh-go） | 按宿主能力降级，不承诺原生界面 | 不保证 | 不保证 |
 
-说明：Actions job 全部 success 代表自动化测试、构建、宿主 smoke、打包与 Release 流程在 GitHub runner 上成功；本地隔离宿主验证是在开发机 SDK 测试宿主中用最终 tarball 实装完成。两者都**不等于真实 Desktop 会话、真实 Android 设备、真实账户的完整验证**。**真实 Desktop 会话 0.15 复验仍未做（待验证）**；Android 真机 0.15 复验已在发布后补做，但未输入真实 Key，真实账户用量、真实保存后刷新、计费与授权路径仍未在真机复验。
+说明：Actions job 全部 success 代表自动化测试、构建、宿主 smoke、打包与 Release 流程在 GitHub runner 上成功；本地隔离宿主验证是在开发机 SDK 测试宿主中用最终 tarball 实装完成。两者都**不等于真实 Desktop 会话、真实 Android 设备、真实账户的完整验证**。**真实 Desktop 会话 0.15 复验仍未做（待验证）**；Android 真机 0.15 复验已在发布后补做，随后又用用户真实 GOAT Key 完成真机保存、保存后刷新、真实账户用量与重启持久化；浏览器授权、真实账单、Go 订阅与 Key 撤销/清除仍未在真机复验。
 
 ### 发布与 Actions（0.15.0）事实
 
@@ -64,8 +64,8 @@
 - **0.4.0-rc.1** 的上下文压缩策略与旧公式不同，插件按宿主实际解析出的配置形状选择策略；修改 DSH 版本后遇到长上下文行为变化时，先看 [troubleshooting](troubleshooting.md) 的长上下文一节。
 - 模型请求依赖上游 `supported_endpoints` 与模型目录；某个协议通道没有可用模型时，同步不会为它生成路由，并在同步结果中说明原因。
 - 浏览器授权回调固定绑定 `127.0.0.1`；插件运行在远程主机时，本机浏览器的回环回调不可达。请在远程主机的 DSH 中保存 Key 或设置环境变量，不要暴露回调端口。
-- dsh-go 原生界面读取复用账户用量读取路径，最多每 60 秒刷新一次；失效时保留旧值并标记过期，清除 Key 后不再显示旧账户数据。0.15 真机复验实测了导入、插件详情、重启后底栏/入口、三块原生面板、空表单校验与档位/发布控制；真实 Key 保存、真实账户用量/计费与授权路径未在真机验证，仍由官方检查器/测试宿主的合成凭据动作覆盖。
-- **多账号 `lib/account-pool.js`**：纯逻辑模块与 29 项测试已在仓库，但**未接入 `llm-pi-ai` 或请求主路径**；运行时仍是单账号。**Go 档位实验兼容 `lib/go-compatibility.js`**：守门/同意/kill switch 与 `/v1/generate`、`x-cli-surface`、NDJSON 等纯函数已实现并有 20 项测试，**未注册独立 `commandcode-go` provider，也未接入正常请求或付费套餐路径**；真实 Go 账户验收未执行。两者不计入 0.15.0 已交付运行时能力。
+- dsh-go 原生界面读取复用账户用量读取路径，最多每 60 秒刷新一次；失效时保留旧值并标记过期，清除 Key 后不再显示旧账户数据。0.15 真机复验实测了导入、插件详情、重启后底栏/入口、三块原生面板、空表单校验与档位/发布控制；后续已用用户提供的真实 GOAT Key 完成真机保存、保存后刷新、真实账户用量与重启持久化；浏览器授权、真实账单/Go 订阅与 Key 撤销/清除界面仍未真机验证，部分路径仍由官方检查器/测试宿主的合成凭据覆盖。
+- **多账号 `lib/account-pool.js` / `lib/multi-account-router.js` / `lib/multi-account-host.js`**：除纯池与路由器外，现已有默认关闭的 opt-in 宿主集成原型（`piAiProviders.register` 内部账号路由 + `llm.registerAdapter('commandcode-pool')` 组合 adapter + `/manage` `account-pool` actions；首包前 429/quota/AUTH 换号、usage 丢弃、输出后不重放、SERVER 不重试、凭据缺失零上游、禁用/目录变化对账）；**没有账号池 UI、未用双真实账号网关验收、仅复制首选协议 profile、usage/probe 仍单 key**。**Go 档位实验兼容**：守门/同意/kill switch 与 `commandcode-go` runtime/adapter 注册注销生命周期已有测试接线，但**仍无经验证模型目录（`models:()=>[]` / `modelCatalogReady:false`）、无法在设置页启用，真实 `/v1/generate`/Go 订阅账户验收未执行（当前真实账户 GOAT 被门禁判为非 Go）**。这些属于 post-0.15 main 原型，不计入 0.15.0 发布包已交付运行时能力。
 - 0.15.0 发布包未包含、但 post-0.15 main 已部分实现：成本分析新增维度与 CSV 导出、价格快照过期提示、TUI、跨协议 Vision 审计、可靠性分类与诊断隐私、Android 真机截图等；完整未完成项见 [roadmap](roadmap.md)、[reliability](reliability.md) 与 [Android 真机复验](design/android-verification.md)，仍未做视频、真实读屏/缩放/WCAG 全扫描等。
 
 相关文档：[版本策略](versioning.md) · [故障排查](troubleshooting.md) · [隐私与数据流](privacy.md) · [实验特性](experimental.md)

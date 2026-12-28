@@ -1236,6 +1236,150 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
     })), issueCount: layoutIssues.length }))
     check('200% zoom and 320px reflow keep plugin controls within the viewport without horizontal page scroll', reflowIssues.length === 0, reflowIssues.slice(0, 5).join(' | ').slice(0, 360))
     check('WCAG text spacing keeps plugin content unclipped and controls within the viewport', spacingIssues.length === 0, spacingIssues.slice(0, 5).join(' | ').slice(0, 360))
+
+    // axe-core WCAG audit in the real rendered management workspace. Runs
+    // against `.ccg-workspace` after activating every management view
+    // (overview, models, usage & alerts, settings, appearance), so what is
+    // measured is the actual host DOM, not jsdom or a static mock. axe-core's
+    // default-enabled rules run plus `target-size` (WCAG 2.2 AA, disabled by
+    // default in axe-core 4.14.1) explicitly enabled via axe.configure; the
+    // remaining A/AA-tagged rules are deprecated or experimental in axe-core,
+    // or the page-level `bypass` rule that axe skips for element-scoped
+    // contexts, and are recorded in the report as not run. axe-core is a
+    // devDependency; its browser bundle is evaluated in the isolated headless
+    // page. Results are archived per theme and the gate requires zero WCAG
+    // 2.0/2.1/2.2 A/AA violations and zero serious/critical violations of any
+    // rule (moderate or minor best-practice findings stay in the archive as
+    // advisories rather than being silently dropped).
+    const axeTheme = process.env.VERIFY_THEME || 'auto'
+    const axeMetaPath = join(root, 'node_modules', 'axe-core', 'package.json')
+    const axeSourcePath = join(root, 'node_modules', 'axe-core', 'axe.min.js')
+    let axeMeta = null
+    let axeSource = ''
+    try {
+      axeMeta = JSON.parse(readFileSync(axeMetaPath, 'utf8'))
+      axeSource = readFileSync(axeSourcePath, 'utf8')
+    } catch { /* reported by the check below */ }
+    if (!axeMeta || !axeSource) {
+      check(`axe-core WCAG scan in the real ${axeTheme} management views`, false, `axe-core is not installed (run npm install): ${axeSourcePath}`)
+    }
+    const axeLoaded = await evaluate(`${axeSource}\n;typeof axe === 'object' && typeof axe.run === 'function' ? axe.version : null`)
+    check(`axe-core ${axeMeta.version} browser bundle loads in the real rendered host page`, axeLoaded === axeMeta.version, `loaded=${axeLoaded} expected=${axeMeta.version}`)
+    const axeRuleMeta = await evaluate(`(() => {
+      const group = new Set(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      axe.configure({ rules: [{ id: 'target-size', enabled: true }] })
+      const rules = axe.getRules().map((rule) => ({ id: rule.ruleId, tags: rule.tags }))
+      return { totalRules: rules.length, wcagDefined: rules.filter((rule) => rule.tags.some((tag) => group.has(tag))) }
+    })()`)
+    const axeWcagAATags = new Set(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    const runAxeOnTab = async (tab) => {
+      await clickExpression(`document.querySelector('[data-ccg-page="${tab}"]')`)
+      await waitFor(`axe ${tab} view active`, () => evaluate(`document.querySelector('.ccg-workspace')?.getAttribute('data-ccg-active-view') === '${tab}' && document.querySelector('[data-ccg-page="${tab}"][aria-selected="true"]') !== null`), 8_000, 150)
+      await sleep(500)
+      return evaluate(`(async () => {
+        const context = document.querySelector('.ccg-workspace')
+        if (!context) return { error: 'workspace missing' }
+        if (typeof axe !== 'object' || typeof axe.run !== 'function') return { error: 'axe not loaded' }
+        const results = await axe.run(context, { reporter: 'v2' })
+        const slimChecks = (checks) => (checks || []).map((check) => ({ id: check.id, impact: check.impact ?? null, message: check.message ?? '', data: check.data ?? null }))
+        const slim = (items) => (items || []).map((item) => ({
+          id: item.id, impact: item.impact ?? null, tags: item.tags ?? [], description: item.description, help: item.help, helpUrl: item.helpUrl,
+          nodes: (item.nodes || []).map((node) => ({
+            html: node.html, target: node.target, failureSummary: node.failureSummary ?? null, impact: node.impact ?? null,
+            any: slimChecks(node.any), all: slimChecks(node.all), none: slimChecks(node.none),
+          })),
+        }))
+        const summarize = (items) => (items || []).map((item) => ({ id: item.id, impact: item.impact ?? null, tags: item.tags ?? [], help: item.help, nodes: (item.nodes || []).length }))
+        const nodeCount = (items) => (items || []).reduce((total, item) => total + (item.nodes || []).length, 0)
+        const rulesRun = [...new Set([...(results.passes || []), ...(results.violations || []), ...(results.incomplete || []), ...(results.inapplicable || [])].map((item) => item.id))]
+        return {
+          tab: ${JSON.stringify(tab)},
+          appearanceDark: document.body.hasAttribute('data-ds-dark-theme'),
+          viewport: { width: innerWidth, height: innerHeight },
+          counts: { passes: nodeCount(results.passes), violations: nodeCount(results.violations), incomplete: nodeCount(results.incomplete), rulesInapplicable: (results.inapplicable || []).length },
+          passes: summarize(results.passes),
+          violations: slim(results.violations),
+          incomplete: slim(results.incomplete),
+          inapplicable: (results.inapplicable || []).map((item) => item.id),
+          rulesRun,
+          targetSizeExecuted: rulesRun.includes('target-size'),
+        }
+      })()`)
+    }
+    const axeTabs = ['overview', 'models', 'account', 'settings', 'appearance']
+    const axeResults = {}
+    for (const tab of axeTabs) {
+      const result = await runAxeOnTab(tab)
+      if (result.error) throw new Error(`axe-core ${tab} scan failed: ${result.error}`)
+      axeResults[tab] = result
+      console.log(`design axe ${tab}:`, JSON.stringify({
+        violations: result.violations.map((item) => ({ id: item.id, impact: item.impact, nodes: item.nodes.length })),
+        incomplete: result.incomplete.map((item) => ({ id: item.id, impact: item.impact, nodes: item.nodes.length })),
+        passes: result.counts.passes, inapplicableRules: result.counts.rulesInapplicable,
+        targetSizeExecuted: result.targetSizeExecuted,
+      }))
+    }
+    const axeWcagRuleIdSet = new Set(axeRuleMeta.wcagDefined.map((rule) => rule.id))
+    for (const tab of axeTabs) {
+      axeResults[tab].wcagRulesRun = axeResults[tab].rulesRun.filter((id) => axeWcagRuleIdSet.has(id))
+    }
+    const axeWcagRulesNotRun = axeRuleMeta.wcagDefined.filter((rule) => !axeResults.overview.rulesRun.includes(rule.id)).map((rule) => ({
+      id: rule.id,
+      reason: rule.tags.includes('deprecated') ? 'deprecated in axe-core'
+        : rule.tags.includes('experimental') ? 'experimental in axe-core'
+          : rule.id === 'bypass' ? 'skipped by axe-core for element-scoped context (page-level rule)'
+            : 'not executed',
+      wcagTags: rule.tags.filter((tag) => /^wcag/.test(tag)),
+    }))
+    const axeWcagRunCounts = Object.fromEntries(axeTabs.map((tab) => [tab, axeResults[tab].wcagRulesRun.length]))
+    const axeWcagViolations = axeTabs.flatMap((tab) => axeResults[tab].violations.filter((item) => item.tags.some((tag) => axeWcagAATags.has(tag))).map((item) => ({ tab, ...item })))
+    const axeAllViolations = axeTabs.flatMap((tab) => axeResults[tab].violations.map((item) => ({ tab, ...item })))
+    const axeSeriousOrCritical = axeAllViolations.filter((item) => item.impact === 'critical' || item.impact === 'serious')
+    const axeIncomplete = axeTabs.flatMap((tab) => axeResults[tab].incomplete.map((item) => ({ tab, ...item })))
+    const axeReport = {
+      tool: `axe-core ${axeMeta.version}`,
+      theme: axeTheme,
+      context: '.ccg-workspace',
+      capture: 'real DSH web host in a disposable profile + headless Chrome over CDP; loopback fixture upstream; no real API key',
+      ruleSelection: 'axe-core default-enabled rules plus the WCAG 2.2 AA rule target-size (disabled by default in axe-core 4.14.1, enabled via axe.configure); deprecated and experimental rules are recorded under wcagRules.notRun; WCAG 2.0/2.1/2.2 A/AA violations carry wcag2a, wcag2aa, wcag21a, wcag21aa or wcag22aa tags',
+      wcagRules: {
+        defined: axeRuleMeta.wcagDefined.length,
+        runPerTab: axeWcagRunCounts,
+        notRun: axeWcagRulesNotRun,
+        targetSizeExecutedPerTab: Object.fromEntries(axeTabs.map((tab) => [tab, axeResults[tab].targetSizeExecuted])),
+      },
+      viewport: { width: 1440, height: 1000 },
+      browser: await evaluate(`navigator.userAgent`),
+      generatedAt: new Date().toISOString(),
+      tabs: axeResults,
+      summary: {
+        tabs: axeTabs.length,
+        violationRules: axeAllViolations.length,
+        violationNodes: axeTabs.reduce((total, tab) => total + axeResults[tab].counts.violations, 0),
+        wcagA_AA: { rules: axeWcagViolations.length, nodes: axeWcagViolations.reduce((total, item) => total + item.nodes.length, 0) },
+        seriousOrCritical: { rules: axeSeriousOrCritical.length, nodes: axeSeriousOrCritical.reduce((total, item) => total + item.nodes.length, 0) },
+        wcagRulesDefined: axeRuleMeta.wcagDefined.length,
+        wcagRulesRunPerTab: axeWcagRunCounts,
+        targetSizeExecuted: axeTabs.every((tab) => axeResults[tab].targetSizeExecuted === true),
+        incompleteRules: axeIncomplete.length,
+        incompleteNodes: axeTabs.reduce((total, tab) => total + axeResults[tab].counts.incomplete, 0),
+        passesNodes: axeTabs.reduce((total, tab) => total + axeResults[tab].counts.passes, 0),
+      },
+    }
+    writeFileSync(join(designDir, `axe-${axeTheme}.json`), JSON.stringify(axeReport, null, 2))
+    console.log('design axe summary:', JSON.stringify({
+      summary: axeReport.summary,
+      violations: axeAllViolations.map((item) => ({ tab: item.tab, id: item.id, impact: item.impact, nodes: item.nodes.length, tags: item.tags })),
+      incomplete: axeIncomplete.map((item) => ({ tab: item.tab, id: item.id, impact: item.impact, nodes: item.nodes.length })),
+    }))
+    const axeAppearanceOk = axeTheme === 'dark' ? axeTabs.every((tab) => axeResults[tab].appearanceDark === true)
+      : axeTheme === 'light' ? axeTabs.every((tab) => axeResults[tab].appearanceDark === false) : true
+    const axeTargetSizeOk = axeTabs.every((tab) => axeResults[tab].targetSizeExecuted === true)
+    const axeCoverageOk = new Set(Object.values(axeWcagRunCounts)).size === 1
+      && axeWcagRunCounts.overview === axeRuleMeta.wcagDefined.length - axeWcagRulesNotRun.length
+    check(`axe-core ${axeMeta.version} WCAG A/AA scan (incl. target-size) finds 0 WCAG A/AA violations and 0 serious/critical violations in the real ${axeTheme} management views`,
+      axeAppearanceOk && axeTargetSizeOk && axeCoverageOk && axeWcagViolations.length === 0 && axeSeriousOrCritical.length === 0,
+      `${axeWcagViolations.concat(axeSeriousOrCritical).slice(0, 5).map((item) => `${item.tab}:${item.id}(${item.impact}) x${item.nodes.length}`).join(' | ') || 'none'}${axeAppearanceOk ? '' : ` | appearance did not match theme ${axeTheme}`}${axeTargetSizeOk && axeCoverageOk ? '' : ` | WCAG rule coverage incomplete: target-size=${axeTargetSizeOk}, rulesRun=${JSON.stringify(axeWcagRunCounts)}`}`)
   }
   check('browser plugin materialization raised no uncaught runtime errors', runtimeErrors.length === 0, runtimeErrors.join(' | ').slice(0, 300))
 }

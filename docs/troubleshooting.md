@@ -48,7 +48,7 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 - 原生界面只在 dsh-go 的**本机引擎**生效；连接 SSH、远程或中转主机时按宿主能力降级，不保证显示，请在主机侧配置 Key。
 - 用量面板可从「全部功能」、会话标签与插件详情进入；「新手引导」与「模型与档位」在「全部功能」中。
-- 确认 dsh-go 版本；0.15.0 新增精简用量面板与「模型与档位」面板，已通过官方 dsh-go 检查器与测试宿主验证（中英文各 10 views、0 fatal、4 原生贡献，测试宿主动作通过）；**Android 真机 0.15 复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3；未输入真实 Key 的范围见 [Android 真机复验](design/android-verification.md)）。旧版 dsh-go 或旧插件包不包含这些项。
+- 确认 dsh-go 版本；0.15.0 新增精简用量面板与「模型与档位」面板，已通过官方 dsh-go 检查器与测试宿主验证（中英文各 10 views、0 fatal、4 原生贡献，测试宿主动作通过）；**Android 真机 0.15 复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3；用户真实 GOAT Key 的保存/刷新/账户用量/重启持久化与仍未覆盖的边界见 [Android 真机复验](design/android-verification.md)）。旧版 dsh-go 或旧插件包不包含这些项。
 - 面板显示过期数据是读取失败后的保护行为：保留上次结果并标注过期，点「刷新用量」重试；清除 Key 后不再展示旧账户数据。
 
 ### 诊断里出现「提示太频繁 /runtime/cc-guide/effects」或「插件已停用或找不到 /runtime/cc-usage」
@@ -110,7 +110,7 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 - 模型是否发布由实时 `supported_endpoints` 与所选档位决定；没有模型声明某协议通道时，该通道不会生成路由，并给出原因。
 - 若同一模型同时支持多个通道，按优先级选择一个（同时支持 `/chat/completions` 时走 OpenAI 形状）。
-- 可用「模型诊断」确认是鉴权、模型不可用、参数被拒还是网络问题；分类包括 `credential-invalid`、`model-unavailable`、`effort-rejected`、`stream-failed` 等。
+- 可用「模型诊断」确认是鉴权、模型不可用、参数被拒、额度耗尽还是网络问题；分类包括 `credential-invalid`、`model-unavailable`、`effort-rejected`、`quota-exhausted`、`stream-failed`、`stream-corrupt`（损坏的完整流帧，不自动重发）等。
 
 ### 长对话被网关拒绝、流中断或提示上下文过大
 
@@ -123,11 +123,13 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 - 确认该模型是否声明了对应档位；未声明的档位在界面不会提供，绕过界面直接请求会报 `unsupported-effort`。
 - 已知不支持原生 `max` 的模型会被映射为 `high`；如果仍收到参数拒绝，可在「模型」里换档位或关闭扩展推理后重试，并在 issue 里附上模型 ID 与诊断分类。
+- 上游单独以 `REASONING_LIMIT` 拒绝时，是否重试由 DSH 宿主的 `retryPolicy` 引擎决定；本插件只写策略、不执行重试，0.15 的插件侧不提供额外重试保证。
 
 ### 429 / 限流 / 5xx / 传输超时
 
-- 插件对可重试的网络错误与部分上游状态启用有界重试；`resilientModelRetries` 在宿主支持时为真（默认 8 次上限）。持续失败时检查账户额度、上游状态与网络。
-- 诊断可能显示 `rate-limited`、`timeout`、`network` 等分类；这些不是密钥问题。
+- 插件对可重试的网络错误与部分上游状态写入有界重试策略；实际重试由 DSH 宿主的 `retryPolicy` 引擎执行（`resilientModelRetries` 在宿主支持时为真，默认 8 次上限）。持续失败时检查账户额度、上游状态与网络。
+- 诊断可能显示 `rate-limited`、`quota-exhausted`、`timeout`、`network` 等分类；这些不是密钥问题。429 带 `insufficient_quota`/配额文案或 402/403 配额文案时归类为 `quota-exhausted`，普通 429 为 `rate-limited`。
+- 账户用量/密钥验证端点全部失败时也会区分原因：全 402，或全 429 且每个失败端点的错误响应（有界读取，不展示正文）都表明额度耗尽时显示额度耗尽；否则全 429 仍显示限流。若确认密钥有效但提示额度耗尽，等待额度重置或补充额度后再试，不必反复重填密钥。
 
 ## 用量、提醒与搜索
 
