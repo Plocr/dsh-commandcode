@@ -4,7 +4,7 @@
 
 ## 0.16.0（当前版本：已落地范围）
 
-0.16.0 将包名切到 `@plocr/dsh-commandcode` 并发布到 npm，同时纳入此前 post-0.15 main 的 Go provider、多账号、成本/模型分析、TUI、隐私可靠性与无障碍验证成果。离线 **900 tests / 127 suites / 900 pass**，`verify:client` 通过（655,289 bytes），`verify:host --no-ui` **21 项通过**；真实 Go 账户 2 次最小 `/v1/generate` HTTP 200；真实 DSH + Chrome axe-core 五视图 dark/light 扫描 0 WCAG A/AA 违规。发布后 workflow 与干净安装结果见 [compatibility](compatibility.md) 与 [RELEASE_NOTES_0.16.0.md](../RELEASE_NOTES_0.16.0.md)。
+0.16.0 将包名切到 `@plocr/dsh-commandcode` 并发布到 npm（`latest`，带 provenance），同时纳入此前 post-0.15 main 的 Go provider、多账号、成本/模型分析、TUI、隐私可靠性与无障碍验证成果。main CI [run `52342138752`](https://github.com/Plocr/dsh-commandcode/actions/runs/52342138752) **8/8 job success**；tag Release workflow [run `52342138476`](https://github.com/Plocr/dsh-commandcode/actions/runs/52342138476) **10/10 job success**。离线 **900 tests / 127 suites / 900 pass**，`verify:client` 通过（655,289 bytes），本地 packed `verify:host --packed --no-ui` **21 项通过**；真实 Go 账户 2 次最小 `/v1/generate` HTTP 200；真实 DSH + Chrome axe-core 五视图 dark/light 扫描 0 WCAG A/AA 违规；干净 npm 安装、GitHub 附件与 npm tarball SHA-256 一致（2,245,929 bytes / `b85e2f8d…7029`）、临时 DSH profile `dsh plugin add`/`--dump-config` 成功。详见 [compatibility](compatibility.md) 与 [RELEASE_NOTES_0.16.0.md](../RELEASE_NOTES_0.16.0.md)。
 
 - [x] **scoped npm 分发** — `@plocr/dsh-commandcode@0.16.0`、`publishConfig.access: "public"`、scoped `cordis.patch.yml` 行名、tarball 校验适配。
 - [x] **Go provider（默认关闭）** — 70 模型快照、`models`/`modelCatalogReady:true`、runtime/adapter/同意/kill switch；真实 Go 账户 reasoning/max-tokens 与 tool-call 两次最小请求 HTTP 200；完整错误/取消/图片/长输出/多轮验收仍缺。

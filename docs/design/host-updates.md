@@ -340,14 +340,14 @@ if (action === 'check-update') {
 node --test --test-timeout=60000 tests/host-updates.test.mjs
 ```
 
-9 项适配层测试通过、0 失败；bridge 集成测试 1 项通过（Windows Node 24.15.0，fake manager）。它们验证适配层与桥接转发，**不是**真实 npm Registry / `updateBundle` 集成测试；本地最终 tarball 隔离宿主验证（DSH 0.4.0-rc.1 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项）也不包含真实 npm 更新。当前 `npm whoami` 为 `ENEEDAUTH`、无本项目 npm 包，真实 npm 更新路径仍未验证。未新增并发/options 白名单的独立测试，但代码路径保留在适配层中供后续扩展。
+9 项适配层测试通过、0 失败；bridge 集成测试 1 项通过（Windows Node 24.15.0，fake manager；0.16.0 已把该 fixture 更新为 scoped 包名和新版本）。它们验证适配层与桥接转发，**不是**真实 npm Registry / `updateBundle` 集成测试；本地最终 tarball 隔离宿主验证（0.15.0 当时：DSH 0.4.0-rc.1 58 项；0.3.0-rc.2 与 0.4.0-rc.1 `--no-ui` 各 21 项；0.16.0：本地 packed `--no-ui` 21 项）也不包含真实 npm 更新。0.16.0 已在临时 profile 实测 `dsh plugin add @plocr/dsh-commandcode@0.16.0` 与 `--dump-config`，但真实宿主 `pluginManager.updateBundle` 的 npm 端到端更新/回滚仍未验证。未新增并发/options 白名单的独立测试，但代码路径保留在适配层中供后续扩展。
 
 ## 6. npm 包名、认证与真实验证缺口
 
-必须明确以下事实，避免把本机测试误认为真实发布/升级验证：
+以下第 1–3 条保留 0.15.0 时点的缺口记录；0.16.0 已解决包名和 npm 发布，真实宿主更新/回滚仍需单独验证：
 
-1. **包名仍为 `dsh-commandcode`**。`package.json` 当前 `name` 是 `dsh-commandcode`，没有改成 scoped 名称，也没有切换 npm Registry 发布归属。适配层使用传入的 `name`（当前接入传 `PLUGIN_PACKAGE_NAME`）；GitHub Releases 仍是本项目文档的一等发布源。
-2. **无 npm 认证时，真实 `updateBundle` 无法在本机验证**。实际查询 `npm whoami` 为 `ENEEDAUTH`，没有运行真实 Registry 的 `listVersions('dsh-commandcode')` / `updateBundle('dsh-commandcode', '<newer>')`；全部测试使用 fake `pluginManager`，只能验证契约适配、字段、排序/校验、脱敏与结果映射。
-3. **npm 同名归属仍未确认且 npm 上是另一项目**。`npm view dsh-commandcode` 实际返回 **0.3.0**、维护者 **`code_tin`**；`@plocr/dsh-commandcode` 为 **404**；`npm whoami` 为 **ENEEDAUTH**，`NPM_TOKEN` 与 scope 权属未确认。即使宿主 Registry 返回 `dsh-commandcode` 的版本，也必须确认该 npm 包确由本项目发布、版本与 GitHub Release/tarball 对应；未确认前不能把 Registry 返回的更新承诺为本项目的安全升级，也不能以 `acceptUnverified: true` 直接信任。0.15.0 已于 2026-12-28 发布为 GitHub Release `v0.15.0`，但**没有发布 npm 包**：tag Release workflow（run `52198160587`）的 npm job 虽为 success 但实际跳过发布，日志确认 “NPM_TOKEN repository secret is not configured; no fake publish was performed.”；GitHub/tgz 安装会显示“不是 npm Registry 安装”。
-4. **真实宿主生命周期未在单测中执行**。HMR 触发的插件卸载/重载、pnpm 认证/网络访问、真实 `restore` 回滚、`restart-required` 重启提示、页面在更新过程中断后的行为，都需要一个已安装为 Registry 依赖的真机 profile 才能验证；本次只核对了运行中宿主的服务签名与返回类型。
+1. **包名（0.15 时点）**：当时 `package.json` 的 `name` 是 `dsh-commandcode`，没有改为 scoped 名称。0.16.0 已改为 `@plocr/dsh-commandcode`，`cordis.patch.yml` 行名同步更改，适配层仍使用传入的 `PLUGIN_PACKAGE_NAME`（现在自动读取 scoped 包名）。
+2. **npm 认证（0.15 时点）**：当时 `npm whoami` 为 `ENEEDAUTH`，全部测试使用 fake `pluginManager`。0.16.0 已通过真实 GitHub `NPM_TOKEN`（限 `@plocr` scope）发布到 npm 并成功发布 provenance；本地一次性临时 npmrc/token 文件在发布后删除，不进入仓库。
+3. **npm 归属（0.16.0 已解决）**：`@plocr/dsh-commandcode@0.16.0` 由本项目发布，`latest: 0.16.0`、`gitHead: 834e547bbd17b8fa8ea3cbbf77f809adf2d5d393`，npm 拉取的 tarball 与 GitHub Release 附件 SHA-256 相同（2,245,929 bytes / `b85e2f8d…7029`）。无 scope 的 `dsh-commandcode@0.3.0`（维护者 `code_tin`）仍属于另一个项目，不能作为本插件的更新来源。0.15.0 当时未发布 npm 包（npm job 实际跳过）；0.16.0 的 `pluginManager.updateBundle` 真实更新/回滚仍未实测，因此不能用 `acceptUnverified: true` 直接信任未经验证的版本。
+4. **真实宿主生命周期仍未完整执行**。0.16.0 已实测 `dsh plugin add @plocr/dsh-commandcode@0.16.0` 与 `--dump-config`；但 HMR 触发的插件卸载/重载、真实 `updateBundle` 替换、`restore` 回滚、`restart-required` 重启提示、页面在更新过程中断后的行为，仍需要一个已安装为 Registry 依赖且真实执行更新的 profile 才能验证。
 5. **Git 更新尚未接入此适配层**。宿主签名支持通过 `options.spec` 锁定完整 commit 更新 Git 安装，但当前 `host-updates.js` 只处理 `update === 'registry'`；Git/本地/压缩包安装返回 `not-registry-install`，使用 GitHub Release 只读 fallback 或人工安装，这是有意缩小的安全范围。

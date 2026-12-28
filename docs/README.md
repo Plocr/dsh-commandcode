@@ -3,7 +3,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [插件详情（English）](DETAIL.md) | 英文完整说明：功能、使用方式、0.15 的 dsh-go 精简用量面板与「模型与档位」、宿主插件管理更新（npm）、ZDR、CI/文档范围、隐私、限制、设置项。 |
-| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17、Windows/Ubuntu/Android 的声明与实测矩阵；**0.16.0 已发布到 npm `@plocr/dsh-commandcode@0.16.0`，并同步 GitHub Release `v0.16.0`**；离线 900/127、`verify:client`、`verify:host --no-ui` 21 项等验证记录；仍待真实读屏、真实 Desktop 会话等验证。 |
+| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17、Windows/Ubuntu/Android 的声明与实测矩阵；**0.16.0 已发布到 npm `@plocr/dsh-commandcode@0.16.0`（latest，带 provenance）并同步 GitHub Release `v0.16.0`**；main CI 8/8、tag Release workflow 10/10；离线 900/127、`verify:client`、本地 packed 宿主 21 项、干净 npm 安装与 DSH profile 实地安装记录；仍待真实读屏、真实 Desktop 会话等验证。 |
 | [隐私与数据流](privacy.md) | 出站目的地、ZDR 请求头、宿主更新对 npm 的间接访问、凭据处理、本地存储、用户控制项；无遥测；post-0.15 main 已补会话用量聚合/CSV/价格快照 freshness 与账户 429 正文有界配额识别（正文不落报告/日志）；未实现项见 roadmap。 |
 | [FAQ](FAQ.md) | 官方身份、订阅档位、dsh-go 与 Go 档位的区别、Key 存储、浏览器授权、npm 实况、宿主更新、ZDR、数据口径。 |
 | [故障排查](troubleshooting.md) | 凭据/授权、dsh-go #4015、原生表单无密码框、远程主机、npm 安装、宿主更新、ZDR、模型同步、长上下文、用量、更新检查。 |
