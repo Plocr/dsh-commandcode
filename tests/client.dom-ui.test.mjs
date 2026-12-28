@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 import { readFile } from 'node:fs/promises'
 import React from 'react'
 import { JSDOM } from 'jsdom'
+import { computeAccessibleName } from 'dom-accessibility-api'
 
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://127.0.0.1/' })
 const win = dom.window
@@ -55,6 +56,28 @@ const settle = async () => {
   await new Promise((resolve) => setImmediate(resolve))
 }
 const settleAct = async () => { await act(async () => { await settle() }) }
+
+/** Compute accessible names for every visible interactive element in the DOM. */
+function accessibleNameViolations(view) {
+  const violations = []
+  const candidates = new Set()
+  for (const role of ['button', 'link', 'tab', 'checkbox', 'combobox', 'textbox', 'radio', 'spinbutton', 'switch']) {
+    for (const element of within(document.body).queryAllByRole(role)) candidates.add(element)
+  }
+  for (const element of document.querySelectorAll('input,select,textarea,button,a[href],[role="button"],[role="tab"]')) {
+    if (element.matches('[hidden], [aria-hidden="true"], input[type="hidden"]')) continue
+    if (element.closest('[hidden], [aria-hidden="true"]')) continue
+    candidates.add(element)
+  }
+  for (const element of candidates) {
+    const name = computeAccessibleName(element)?.trim()
+    if (!name) {
+      violations.push(`${view}: <${element.tagName.toLowerCase()} type=${element.getAttribute('type') ?? '-'} role=${element.getAttribute('role') ?? '-'} class=${element.getAttribute('class') ?? '-'} text=${JSON.stringify(element.textContent?.trim().slice(0, 40))}>`)
+    }
+  }
+  return violations
+}
+
 const reply = (value) => ({ ok: true, status: 200, json: async () => ({ ok: true, value }) })
 const refusal = (message) => ({ ok: true, status: 200, json: async () => ({ ok: false, message }) })
 
@@ -1256,6 +1279,28 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     assert.equal(Boolean(document.querySelector('[data-ccg-onboarding]')), false)
   })
 
+  it('keeps the onboarding dialog focus-contained and gives every step controls an accessible name', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fresh = {
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
+      user: { onboardingCompleted: false }, base: {}, revision: 1,
+    }
+    await mountDom({ acceptWrites: true, scopeValue: fresh })
+    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
+    assert.equal(document.activeElement, dialog, 'the dialog owns initial keyboard focus')
+    const violations = []
+    for (let step = 0; step < 4; step += 1) {
+      assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step))
+      assert.equal(dialog.contains(document.activeElement) || document.activeElement === dialog, true,
+        `step ${step} keeps focus inside the dialog`)
+      violations.push(...accessibleNameViolations(`onboarding step ${step}`))
+      if (step === 3) break
+      await user.keyboard('{ArrowRight}')
+      await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step + 1)))
+    }
+    assert.deepEqual(violations, [], `controls without accessible names:\n${violations.join('\n')}`)
+  })
+
   it('configures an API key directly inside the quick start without moving steps while typing', async () => {
     const user = userEvent.setup({ document: win.document })
     let hasKey = false
@@ -2403,6 +2448,22 @@ describe('real React DOM: management pages', () => {
     await waitFor(() => assert.equal(search.value, ''))
     await waitFor(() => assert.equal(document.querySelectorAll('[data-model-row]').length, 3))
     assert.equal(document.querySelector('[data-ccg-model-empty]'), null, 'the empty state disappears as soon as results return')
+  })
+
+  it('gives every visible interactive control an accessible name across management views', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fixture = managementFixture()
+    fixture.recompute()
+    await mountDom({ handler: managementHandler(fixture) })
+    await screen.findByText('已获取 43 个模型')
+    const violations = []
+    const audit = (view) => violations.push(...accessibleNameViolations(view))
+    audit('概览')
+    for (const label of ['模型', '用量与提醒', '设置', '个性化', '概览']) {
+      await user.click(pageTab(label))
+      audit(label)
+    }
+    assert.deepEqual(violations, [], `controls without accessible names:\n${violations.join('\n')}`)
   })
 })
 

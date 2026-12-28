@@ -1078,6 +1078,21 @@ describe('pure helpers and copy', () => {
     assert.equal(context.effects.some((effect) => /styles/.test(effect.label ?? '')), false, 'DSH renderer, not the plugin, owns the style element')
   })
 
+  it('keeps visible focus indicators for primary interactive primitives and reduced-motion handling', async () => {
+    const { entry } = await loadBundle()
+    const css = entry.meta().stylesheets['client.css'].text({ asset: () => '' })
+    for (const selector of [
+      '.ccg-fbBtn:focus-visible', 'button.ccg-fbBtnIcon:focus-visible', '.ccg-fbInput:focus-visible',
+      '.ccg-select:focus-visible', '.ccg-textarea:focus-visible', '.ccg-checkbox:focus-visible',
+      '.ccg-pageTab:focus-visible', '.ccg-tab:focus-visible', '.ccg-fbSwitch:focus-visible',
+      '.ccg-disclosure:focus-visible', '.ccg-modelList:focus-visible', '.ccg-pillBtn:focus-visible',
+      '.ccg-onboardingDialog:focus-visible', '.ccg-onboardingSkip:focus-visible',
+    ]) {
+      assert.ok(css.includes(selector), `missing visible focus rule: ${selector}`)
+    }
+    assert.match(css, /prefers-reduced-motion:\s*reduce/)
+  })
+
   it('formats counts, money, credits, percentages and durations', async () => {
     const { exports } = await loadBundle()
     const internal = exports.__internals
