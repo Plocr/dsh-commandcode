@@ -212,7 +212,7 @@ describe('generated providers on plugin disposal', () => {
     assert.equal(settings.state.mutations.length, 0)
     await finished
     assert.deepEqual(settings.state.mutations[0].ops, [{ op: 'unset', path: ['providers', key] }])
-    await rm(folder, { recursive: true, force: true })
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })
 
   it('cleans up after a settings write that finishes during disposal', async () => {
@@ -250,7 +250,7 @@ describe('generated providers on plugin disposal', () => {
     })
     assert.deepEqual(providers, {})
     assert.ok(settings.state.mutations.some((write) => write.ops.some((op) => op.op === 'unset')))
-    await rm(folder, { recursive: true, force: true })
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })
 })
 

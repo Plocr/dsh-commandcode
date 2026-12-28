@@ -53,7 +53,7 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
 const models = [{ id: 'vendor/a', context_length: 100000, supported_endpoints: ['/chat/completions'] },
   { id: 'vendor/b', context_length: 200000, supported_endpoints: ['/chat/completions'] }]
 const entries = models.map((model) => ({ slug: model.id.replace('/', '-'), id: model.id, name: model.id, minPlanName: 'GOAT', vision: true, reasoning: true }))
-async function upstream(task, { list = () => models, entries: catalogEntries = entries, credits } = {}) {
+async function upstream(task, { list = () => models, entries: catalogEntries = entries, credits, subscription } = {}) {
   const previous = fetch, calls = []
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init })
@@ -65,7 +65,10 @@ async function upstream(task, { list = () => models, entries: catalogEntries = e
     if (String(url).endsWith('/whoami')) return { ok: true, json: async () => ({ user: { id: 'fake' } }) }
     if (String(url).endsWith('/summary')) return { ok: true, json: async () => ({ totalCount: 100, completedCount: 1, successRate: 1 }) }
     if (String(url).endsWith('/credits')) return { ok: true, json: async () => credits ?? { credits: { monthlyCredits: 20, purchasedCredits: 0, freeCredits: 0 } } }
-    if (String(url).endsWith('/subscriptions')) return { ok: true, json: async () => ({ data: { planId: 'individual-goat' } }) }
+    if (String(url).endsWith('/subscriptions')) {
+      const planId = typeof subscription === 'function' ? subscription() : subscription ?? 'individual-goat'
+      return { ok: true, json: async () => ({ data: { planId } }) }
+    }
     return { ok: true, status: 200, text: async () => '{}' }
   }
   try { return await task(calls) } finally { globalThis.fetch = previous }
@@ -98,6 +101,62 @@ describe('0.8 management host actions', () => {
         assert.equal(typeof model.pricing.base.input, 'number')
       }
     }, { list: () => [models[0]], entries: priced })
+  })
+
+  it('auto-refreshes the opt-in Go runtime on usage and key changes and unregisters without a credential', async () => {
+    let storedKey = 'sk-go-host-1'
+    let planId = 'individual-go'
+    const registrations = []
+    const llm = {
+      registerAdapter(providers) {
+        const record = { providers: [...providers], disposed: 0 }
+        registrations.push(record)
+        return () => { record.disposed += 1 }
+      },
+    }
+    const credentials = {
+      resolve: async () => storedKey === undefined ? undefined : { value: storedKey, source: 'credentials' },
+      set: async (value) => { storedKey = value },
+      unset: async () => { storedKey = undefined },
+    }
+    const waitFor = async (check, message) => {
+      for (let attempt = 0; attempt < 300; attempt++) {
+        if (check()) return
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      assert.fail(message)
+    }
+    const host = mount({ plan: 'goat', autoSync: false }, credentials, { llm })
+    await upstream(async () => {
+      await host.call('/usage')
+      const status = await host.call('/manage', { action: 'go-compat', op: 'status' })
+      assert.equal(status.ok, true)
+      assert.equal(status.value.go.visible, true)
+      assert.equal(status.value.go.allowed, false)
+
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.ok, true)
+      assert.equal(enabled.value.go.registered, true)
+      assert.equal(registrations.length, 1)
+
+      await host.call('/manage', { action: 'api-key', op: 'clear' })
+      await waitFor(() => registrations[0]?.disposed === 1, 'clearing the stored key unregisters the Go route')
+      const missingKey = await host.call('/manage', { action: 'go-compat', op: 'status' })
+      assert.equal(missingKey.value.go.registered, false)
+      assert.equal(missingKey.value.go.reason, 'credential-unavailable')
+      assert.equal(missingKey.value.go.allowed, true, 'clearing a key does not silently revoke consent')
+
+      await host.call('/manage', { action: 'api-key', op: 'save', apiKey: 'sk-go-host-2' })
+      await waitFor(() => registrations.length === 2, 'saving a new key re-registers the Go route')
+      assert.equal(registrations[1].disposed, 0)
+
+      planId = 'individual-goat'
+      await host.call('/usage')
+      await waitFor(() => registrations[1]?.disposed === 1, 'a usage/account change to non-Go unregisters the Go route')
+      const nonGo = await host.call('/manage', { action: 'go-compat', op: 'status' })
+      assert.equal(nonGo.value.go.registered, false)
+      assert.equal(nonGo.value.go.allowed, false)
+    }, { subscription: () => planId })
   })
 
   it('aggregates task usage through public sessionQuery while skipping side-chat subtrees and never returning prompt content', async () => {

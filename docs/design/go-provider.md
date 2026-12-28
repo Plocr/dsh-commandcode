@@ -13,13 +13,20 @@ work continues the P1 gap left after that release.
   it registers the route with `llm.registerAdapter` only while the guard
   allows a confirmed Go account, and disposes it on non-Go/unknown accounts,
   consent withdrawal, kill switch, failed persistence, or runtime disposal.
-  It returns visible/allowed/registered/reason status for a future consent UI.
+  An optional async `hasCredential` prerequisite is checked only after the
+  account/consent/kill-switch gates allow; a missing or unreadable credential
+  unregisters with `credential-unavailable`. Concurrent refreshes are
+  serialized so overlapping notifications cannot double-register. It returns
+  visible/allowed/registered/reason status for the consent UI.
 - `lib/index.js` (post-0.15 main) — imports the runtime, adds the
   `goCompatKillSwitch` config field (default off, not portable), persists guard
   state in the profile state under `goCompat`, reads the account from the
   existing usage reader, resolves the key only through the existing credential
   resolver, exposes `go-compat` `status`/`enable`/`disable`/`kill-switch`
   manage operations, and probes the saved state on `ctx.inject(['llm'])`.
+  Usage updates, saving a key and clearing a key trigger a runtime refresh;
+  the key is consulted only after the guard allows registration and clearing
+  a key does not revoke stored consent.
   The model catalog is deliberately empty until verified Go models are wired.
 - `src/client/controller.js`, `src/client/copy.js` — a settings-only
   **Go tier experimental compatibility** section. It asks the host status
@@ -31,9 +38,14 @@ work continues the P1 gap left after that release.
   registration errors. No Go marketing is added to README/market keywords.
 - `tests/go-provider.test.mjs` — 8 tests using a fake fetch, fake NDJSON
   streams, fake timers and the real `lib/go-compatibility.js` guard/helpers.
-- `tests/go-runtime.test.mjs` — 7 lifecycle tests with a fake `llm` service:
+- `tests/go-runtime.test.mjs` — 8 lifecycle tests with a fake `llm` service:
   default-off, explicit consent, persistence rollback, account changes,
-  kill switch, missing `llm`, registration failure, idempotent disposal.
+  kill switch, missing `llm`, registration failure, idempotent disposal,
+  credential-loss fail-closed behaviour and serialized concurrent refreshes.
+- `tests/management-host.test.mjs` — host wiring test: a confirmed Go account
+  enables the opt-in runtime, clearing the stored key unregisters it while
+  retaining consent, saving a key re-registers, and a usage/account change to
+  a non-Go plan unregisters again.
 - `tests/client.dom-ui.test.mjs` — 1 new DOM scenario for the Go consent UI:
   consent unchecked by default, enable disabled, explicit acceptance, enable
   → registered, kill switch → forced off, release does not restore consent.
@@ -93,19 +105,18 @@ The base `LlmAdapter` supplies `providerInfo`, `providerRetryPolicy`,
 
 ## Remaining work before runtime availability
 
-1. Finish runtime wiring: the account reader/credential resolver/profile
-   `saveState` and `ctx.inject(['llm'])` probe are in place. Add automatic
-   refresh when usage/account changes or keys clear, and wire a **verified**
-   Go model catalog (currently `models: () => []`, intentionally unusable).
+1. Runtime wiring is in place, including automatic refresh on usage/account
+   changes and key save/clear. Still wire a **verified** Go model catalog
+   (currently `models: () => []`, intentionally unusable) from a verified Go
+   source instead of a provisional placeholder, and keep catalog failures
+   explicit.
 2. The settings-only consent UI, version-change re-consent and kill-switch
    buttons are in place. Still add the experimental-mode status strip/panel
    marker, and keep Go out of market keywords and README marketing.
-3. Populate the model catalog from a verified Go source instead of the
-   provisional placeholder; keep catalog failures explicit.
-4. Add structured error presentation for 401/403 and confirm the host's retry
+3. Add structured error presentation for 401/403 and confirm the host's retry
    coordinator never retries or downgrades a Go request (zero-retry policy is
    declared, but the live host path is not exercised yet).
-5. Integrate only after separate consent and a real Go account can verify
+4. Integrate only after separate consent and a real Go account can verify
    chat, tool calls, reasoning, cancellation, long output and quota. Until
    then the feature remains off and unavailable in shipped releases.
 

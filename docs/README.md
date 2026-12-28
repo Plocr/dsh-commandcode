@@ -20,7 +20,7 @@
 
 以下说明记录 0.15.0 之后在 `main` 上继续推进的工作，**不代表 0.15.0 Release 已包含这些改动**：
 
-- [Go provider 原型与运行时](design/go-provider.md)、[provider 集成调查](design/provider-integration.md)：适配器/生命周期/设置页显式同意与 kill switch 已有假流与 DOM 测试；没有经验证的 Go 模型目录、没有真实 Go 账户验收，设置页启用按钮仍被目录门禁禁用。
+- [Go provider 原型与运行时](design/go-provider.md)、[provider 集成调查](design/provider-integration.md)：适配器/生命周期/设置页显式同意与 kill switch 已有假流与 DOM 测试；用量/账户与密钥保存/清除会触发运行时刷新，密钥缺失时注销路由且不撤销同意；仍没有经验证的 Go 模型目录、没有真实 Go 账户验收，设置页启用按钮仍被目录门禁禁用。
 - [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn 聚合、CSV 导出、终态成功/失败/中断/未知计数、失败码/HTTP 状态、重试计划/开始、重试等待和流记录跨度已实现；账户、真实请求延迟/TTFB、实际账单费用、任意日期筛选和 CSV 内价格快照时间仍缺。
 - [模型显示与价格快照](design/model-display.md)：自定义显示名（含 Free 后缀保留与可清空）、结构化折扣/所需档位标签、峰谷时段倒计时、14 天价格快照过期提示与过期检测已实现；折扣绝对期限（目录未提供时间戳）与过期快照后台自动重抓仍缺。
 

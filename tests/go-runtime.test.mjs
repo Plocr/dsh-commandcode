@@ -79,6 +79,46 @@ describe('commandcode-go runtime lifecycle', () => {
 
     await t.runtime.refresh()
     assert.equal(t.llm.registrations.length, 1, 'refresh is idempotent while allowed')
+    await Promise.all([t.runtime.refresh(), t.runtime.refresh(), t.runtime.refresh()])
+    assert.equal(t.llm.registrations.length, 1, 'overlapping refreshes are serialized and never double-register')
+  })
+
+  it('unregisters when the credential prerequisite disappears or throws, and re-registers only after it returns', async () => {
+    let available = true, checks = 0, fail = false
+    const t = setup({ runtime: { hasCredential: async () => {
+      checks += 1
+      if (fail) throw new Error('credential store unavailable')
+      return available
+    } } })
+    const initial = await t.runtime.refresh()
+    assert.equal(initial.reason, 'consent-required')
+    assert.equal(checks, 0, 'credential is not consulted before consent/account/kill-switch checks pass')
+
+    const enabled = await t.runtime.enable(consentRequest(t.guard))
+    assert.equal(enabled.registered, true)
+    assert.equal(checks, 1)
+    const first = t.llm.registrations[0]
+
+    available = false
+    const missing = await t.runtime.refresh()
+    assert.equal(missing.registered, false)
+    assert.equal(missing.allowed, true, 'consent stays granted after a credential-only loss')
+    assert.equal(missing.reason, 'credential-unavailable')
+    assert.equal(first.disposed, 1)
+    await t.runtime.refresh()
+    assert.equal(t.llm.registrations.length, 1, 'no route is registered while the credential remains missing')
+
+    available = true
+    const back = await t.runtime.refresh()
+    assert.equal(back.registered, true)
+    assert.equal(t.llm.registrations.length, 2)
+    const second = t.llm.registrations[1]
+
+    fail = true
+    const failedRead = await t.runtime.refresh()
+    assert.equal(failedRead.registered, false)
+    assert.equal(failedRead.reason, 'credential-unavailable')
+    assert.equal(second.disposed, 1, 'credential-store errors fail closed')
   })
 
   it('unregisters on non-Go/unknown account, re-registers when Go returns, and respects the kill switch', async () => {
