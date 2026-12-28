@@ -125,6 +125,26 @@ describe('readJsonBody', () => {
   })
 })
 
+describe('bridge error redaction', () => {
+  it('masks token shapes in thrown handler messages before sending them to the browser', async () => {
+    const base = deps()
+    const routes = makeBridgeRoutes({
+      ...base,
+      manage: async () => {
+        throw new Error('upstream failed Authorization: Bearer secret-token-123456 '
+          + 'at https://api.example.test/v1?token=query-secret sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+      },
+    })
+    const res = await call(routes, '/manage', request({ body: '{"action":"state"}' }))
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.json.ok, false)
+    assert.match(res.json.message, /\[redacted\]/)
+    for (const leaked of ['secret-token-123456', 'query-secret', 'sk-live-ABCDEFGH']) {
+      assert.equal(res.body.includes(leaked), false, leaked)
+    }
+  })
+})
+
 describe('makeBridgeRoutes', () => {
   it('registers one POST route per endpoint', () => {
     const routes = makeBridgeRoutes(deps())

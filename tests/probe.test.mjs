@@ -251,6 +251,36 @@ describe('probeRoutes', () => {
     assert.equal(verdict.requests, 1)
     assert.deepEqual(verdict.usage, { inputTokens: 50, outputTokens: 3, totalTokens: 53, cacheReadTokens: 40 })
   })
+
+  it('redacts credentials, cookies, encoded secrets and token shapes from probe answers and network errors', async () => {
+    const secret = 'probe secret/with+symbols'
+    const encoded = encodeURIComponent(secret)
+    const echoed = [
+      `echo ${secret} and ${encoded}`,
+      'Bearer bearer-token-123456',
+      'sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+      'https://user:pass@example.test/v1?token=query-secret',
+      'private-value cookie-secret',
+    ].join(' ')
+    const target = { ...TARGETS[0], apiKey: secret,
+      headers: { Cookie: 'session=cookie-secret', 'x-private-token': 'private-value' } }
+    const [answer] = await probeRoutes({
+      targets: [target], apiKey: secret,
+      fetch: async () => ({ status: 401, text: async () => echoed }),
+    })
+    const [failure] = await probeRoutes({
+      targets: [target], apiKey: secret,
+      fetch: async () => { throw new Error(`upstream rejected ${echoed}`) },
+    })
+    for (const verdict of [answer, failure]) {
+      const serialized = JSON.stringify(verdict)
+      for (const leaked of [secret, encoded, 'bearer-token-123456', 'sk-live-ABCDEFGH', 'query-secret',
+        'user:pass', 'private-value', 'cookie-secret']) {
+        assert.equal(serialized.includes(leaked), false, leaked)
+      }
+      assert.match(verdict.detail, /\[redacted\]/)
+    }
+  })
 })
 
 describe('describeAnswer', () => {

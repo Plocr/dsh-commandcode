@@ -153,6 +153,36 @@ it('redacts credentials in connection and generation errors', async () => {
   }
 })
 
+it('redacts URL-encoded secrets, cookies, token shapes and query credentials from diagnostic responses and exceptions', async () => {
+  const secret = 'custom secret/with+symbols'
+  const encoded = encodeURIComponent(secret)
+  const echoed = [
+    `echo ${secret} and ${encoded}`,
+    'Bearer bearer-token-123456',
+    'sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    'https://user:pass@example.test/v1?access_token=query-secret&api_key=other-secret',
+    'private-value cookie-secret',
+  ].join(' ')
+  const headers = { Cookie: 'session=cookie-secret', 'x-private-token': 'private-value' }
+  for (const mode of ['connection', 'tools']) {
+    const result = await diagnoseModel({ ...target, apiKey: secret, mode, headers,
+      fetch: async () => new Response(echoed, { status: 401 }) })
+    const serialized = JSON.stringify(result)
+    for (const leaked of [secret, encoded, 'bearer-token-123456', 'sk-live-ABCDEFGH', 'ghp_abcdefghijk',
+      'query-secret', 'other-secret', 'user:pass', 'private-value', 'cookie-secret']) {
+      assert.equal(serialized.includes(leaked), false, `${mode}: ${leaked}`)
+    }
+    assert.match(result.detail, /\[redacted\]/)
+  }
+  const failed = await diagnoseModel({ ...target, apiKey: secret, mode: 'stream', headers,
+    fetch: async () => { throw new Error(echoed) } })
+  assert.equal(JSON.stringify(failed).includes(secret), false)
+  assert.equal(JSON.stringify(failed).includes('cookie-secret'), false)
+  assert.equal(JSON.stringify(failed).includes('bearer-token-123456'), false)
+  assert.match(failed.detail, /\[redacted\]/)
+})
+
 it('cancels a pending stream and distinguishes deadline expiry', async () => {
   const pending = async () => new Response(new ReadableStream({ start() {} }))
   const controller = new AbortController()
