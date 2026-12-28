@@ -1,0 +1,106 @@
+{
+  "captured": "2026-12-28 (Asia/Shanghai), dsh-go real device session",
+  "device": {
+    "manufacturer": "vivo",
+    "model": "V2324A",
+    "device": "PD2324",
+    "androidRelease": "17",
+    "sdk": 37,
+    "resolution": "1260x2800",
+    "density": 560
+  },
+  "dshGo": {
+    "package": "io.github.ccch1mneyyy.dsh_app",
+    "versionName": "2.3.3",
+    "versionCode": 12231739,
+    "engineReported": "DSH 0.3.0-rc.2"
+  },
+  "plugin": {
+    "name": "dsh-commandcode",
+    "version": "0.15.0",
+    "artifact": "dsh-commandcode-0.15.0.tgz",
+    "artifactBytes": 1344325,
+    "sha256": "d1077837d3f9b599de0dee16d5d607a47041af1facade420994d4e7bc670b5b3"
+  },
+  "verifiedOnDevice": [
+    "Imported the released 0.15.0 tgz through dsh-go local import; confirmation showed package dsh-commandcode and version 0.15.0.",
+    "Plugin detail showed enabled, version 0.15.0, file import source, and 1 component; installed list showed Command Code 用量 0.15.0.",
+    "After force-stop and relaunch, the active conversation composer showed the native strip \"Command Code 未配置密钥\".",
+    "All features scrolled to the plugin section showed native entries \"Command Code 用量\" and \"新手引导\".",
+    "Native usage panel on an unconfigured account showed 5-hour/weekly/monthly placeholders, quota-details rows, request/token/cost placeholders, the no-key message, and 模型与档位/刷新用量 actions.",
+    "Native models panel showed current tier GOAT, GOAT/Pro/Max controls, 已选 86 / 已发布 86, auto-sync on, and sync/open actions.",
+    "Native guide panel showed the four steps, API Key placeholder, 0/2000 counter, and 尚未配置 API Key. Tapping 保存密钥 with an empty field showed 请填写此项 and 请检查标出的项目; no key was entered or saved.",
+    "Tapping Pro changed current tier to PRO and inventory to 0/0; tapping 同步 / 发布模型 showed 已发布 105 / 已选 105 个模型. A transient text \"「Command Code 用量」没有响应\" was observed during the dump; no matching ANR record was found in the inspected logcat tail.",
+    "Tapping GOAT restored current tier GOAT and inventory 86/86."
+  ],
+  "notVerifiedOnDevice": [
+    "No real API key was entered; real key save/credential refresh and real account usage data were not exercised on the device.",
+    "Real paid-account behavior, actual billing/usage figures, and browser authorization callback path were not exercised on the device.",
+    "No uninstall/reinstall or upstream issue #4015 settings-page diagnosis was performed in this session."
+  ],
+  "screenshots": {
+    "01-plugin-import-confirm.png": {
+      "bytes": 935639,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "17f7db9bd3018eed34502991e15634ecab1290d806ce8c7e2b3d65b0454a5842"
+    },
+    "02-plugin-detail-enabled.png": {
+      "bytes": 587055,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "ecd1d3cdca8e046b1afa34e12b1fbe76cc9c362a869478903263a1cc5348d408"
+    },
+    "03-composer-strip-after-restart.png": {
+      "bytes": 243445,
+      "width": 1260,
+      "height": 430,
+      "sha256": "f34b3977fc077c2d8cc07771ddc8442d72797ab4bdfb74e239eb75f52857bfd7"
+    },
+    "04-all-features-plugin-entries.png": {
+      "bytes": 1695916,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "f0b28b6cd142e454c9fcc0684db284675003c73f2ee05218a0f8e35f360313a7"
+    },
+    "05-native-usage-panel-no-key.png": {
+      "bytes": 1549644,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "1cd05d505f9fbb96277b32768ef7db4de9c851c6c786844929d33f70d93a1600"
+    },
+    "06-native-models-goat.png": {
+      "bytes": 1544671,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "9911baae7f850d7a06157997867c02cf964ad532b45d25985822aa8878f8e47e"
+    },
+    "07-native-guide-empty-submit.png": {
+      "bytes": 871513,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "1f7d7fe78b149689c3f694f6c25db022bcea7b59abd50a1a614356b520aa64ca"
+    },
+    "08-native-models-pro-selected.png": {
+      "bytes": 1543498,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "0b6aa8b74973e900c6883a8f1682b62e1e824aa42d39c063956ecd8dbc721914"
+    },
+    "09-native-models-pro-published.png": {
+      "bytes": 1566652,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "6d0d7766a4acb555520e16f4a69da86ef666324026b09c78fd7ff6bf2f458566"
+    },
+    "10-native-models-goat-restored.png": {
+      "bytes": 1546057,
+      "width": 1260,
+      "height": 2800,
+      "sha256": "d1f18f1614326fa04873ada6e895d1363f06dfd324006ddb9f00a6818714dc2f"
+    }
+  },
+  "screenshotNotes": {
+    "03-composer-strip-after-restart.png": "Cropped to the bottom composer strip and input bar (original screenshot included unrelated chat text and a balance banner; both were removed)."
+  }
+}

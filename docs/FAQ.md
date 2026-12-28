@@ -101,7 +101,7 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 21. 为什么 dsh-go 上有些界面不显示或显示旧数据？
 
-原生状态条、面板与「模型与档位」只针对 dsh-go **本机引擎**，远程/SSH/中转主机按其宿主能力降级，不保证显示。数据读取失败时会保留上次结果并标记过期；清除 Key 后不再显示旧账户数据。若刚在 App 运行中卸载重装仍看到旧诊断，完全关闭并重开一次 App。0.15.0 的 dsh-go 原生改动已通过官方检查器与测试宿主验证（中英文各 10 views、0 fatal、4 原生贡献，测试宿主动作通过）；Android 真机复验仍待验证，见 [compatibility](compatibility.md)。
+原生状态条、面板与「模型与档位」只针对 dsh-go **本机引擎**，远程/SSH/中转主机按其宿主能力降级，不保证显示。数据读取失败时会保留上次结果并标记过期；清除 Key 后不再显示旧账户数据。若刚在 App 运行中卸载重装仍看到旧诊断，完全关闭并重开一次 App。0.15.0 的 dsh-go 原生改动已通过官方检查器与测试宿主验证（中英文各 10 views、0 fatal、4 原生贡献，测试宿主动作通过）；**Android 真机复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3：导入、重启后底栏、三块原生面板、空表单校验、档位切换/发布与恢复实测；未输入真实 Key），见 [Android 真机复验](design/android-verification.md) 与 [compatibility](compatibility.md)。
 
 ### 22. ZDR 默认开启吗？全局开启后为什么未知能力的模型也会发送请求头？
 
@@ -116,7 +116,7 @@ ZDR 默认关闭（`zdrEnabled: false`）。在「用量与提醒 → ZDR（零�
 - **离线测试**：**796 tests / 114 suites / 796 pass**（DOM 69、plugin 83、dsh-go native 13、account-pool 29、go-compatibility 20、zdr 27、host-updates 9、reliability 15、dollar 14）。
 - **本地最终 tarball 隔离宿主**：DSH **0.4.0-rc.1** 上 `node scripts/verify-host.mjs --packed --keep` **58 项全部通过**；DSH **0.3.0-rc.2** 与 **0.4.0-rc.1** 的 `--packed --no-ui` 各 **21 项通过**（0.4.0-rc.1 同时有 21 项与完整 58 项通过）。
 - **dsh-go 官方检查器**：中英文各 **10 views / 0 fatal / 4 原生贡献**；试验宿主动作通过。
-- **仍未验证**：真实 Desktop 会话、Android 真机 0.15 复验仍未做（不写成通过）；macOS 未验证。Actions 与本地隔离宿主验证不等于真实 Desktop、真机或真实账户。详见 [compatibility](compatibility.md)。
+- **仍未验证**：真实 Desktop 会话 0.15 复验仍未做；Android 真机 0.15 复验已在发布后补做（覆盖范围与未覆盖的真实 Key/账户/计费路径见 [Android 真机复验](design/android-verification.md)）；macOS 未验证。Actions 与本地隔离宿主验证不等于真实 Desktop、真机或真实账户。详见 [compatibility](compatibility.md)。
 
 ### 24. CI 的 dollar 校验如何处理快照漂移？
 

@@ -50,8 +50,10 @@ node scripts/verify-host.mjs --keep
 - Not a v0.15.0 release artifact: the frozen release predates post-0.15 main
   changes (including range filters/TUI/etc.). README labels this subsection
   explicitly as **current main, not in v0.15.0 tag**.
-- No video recording and no Android/dsh-go real-device screenshot: ADB has no
-  connected device and the native dsh-go host is not available here.
+- No video recording. Android/dsh-go real-device evidence is recorded
+  separately in [android-verification.md](android-verification.md) (vivo
+  V2324A / Android 17 / dsh-go 2.3.3); that evidence does not include a real
+  API key.
 - Screenshots show loopback fixture data, not a real subscriber account or
   production credentials.
 - Still no real screen-reader pass, browser zoom/reflow text-spacing test, or

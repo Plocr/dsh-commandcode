@@ -4,7 +4,7 @@
 
 ## 0.15.0（当前版本：已落地范围）
 
-0.15.0 把 dsh-go 原生用量/档位操作做精简，并补上分发、更新、ZDR 与信任文档。**0.15.0 已于 2026-12-28 发布**（GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)）；本地最终 tarball 隔离宿主验证已通过，GitHub Actions 的 main CI 与 tag Release workflow 均全绿；**真实 Desktop 会话与 Android 真机 0.15 复验仍未做（待验证）**（见 [compatibility](compatibility.md)），不沿用 0.14 的通过结论。
+0.15.0 把 dsh-go 原生用量/档位操作做精简，并补上分发、更新、ZDR 与信任文档。**0.15.0 已于 2026-12-28 发布**（GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)）；本地最终 tarball 隔离宿主验证已通过，GitHub Actions 的 main CI 与 tag Release workflow 均全绿；**真实 Desktop 会话 0.15 复验仍未做（待验证）**；**Android 真机 0.15 复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3，未输入真实 Key 的范围见 [Android 真机复验](design/android-verification.md)），不沿用 0.14 的通过结论（见 [compatibility](compatibility.md)）。
 
 - [x] **dsh-go 精简用量面板**（已落地）：`cc-usage-panel` 一行 3 个额度百分比 +「额度明细 · 积分」3 行 + 本期调用/Token/成本 3 块指标 + 单行页脚，只保留「模型与档位」「刷新用量」两个动作；`cc-usage-panel` 增加 `plugin` placement（插件详情、对话页签、全部功能）。
 - [x] **dsh-go 原生「模型与档位」面板 `cc-models`**（已落地）：GOAT / Pro / Max 切换、已选/已发布计数、自动同步状态、「同步 / 发布模型」、「打开模型页」；切档保存 `plan`，发布调用既有同步流程，失败不改当前对话模型。
@@ -31,7 +31,7 @@
 - **跨协议 Vision 审计**：未实现。
 - **P2 截图 / 视频 / 无障碍**：未实现。
 - **npm 正式分发**：`npm view dsh-commandcode` 实际为 **0.3.0**、维护者 **`code_tin`**（另一个项目）；`@plocr/dsh-commandcode` 为 **404**；`npm whoami` 为 **ENEEDAUTH**，NPM_TOKEN、包名归属与 `@plocr` scope 权属未确认。0.15.0 已于 2026-12-28 通过 GitHub Release 发布，但**未发布 npm 包**（tag workflow 的 npm job 虽 success 但实际 skip，无假发布）；当前 GitHub/tgz 安装只能只读检查 + 手动 tgz/GitHub 引用升级。
-- **宿主与设备验证扩展**：0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI（run `52197020355`）与 tag Release workflow（run `52198160587`）已通过；**真实 Desktop 会话与 Android 真机 0.15 复验仍待验证**（不写成通过）；后续扩展 DSH 0.4 后续/0.5 预发布适配与更多 dsh-go 机型/版本（见 [compatibility](compatibility.md)）。
+- **宿主与设备验证扩展**：0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI（run `52197020355`）与 tag Release workflow（run `52198160587`）已通过；**真实 Desktop 会话 0.15 复验仍待验证**；Android 真机 0.15 复验已在发布后补做（vivo V2324A / Android 17 / dsh-go 2.3.3，未输入真实 Key 的边界见 [Android 真机复验](design/android-verification.md)）；后续扩展 DSH 0.4 后续/0.5 预发布适配与更多 dsh-go 机型/版本（见 [compatibility](compatibility.md)）。
 - **dsh-go 上游设置页跟进**：跟进 [dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)，修复后验证标准 `apiKey` 字段渲染；当前继续用原生「新手引导」。
 
 ## 非目标
