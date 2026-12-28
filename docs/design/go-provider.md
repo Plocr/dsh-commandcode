@@ -164,12 +164,43 @@ never printed, logged or written to the repository) and verified headers:
    The upstream `tool-input-start/delta/end` events are ignored on purpose; the
    complete `tool-call` is emitted once, so no duplicate call is produced.
 
-Not yet exercised live: a plain `text-delta` response (both real probes used
-reasoning/tool output; unit tests cover text translation), caller cancellation
-mid-stream, 401/403/429/quota error bodies, image inputs, long-output
-continuation/pause-turn, and a real multi-turn tool-result round trip. Local
-boundary tests now cover every one of these shapes against fake streams (see
-`tests/go-provider.test.mjs` above), but the live vendor matrix is still open.
+## Real Go account requests (2026-12-29): boundary matrix
+
+Same real Go credential (`planId=individual-go-v1`, supplied only through an
+environment variable to a scratch runner; never printed or written to the
+repository), through `createGoProviderAdapter` with the enabled guard and the
+70-model snapshot. Seven boundary cases were exercised live (evidence JSON kept
+in the gitignored scratch directory):
+
+1. **Plain text stream** — `deepseek/deepseek-v4.1-flash`, `reasoningEffort:
+   'off'`, `maxTokens: 24`: 1 fetch; `block-start(text)`, 1 `text-delta`
+   (2 chars), `block-end`, `usage {inputTokens:15, outputTokens:2,
+   totalTokens:17}`, `finish(stop)`.
+2. **Long output** — same model, `maxTokens: 400`: 104 `text-delta` chunks,
+   630 chars, `usage {inputTokens:34, outputTokens:396, totalTokens:430}`,
+   `finish(stop)` — multi-chunk stream closes cleanly.
+3. **Multi-turn tool-result round trip** — history carries a system text, a
+   user text, an assistant `tool-call` (`call_live_1`, `ping`, `{}`) and a user
+   `tool-result` (`pong`) followed by a text, with the `ping` tool declared:
+   1 fetch, `usage.inputTokens: 331` (envelope accepted upstream), 1
+   `text-delta` (2 chars), `finish(stop)`.
+4. **Caller cancellation mid-stream** — aborted after the first reasoning
+   delta: settles in ~1.3 s with `finish(aborted, failure.code='ABORTED')`,
+   1 fetch, no retry or second attempt.
+5. **Invalid credential (401)** — bogus `user_` key: 1 fetch, `finish(error)`
+   with `failure.status=401`, `failure.code='AUTH'`; the bogus key never
+   appears in chunks or messages.
+6. **Image input fail-closed** — image block in the user content: 0 fetches,
+   0 key resolutions, `finish(error)` with `failure.code='UNSUPPORTED_CONTENT'`
+   and the inline image data not echoed.
+7. **Timeout budget** — `timeoutMs: 1`: `finish(error)` with
+   `failure.code='TIMEOUT'`, 1 fetch attempt aborted, no retry.
+
+Still not exercised live: 402/403 (`upgrade_required`)/429/quota error bodies
+(triggering them needs quota exhaustion or a paid-tier model, not deliberately
+burned), a real pause-turn/long continuation beyond max-tokens, and the live
+host retry-coordinator path. Local boundary tests cover every one of these
+shapes against fake streams (see `tests/go-provider.test.mjs`).
 
 ## Verified DSH 0.4.0-rc.1 adapter contract
 

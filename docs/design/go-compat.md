@@ -29,7 +29,7 @@
 ## 3. 未确认与缺口（必须诚实标注）
 
 1. **服务端放行条件部分确认**：2026-12-28 的真实 Go 账户用 `POST /v1/generate` + `buildGoGenerateHeaders` 默认 CLI 头（`x-cli-surface: cli` 等，无 `x-co-flag`、无 Authorization 外泄）获得 HTTP 200；仍不能据此推断长期放行条件或所有账号/地区均可用，设备指纹/会话行为等未知。
-2. **真实 Go 账户验收部分完成**：已实测 2 次最小请求（reasoning/max-tokens 与 tool-calls），均 HTTP 200 并验证真实 NDJSON 事件、usage 与 StreamChunk 映射；尚未实测纯文本 `text-delta`、取消/超时、401/403/429/quota 错误体、图片输入、长输出续跑、多轮 tool-result 回传。
+2. **真实 Go 账户验收部分完成**：2026-12-28 实测 2 次最小请求（reasoning/max-tokens 与 tool-calls）均 HTTP 200；2026-12-29 又用同一真实 Go 账户实测 7 项边界：纯文本 `text-delta`（15 in / 2 out）、长输出（104 个 text-delta / 396 out tokens）、多轮 tool-result 回传（输入 331 tokens 被接受）、调用方中途取消（ABORTED，1.3s 内收敛）、错误 key 的 401（`failure.code='AUTH'`，密钥不回显）、图片输入 fail-closed（0 fetch / 0 key）、1ms 超时（`TIMEOUT`，单次 fetch 被中止）；详见 [go-provider.md](go-provider.md)。尚未实测 402/403 `upgrade_required`/429/quota 错误体（需消耗配额或付费档模型）、真实宿主 retry-coordinator 演练，以及 pause-turn 续跑。
 3. **版本漂移**：`1.100.3` 是 2026-12-28 的静态快照；CLI 版本、头、端点、消息/事件结构变化都需更新版本指纹并重新确认。
 4. **账户读取**：真实 Go 账户经仓库现有 `lib/usage.js` 的 `/alpha/whoami` + `/alpha/billing/*` 路径只读返回 `planId=individual-go-v1`、`activePlanKnown=true`、`source=personal`、`tier` 映射，`classifyAccount` 得 `kind:'go'`、`isGo:true`，credits 月度 10/已购 0/免费 0；`/v1/whoami` 差异不是当前门禁阻塞。仍需账户层持续保证 report 的 `plan.activePlanKnown` 不缺失。
 5. **流适配层已实现并有真实样本**：`lib/go-provider.js` 已将真实 NDJSON（reasoning-start/delta/end、tool-input-*、完整 tool-call、finish-step/finish）转成 DSH chunks（块 index、tool-call arguments JSON 字符串、usage 去重/互斥计数字段、`rawFinishReason`/finishReason 映射、截断 `length`→`max-tokens`、空响应→`EMPTY_RESPONSE`、取消/超时/提前 EOF 失败）；尚未真实验证 `text-*`、`pause_turn` 自动续跑、server tool-result 回传/多轮与错误体原样展示。

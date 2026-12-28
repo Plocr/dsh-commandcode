@@ -10,6 +10,7 @@
 - **多账号宿主模块**：`lib/multi-account-host.js`/`lib/multi-account-router.js` 支持可选多协议 `getSourceProfiles()` 与 `skipMissingCredentials` opt-in（均在模块内默认关闭、尚未由 `lib/index.js` 传入）、源 profile 字面凭据 fail-closed、dispose 期间 sync 不注册路由；router/host 测试 14+14 项。
 - **无障碍 best-practice 修复**：工作区卡片/分区标题按宿主层级使用 h3/h4；配额瓦片改为 `div[role="group"]`；真实宿主 axe-core 4.14.1 五视图 dark/light 重扫 **0 违规**（通过节点 1643/主题），归档 JSON 已更新。
 - **Web 宿主走查视频**：新增 `scripts/record-web-video.mjs`（隔离 DSH_HOME + loopback fixture + headless Chrome + ffmpeg），归档 `assets/workspace-0.16-web-video/web-host-management-walkthrough.mp4`（37.333s，2,007,201 bytes，1440×900 H.264）与 `observations.json`。
+- **真实 Go 网关边界验收（2026-12-29）**：用真实 Go 账户（`individual-go-v1`，密钥仅经环境变量传入 scratch 运行器）实测 7 项全部通过：纯文本流（15 in / 2 out）、长输出（104 个 text-delta / 630 字符 / 396 out tokens）、多轮 tool-result 回传（输入 331 tokens 被接受）、调用方取消（1.3s 内 ABORTED）、坏 key 401（AUTH，密钥不回显）、图片 fail-closed（0 fetch / 0 key resolution）、1ms 超时（TIMEOUT，单次 fetch 中止）。未实测 402/403 `upgrade_required`/429/quota 实网错误体与真实宿主 retry 演练。
 - **验证**：离线 932 tests / 129 suites / 932 pass；`verify:client` 656,258 bytes；真实宿主 `verify-host` dark/light 各 65 项通过（含 axe-core 0 违规）；Web 宿主视频脚本 0 runtime exception/0 console error。
 
 ## 0.16.0 · scoped npm 分发；Go 真实目录与请求、多账号、分析/可靠性与无障碍
