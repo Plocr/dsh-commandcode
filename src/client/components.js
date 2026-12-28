@@ -3055,6 +3055,15 @@
                           ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : '',
                         Number.isFinite(entry.share) ? ` · ${t.taskShare(formatPercent(entry.share * 100))}` : ''))))
                     : null,
+                  Array.isArray(rangeValid?.branches) && rangeValid.branches.length > 0
+                    ? h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-range-branches': true },
+                      h('strong', null, t.taskByBranch),
+                      h('ul', { className: 'ccg-diffList' }, rangeValid.branches.slice(0, 16).map((entry) => h('li', { key: `range-branch-${entry.role}-${entry.id}` },
+                        `${entry.role === 'subagent' ? t.taskSubagentBranch : t.taskMainBranch} · ${entry.id} · ${tokenValue(entry.totalTokens)}`,
+                        Number.isFinite(entry.share) ? ` · ${t.taskShare(formatPercent(entry.share * 100))}` : '',
+                        Number.isFinite(entry.events) ? ` · ${t.taskEvents(tokenValue(entry.events))}` : '',
+                        entry.unreportedCalls > 0 ? ` · ${t.taskUsagePartial} (${entry.unreportedCalls})` : ''))))
+                    : null,
                 h('div', { className: 'ccg-sessionGroup' },
                   h('strong', null, t.taskByModel),
                   modelRows.length === 0 ? h('span', { className: 'ccg-muted' }, t.taskUsageEmpty) : h('ul', { className: 'ccg-diffList' }, modelRows.map((entry) => h('li', { key: `${entry.provider}/${entry.model}` },

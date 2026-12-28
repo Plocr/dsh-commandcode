@@ -1174,7 +1174,7 @@ describe('pure helpers and copy', () => {
       periods: { 7: { inputTokens: 10, outputTokens: 5, totalTokens: 17, estimatedCostUsd: 0.5 } },
       byModel: [{ provider: 'commandcode-goat-autosync', model: 'm1', ...base }],
       byKind: [{ kind: 'assistant', ...base }],
-      branches: [{ id: 'root', role: 'main', ...base }],
+      branches: [{ id: 'root', role: 'main', ...base, events: 8, unreportedCalls: 2 }],
       byDay: [{ date: '2026-12-28', ...base }],
       byTurn: [{ branchId: 'root', turn: 3, role: 'main', ...base }],
       pricing: {
@@ -1199,7 +1199,7 @@ describe('pure helpers and copy', () => {
     const header = lines[0].split(',')
     const value = (line, name) => line.split(',')[header.indexOf(name)]
     assert.deepEqual(header, ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
-      'samples', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
+      'samples', 'events', 'unreportedCalls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
       'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
       'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
       'retriesStarted', 'retryDelayMs', 'retryWaitMs', 'streamSpanSamples', 'streamSpanTotalMs',
@@ -1217,7 +1217,10 @@ describe('pure helpers and copy', () => {
     assert.equal(value(lines[1], 'pricingStaleAfterDays'), '14')
     assert.ok(lines.some((line) => line.startsWith('period,7d,')))
     assert.ok(lines.some((line) => line.startsWith('model,commandcode-goat-autosync/m1,')))
-    assert.ok(lines.some((line) => line.startsWith('session,root,')))
+    const sessionLine = lines.find((line) => line.startsWith('session,root,'))
+    assert.ok(sessionLine)
+    assert.equal(value(sessionLine, 'events'), '8')
+    assert.equal(value(sessionLine, 'unreportedCalls'), '2')
     assert.ok(lines.some((line) => line.startsWith('date,2026-12-28,')))
     assert.ok(lines.some((line) => line.startsWith('turn,root#3,')))
     assert.equal(value(lines[1], 'successRate'), '0.25')
@@ -1397,8 +1400,10 @@ describe('pure helpers and copy', () => {
         { date: '2026-12-28', branchId: 'root', role: 'main', turn: 3, totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
       ],
       byDayBranch: [
-        { date: '2026-12-24', id: 'root', role: 'main', totalTokens: 40, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
-        { date: '2026-12-28', id: 'root', role: 'main', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+        { date: '2026-12-24', id: 'root', role: 'main', totalTokens: 40, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0,
+          events: 4, unreportedCalls: 1 },
+        { date: '2026-12-28', id: 'root', role: 'main', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1,
+          events: 2, unreportedCalls: 0 },
       ],
     }
     const dimensionSummary = sessionUsageRangeSummary(withDimensions.byDay, '2026-12-24', '2026-12-28',
@@ -1411,8 +1416,9 @@ describe('pure helpers and copy', () => {
       [['assistant', 40], ['compaction', 10]])
     assert.deepEqual(dimensionSummary.byTurn.map((entry) => [entry.branchId, entry.turn, entry.totalTokens]),
       [['root', 2, 40], ['root', 3, 10]])
-    assert.deepEqual(dimensionSummary.branches.map((entry) => [entry.id, entry.role, entry.totalTokens, entry.samples, entry.unpricedSamples]),
-      [['root', 'main', 50, 2, 1]])
+    assert.deepEqual(dimensionSummary.branches.map((entry) => [entry.id, entry.role, entry.totalTokens, entry.samples, entry.unpricedSamples,
+      entry.events, entry.unreportedCalls]),
+    [['root', 'main', 50, 2, 1, 6, 1]])
     const dimensionReport = sessionUsageRangeReport(withDimensions, '2026-12-24', '2026-12-28')
     const dimensionCsv = sessionUsageCsv(dimensionReport).trim().split('\n')
     assert.deepEqual(dimensionCsv.slice(1).map((line) => line.split(',')[0]),
@@ -1420,8 +1426,31 @@ describe('pure helpers and copy', () => {
         'outcome', 'outcome', 'outcome', 'outcome', 'error', 'retry', 'retry-provider', 'retry-error', 'latency'])
     assert.ok(dimensionCsv.some((line) => line.startsWith('model,p/m1,')))
     assert.ok(dimensionCsv.some((line) => line.startsWith('kind,compaction,')))
-    assert.ok(dimensionCsv.some((line) => line.startsWith('session,root,')))
+    const dimensionSessionLine = dimensionCsv.find((line) => line.startsWith('session,root,'))
+    assert.ok(dimensionSessionLine)
+    assert.equal(value(dimensionSessionLine, 'events'), '6')
+    assert.equal(value(dimensionSessionLine, 'unreportedCalls'), '1')
     assert.ok(dimensionCsv.some((line) => line.startsWith('turn,root#2,')))
+    const eventOnlyBranch = [{ date: '2026-12-25', id: 'root', role: 'main', events: 3, unreportedCalls: 2,
+      samples: 0, unpricedSamples: 0, estimatedCostUsd: 0, totalTokens: 0 }]
+    const eventOnlySummary = sessionUsageRangeSummary([], '2026-12-25', '2026-12-25', undefined,
+      { byBranch: eventOnlyBranch })
+    assert.equal(eventOnlySummary.days, 1, 'an event-only day still counts as a selected UTC day')
+    assert.equal(eventOnlySummary.branches[0].events, 3)
+    assert.equal(eventOnlySummary.branches[0].unreportedCalls, 2)
+    const eventOnlyReport = sessionUsageRangeReport({
+      targetId: 'root', generatedAt: Date.UTC(2026, 11, 28, 4, 0, 0),
+      totals: { inputTokens: 0, outputTokens: 0, totalTokens: 0, samples: 0 },
+      pricing: { status: 'unavailable' }, coverage: { complete: false },
+      byDay: [], byDayBranch: eventOnlyBranch,
+    }, '2026-12-25', '2026-12-25')
+    const eventOnlyLines = sessionUsageCsv(eventOnlyReport).trim().split('\n')
+    const eventOnlySession = eventOnlyLines.find((line) => line.startsWith('session,root,'))
+    assert.ok(eventOnlySession)
+    assert.equal(value(eventOnlySession, 'events'), '3')
+    assert.equal(value(eventOnlySession, 'unreportedCalls'), '2')
+    assert.equal(value(eventOnlySession, 'totalTokens'), '0')
+    assert.equal(value(eventOnlySession, 'estimatedCostUsd'), '')
     assert.equal(sessionUsageRangeReport(report, '2026-12-24', '2026-12-24').analytics, undefined,
       'no daily analytics rows means none are invented for the range')
     assert.equal(sessionUsageRangeReport(report, '2026-12-28', '2026-12-24'), undefined)

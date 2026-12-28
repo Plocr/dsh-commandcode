@@ -314,8 +314,37 @@ describe('session and task usage accounting', () => {
       [['2026-12-24', 'root', 1, 10], ['2026-12-26', 'root', 2, 30]])
     assert.deepEqual(report.byDayBranch.map((entry) => [entry.date, entry.id, entry.role, entry.totalTokens]),
       [['2026-12-24', 'root', 'main', 10], ['2026-12-26', 'root', 'main', 30]])
+    assert.deepEqual(report.byDayBranch.map((entry) => [entry.events, entry.unreportedCalls]),
+      [[1, 0], [1, 0]])
     assert.equal(report.byDayModel.every((entry) => entry.samples === 1 && entry.unpricedSamples === 0), true)
     assert.equal(JSON.stringify({ byDayModel: report.byDayModel, byDayKind: report.byDayKind,
       byDayTurn: report.byDayTurn, byDayBranch: report.byDayBranch }).includes('SECRET'), false)
+  })
+
+  it('attributes timed branch events and unreported calls to their UTC day without inventing samples', () => {
+    const first = NOW - 2 * DAY
+    const second = NOW - DAY
+    const inherited = assistant(first - DAY, 'inherited/provider', 'old', usage(9, 9))
+    const report = summarizeSessionUsage([{
+      id: 'root', role: 'main', header: {}, inheritedEventCount: 1, events: [
+        inherited,
+        { type: 'turn/start', time: first, data: {} },
+        { type: 'assistant/message', time: first, data: { turn: 1,
+          message: { source: { provider: 'p', model: 'm' } }, stream: [] } },
+        assistant(second, 'p', 'm', usage(2, 3)),
+        { type: 'assistant/message', data: { turn: 3,
+          message: { source: { provider: 'p', model: 'm' } }, stream: [] } },
+      ],
+    }], { targetId: 'root', now: NOW })
+
+    assert.deepEqual(report.byDayBranch.map((entry) => [entry.date, entry.events, entry.unreportedCalls,
+      entry.samples, entry.totalTokens]),
+    [['2026-12-24', 2, 1, 0, 0], ['2026-12-25', 1, 0, 1, 5]])
+    assert.equal(report.byDayBranch[0].share, 0, 'an event-only day has zero token share, not an invented sample')
+    assert.equal(report.coverage.unreportedCalls, 2, 'timed and untimed missing usage both remain in coverage')
+    assert.equal(report.branches[0].unreportedCalls, 2)
+    assert.equal(report.totals.samples, 1, 'unreported calls are never counted as usage samples')
+    assert.deepEqual(report.byDay.map((entry) => entry.date), ['2026-12-25'],
+      'event-only days are kept out of the byDay token/cost ledger')
   })
 })

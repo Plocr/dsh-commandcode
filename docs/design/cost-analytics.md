@@ -39,23 +39,33 @@ no conversation text is read into the report or exported.
     carries token buckets/samples/unpriced count/estimated cost for that day
     only. Samples without timestamps remain in global groups but not these
     daily rows.
+  - `byDayBranch` additionally carries `events` (timed durable events after
+    the inherited prefix, including events that carry no usage sample) and
+    `unreportedCalls` (assistant messages that require usage but report none),
+    attributed to their UTC event day. An event-only or unreported-only day
+    can therefore appear in `byDayBranch` without a `byDay` token row.
+    Untimed events remain counted only in the global `branches` totals.
 - Session usage panel
   - shows up to the latest 14 UTC date aggregates and first 16 session-turn
     aggregates inside the existing details disclosure;
   - adds custom UTC start/end date inputs (inclusive, either side optional)
-    that recompute a selected-range summary from `byDay`: days, total tokens,
+    that recompute a selected-range summary from `byDay` token/cost rows plus
+    daily analytics and date-tagged dimension rows: days, total tokens,
     samples, estimated ≈ cost when at least one sample is priced, a partial
     marker when some samples are unpriced, explicit "not estimated" when all
-    are unpriced, and an empty-range message; the start>end case is an alert
-    and a clear button resets both inputs;
-  - the custom range sums only `byDay` UTC daily rows; samples without a
-    timestamp do not enter the custom range, and this caveat is shown in the
-    panel;
+    are unpriced, and an empty-range message when no selected daily row
+    exists. Days count distinct UTC dates represented by selected `byDay` or
+    daily dimension rows, so an event-only/unreported-only day still counts
+    and enables the export. The start>end case is an alert and a clear button
+    resets both inputs;
+  - events/samples without a timestamp stay outside daily rows and the custom
+    range; this caveat is shown in the panel;
   - when a valid range contains at least one day, an **Export range CSV**
     button downloads
     `commandcode-session-usage-<sessionId>-<from>_<to>.csv` containing range
     total, selected `date` rows, and filtered/re-aggregated `model`/`kind`/
-    `session`/`turn` rows when daily dimension rows exist for those days, using
+    `session`/`turn` rows when daily dimension rows exist for those days
+    (session rows carry `events` and `unreportedCalls` when present), using
     the same CSV quoting/costKind/pricing-evidence semantics, plus range
     `outcome`/`error`/`retry`/`retry-provider`/`retry-error`/`latency` rows
     when daily analytics exist; invalid or cleared ranges hide the button;
@@ -64,6 +74,8 @@ no conversation text is read into the report or exported.
     the selected days;
   - when daily model rows exist, the range block shows a compact by-model
     token/estimated cost/share list for the selected days;
+  - when daily branch rows exist, the range block shows a compact by-session
+    token/share/event/incomplete-unreported-call list for the selected days;
   - shows the catalog capture date used for the estimate; when the evidence
     is missing or older than the 14-day window it renders a stale-price
     warning instead of silently presenting the estimate as current;
@@ -80,6 +92,9 @@ no conversation text is read into the report or exported.
   - adds columns for outcome, error code, HTTP status, scheduled/started
     retries, scheduled/observed wait, stream-span samples/total/max and
     success rate; absent values remain empty;
+  - adds `events` and `unreportedCalls` columns; session rows carry timed
+    branch event counts and unreported-call counts when available, while
+    absent values remain empty rather than zero;
   - adds `pricingCapturedAt`, `pricingAgeDays`, `pricingStale` and
     `pricingStaleAfterDays` so every exported estimate row identifies the
     dated catalog snapshot and its freshness;
@@ -125,11 +140,12 @@ no conversation text is read into the report or exported.
   are available. There is no actual-charge source.
 - **Custom range scope**: the arbitrary date filter/range CSV cover `byDay`
   token/cost rows, daily analytics outcomes/errors/retries/stream span, and
-  range-reaggregated model/kind/session/turn token/cost rows. Per-day branch
-  rows do not track events/unreportedCalls (range session rows are token/cost
-  aggregates only), periods are still full-report only, there is no
-  hour/minute granularity, account dimension remains missing, and events/
-  samples without timestamps stay outside daily rows/range filters.
+  range-reaggregated model/kind/session/turn rows. Per-day branch rows now
+  track timed `events` and `unreportedCalls`; range session rows and CSV
+  export those fields, and event-only/unreported-only days count as selected
+  UTC days. Events/samples without timestamps still stay outside daily rows
+  and range filters. Periods remain full-report only, there is no hour/minute
+  granularity, and the account dimension remains missing.
 - **Automatic snapshot repair**: the cost report carries the dated evidence
   and freshness status, but it still does not refetch or repair a stale
   catalog snapshot in the background.

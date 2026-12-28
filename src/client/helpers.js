@@ -285,6 +285,11 @@
           'reasoningTokens', 'totalTokens', 'samples', 'unpricedSamples', 'estimatedCostUsd']) {
           if (Number.isFinite(entry[field])) group[field] += entry[field]
         }
+        for (const field of ['events', 'unreportedCalls']) {
+          if (!Number.isFinite(entry[field])) continue
+          if (!Number.isFinite(group[field])) group[field] = 0
+          group[field] += entry[field]
+        }
       }
       return [...map.values()].sort((left, right) => right.totalTokens - left.totalTokens
         || fields.map((field) => String(left[field] ?? '').localeCompare(String(right[field] ?? ''))).find((value) => value !== 0) || 0)
@@ -308,13 +313,26 @@
       const entries = (Array.isArray(rows) ? rows : []).filter((entry) => entry !== null && typeof entry === 'object'
         && typeof entry.date === 'string'
         && (start === undefined || entry.date >= start) && (end === undefined || entry.date <= end))
+      const selectedDates = new Set(entries.map((entry) => entry.date))
+      if (dailyDimensions !== null && typeof dailyDimensions === 'object') {
+        for (const dimensionRows of [dailyDimensions.byModel, dailyDimensions.byKind,
+          dailyDimensions.byTurn, dailyDimensions.byBranch]) {
+          if (!Array.isArray(dimensionRows)) continue
+          for (const entry of dimensionRows) {
+            if (entry === null || typeof entry !== 'object' || typeof entry.date !== 'string') continue
+            if (start !== undefined && entry.date < start) continue
+            if (end !== undefined && entry.date > end) continue
+            selectedDates.add(entry.date)
+          }
+        }
+      }
       const sum = (field) => entries.reduce((total, entry) => total + (Number.isFinite(entry[field]) ? entry[field] : 0), 0)
       const samples = sum('samples')
       const unpricedSamples = sum('unpricedSamples')
       const pricedSamples = Math.max(samples - unpricedSamples, 0)
       const analytics = aggregateSessionUsageAnalytics(analyticsByDay, start, end)
       const result = {
-        from: start ?? '', to: end ?? '', days: entries.length,
+        from: start ?? '', to: end ?? '', days: selectedDates.size,
         samples, unpricedSamples, pricedSamples,
         inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'),
         cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'),
@@ -340,10 +358,11 @@
 
     /**
      * Build a report-shaped view for exporting only a selected UTC date range.
-     * The source only has per-day token/cost aggregates, so model/kind/branch/
-     * outcome/retry rows are intentionally omitted rather than mislabeled as
-     * belonging to the range. The existing CSV helper then supplies the same
-     * quoting, unknown-cost and pricing-evidence semantics.
+     * Uses per-day token/cost rows, daily analytics and date-tagged model/kind/
+     * turn/branch rows when present; full-report periods and global-only rows
+     * are intentionally omitted rather than mislabeled as belonging to the
+     * range. The existing CSV helper then supplies the same quoting,
+     * unknown-cost and pricing-evidence semantics.
      */
     const sessionUsageRangeReport = (report, from, to) => {
       if (report === null || typeof report !== 'object' || Array.isArray(report)) return undefined
@@ -388,7 +407,7 @@
      */
     const sessionUsageCsv = (report) => {
       const columns = ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
-        'samples', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
+        'samples', 'events', 'unreportedCalls', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
         'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
         'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
         'retriesStarted', 'retryDelayMs', 'retryWaitMs', 'streamSpanSamples', 'streamSpanTotalMs',
@@ -417,7 +436,7 @@
       const rows = []
       const row = (scope, key, fields = {}) => {
         const line = [scope, key, fields.date, fields.session, fields.turn, fields.role, fields.provider, fields.model, fields.kind,
-          fields.samples]
+          fields.samples, fields.events, fields.unreportedCalls]
         for (const field of tokenFields) line.push(fields[field])
         line.push(fields.cost, fields.costKind ?? 'unknown', fields.unpricedSamples, fields.share, priceStatus,
           fields.coverage, generatedAt, fields.outcome, fields.errorCode, fields.httpStatus,
@@ -434,6 +453,8 @@
         const fields = copyTokens({ ...extra }, entry)
         if (Number.isFinite(entry?.samples)) fields.samples = entry.samples
         if (Number.isFinite(entry?.unpricedSamples)) fields.unpricedSamples = entry.unpricedSamples
+        if (Number.isFinite(entry?.events)) fields.events = entry.events
+        if (Number.isFinite(entry?.unreportedCalls)) fields.unreportedCalls = entry.unreportedCalls
         const samples = Number.isFinite(entry?.samples) ? entry.samples : undefined
         const unpriced = Number.isFinite(entry?.unpricedSamples) ? entry.unpricedSamples : undefined
         if (samples !== undefined && unpriced !== undefined && samples - unpriced > 0
