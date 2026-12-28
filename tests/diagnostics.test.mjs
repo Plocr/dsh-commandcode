@@ -435,3 +435,24 @@ it('classifies effort and credential rejections without treating them as an acce
   assert.equal(rejected.classification, 'effort-rejected')
   assert.equal(rejected.effort, 'high')
 })
+
+it('classifies quota exhaustion distinctly from ordinary rate limits and permission failures', async () => {
+  assert.equal(classifyDiagnostic({ status: 429, text: 'slow down' }), 'rate-limited')
+  assert.equal(classifyDiagnostic({ status: 429, text: '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}' }),
+    'quota-exhausted')
+  assert.equal(classifyDiagnostic({ status: 429, detail: 'quota exceeded; check billing details' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ status: 403, text: 'forbidden' }), 'permission-denied')
+  assert.equal(classifyDiagnostic({ status: 403, text: 'insufficient credits for this request' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ status: 402, text: 'payment required' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ status: 401, text: 'invalid key; quota endpoint unavailable' }), 'credential-invalid')
+  assert.equal(classifyDiagnostic({ code: 'ACCOUNT_QUOTA' }), 'quota-exhausted')
+  assert.equal(classifyDiagnostic({ code: 'QUOTA' }), 'quota-exhausted')
+  for (const mode of ['connection', 'tools']) {
+    const result = await diagnoseModel({ ...target, mode,
+      fetch: async () => new Response('{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}', { status: 429 }) })
+    assert.equal(result.ok, false)
+    assert.equal(result.status, 429)
+    assert.equal(result.classification, 'quota-exhausted', mode)
+    assert.match(result.detail, /insufficient_quota/)
+  }
+})

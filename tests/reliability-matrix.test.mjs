@@ -363,8 +363,9 @@ describe('HTTP auth, rate, and quota-exhaustion classification', () => {
     assert.equal(classifyDiagnostic({ ok: true, status: 200 }), 'accepted')
   })
 
-  it('does not invent a quota-exhausted verdict: a 429 carrying quota wording is still rate-limited', () => {
-    assert.equal(classifyDiagnostic({ ok: false, status: 429, text: 'monthly quota exhausted' }), 'rate-limited')
+  it('distinguishes quota exhaustion from an ordinary rate limit when a 429 carries quota wording', () => {
+    assert.equal(classifyDiagnostic({ ok: false, status: 429, text: 'monthly quota exhausted' }), 'quota-exhausted')
+    assert.equal(classifyDiagnostic({ ok: false, status: 429, text: 'insufficient_quota: exceeded your current quota' }), 'quota-exhausted')
   })
 
   it('reads an exceeded quota window as an account fact and names invalid-key only when every endpoint rejected the key', async () => {

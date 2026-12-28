@@ -2,6 +2,8 @@
 
 范围：本仓库 `dsh-commandcode` 0.15.0 中与用户 0.15 清单可靠性条目相关的实现与测试。结论以实际读到的代码和实际跑出的测试为准；由 DSH 宿主（`llm-pi-ai` 适配器 / agent loop）负责、本仓库无法本地验证的行为，不标为“已实现”。
 
+> **Post-0.15 main 更新（不改变下方 0.15 时点矩阵）**：`classifyDiagnostic` 已新增独立 `quota-exhausted` 分类——429 携带 `insufficient_quota`/配额文案、403 配额文案、402 或显式 `QUOTA`/`ACCOUNT_QUOTA` 代码不再被折叠为 `rate-limited`/`permission-denied`；客户端诊断结果映射为“额度耗尽 / quota exhausted”。`tests/diagnostics.test.mjs` 与真实 React DOM 诊断场景已覆盖。剩余：账户端点 429 仍不产生 `blocked` 原因；REASONING_LIMIT、通用工具 schema 归一化与流损坏分类缺口仍在。
+
 状态口径：
 
 - **已实现且有本地测试**：本仓库有对应行为实现，且本次新增的 `tests/reliability-matrix.test.mjs` 有行为断言。
@@ -25,7 +27,7 @@
 1. **REASONING_LIMIT 无本地落点**：全仓库未出现其处理逻辑；`COMMAND_CODE_RETRY_POLICY` 也未把它列入可重试码。是否由宿主重试、重试几次，本仓库无法验证。若 0.15 要求由本插件保证，需要新增实现（当前没有可测行为，本次未造测试）。
 2. **通用工具 schema 归一化不在本仓库**：只有诊断探测的三种协议形状可以本地测试；不能把 `diagnostic_ping` 的最小 schema 测试当作生产工具 schema 归一化已实现。
 3. **流损坏失败被折叠为 network**：损坏 SSE 帧正确使诊断 `ok:false` 且 `code:'diagnostic-failed'`，但 `classifyDiagnostic` 将 `diagnostic-failed` 归为 `network`，丢失了“流损坏”语义。
-4. **额度耗尽没有独立错误分类**：429 + 配额文案仍是 `rate-limited`；账户端点 429 不产生 `blocked` 原因；`exceeded` 只体现在额度窗口与展示层。
+4. **额度耗尽没有独立错误分类**：429 + 配额文案仍是 `rate-limited`；账户端点 429 不产生 `blocked` 原因；`exceeded` 只体现在额度窗口与展示层。（诊断 `classifyDiagnostic` 的 `quota-exhausted` 区分已在 post-0.15 main 补齐；账户端点 429 的 `blocked` 语义仍未补。）
 5. **重复计费只做到插件侧策略与守卫**：重试是否实际执行、provider 是否对重试去重计费均属于宿主/服务端行为，本地测试无法证明。
 
 ## 运行命令与结果

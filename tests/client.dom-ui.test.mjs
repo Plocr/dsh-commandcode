@@ -2337,6 +2337,7 @@ describe('real React DOM: management pages', () => {
     }
     let reportRoute = 'responses'
     let runs = 0
+    let forceQuota = false
     const { management } = await mountDom({
       handler: (path, body) => {
         if (path === '/describe') return DESCRIBE
@@ -2345,6 +2346,10 @@ describe('real React DOM: management pages', () => {
           if (body.action === 'state') return state
           if (body.action === 'diagnose') {
             runs += 1
+            if (forceQuota) {
+              return { ok: false, mode: body.mode, model: body.model, status: 429, ms: 15, detail: `run-${runs} insufficient_quota`,
+                route: 'openai', classification: 'quota-exhausted' }
+            }
             return {
               ok: true, mode: body.mode, model: body.model, status: 200, ms: 42, detail: `run-${runs}`,
               ...reportRoute === undefined ? {} : { route: reportRoute },
@@ -2383,6 +2388,13 @@ describe('real React DOM: management pages', () => {
     panel = await settled('run-3')
     assert.match(panel.textContent, /OpenAI Dual · HTTP 200 · 42 ms/)
     assert.equal(panel.textContent.includes('Responses Dual'), false)
+    forceQuota = true
+    await waitFor(() => assert.equal(management.store.getSnapshot().busy, false))
+    await runDiagnosis()
+    panel = await settled('run-4')
+    assert.match(panel.textContent, /额度耗尽/)
+    assert.match(panel.textContent, /HTTP 429 · 15 ms/)
+    assert.equal(panel.textContent.includes('被限流'), false)
   })
 
   it('shows per-model quota burn rate and priced historical usage, and sorts from cheapest or most used', async () => {
