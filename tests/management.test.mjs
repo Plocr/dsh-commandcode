@@ -52,6 +52,27 @@ describe('model selection and explicit policies', () => {
     }
     assert.throws(() => validateModelPreferences(JSON.parse('{"__proto__":{}}')))
   })
+  it('validates, trims and applies custom display names while retaining a Free deal suffix', () => {
+    const input = { a: { displayName: '  My Model  ' } }
+    const validated = validateModelPreferences(input)
+    assert.equal(validated.a.displayName, 'My Model')
+    assert.equal(input.a.displayName, '  My Model  ', 'validation must not mutate the caller preference')
+    for (const displayName of ['', '   ', 'x'.repeat(121), 'line\nbreak', 42, null]) {
+      assert.throws(() => validateModelPreferences({ a: { displayName } }), TypeError)
+    }
+    const free = applyModelPreferences({
+      openai: [{ id: 'a', name: 'Catalog A · Free' }], anthropic: [], responses: [],
+    }, { preferences: { a: { displayName: '我的模型' } } })
+    assert.equal(free.openai[0].name, '我的模型 · Free', 'Free is a deal fact and survives a custom display name once')
+    const typedFree = applyModelPreferences({
+      openai: [{ id: 'a', name: 'Catalog A · Free' }], anthropic: [], responses: [],
+    }, { preferences: { a: { displayName: '我的模型 · Free' } } })
+    assert.equal(typedFree.openai[0].name, '我的模型 · Free')
+    const plain = applyModelPreferences({
+      openai: [{ id: 'b', name: 'Catalog B' }], anthropic: [], responses: [],
+    }, { preferences: { b: { displayName: 'B 自定义' } } })
+    assert.equal(plain.openai[0].name, 'B 自定义')
+  })
   it('accepts the schema-advertised false effort value and never flips a non-reasoning model back on', () => {
     assert.deepEqual(validateModelPreferences({ a: { reasoningPreset: 'custom', reasoningEfforts: false } }).a.reasoningEfforts, false)
     const nonReasoning = { openai: [{ id: 'mini', reasoningEfforts: false }], anthropic: [], responses: [] }

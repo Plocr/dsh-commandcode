@@ -1858,6 +1858,37 @@ describe('real React DOM: management pages', () => {
     assert.deepEqual(options.map((option) => option.disabled), [false, false, true, true, true])
   })
 
+  it('edits and clears a custom display name only after Save changes', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fixture = managementFixture()
+    fixture.recompute()
+    const { calls } = await mountDom({ handler: managementHandler(fixture) })
+    await screen.findByText('已获取 43 个模型')
+    await user.click(pageTab('模型'))
+    const region = await screen.findByRole('region', { name: '模型列表' })
+    const alphaRow = within(region).getByText('Alpha').closest('[data-model-row]')
+    await user.click(within(alphaRow).getByText('编辑'))
+    const input = within(alphaRow).getByLabelText('Alpha (alpha/model) 显示名')
+    assert.equal(input.value, '')
+    await user.type(input, '我的 Alpha')
+    assert.equal(calls.some((call) => call.body?.action === 'preference' && call.body.preference?.displayName !== undefined), false,
+      'display name edits stay local until Save changes')
+    await user.click(within(alphaRow).getByRole('button', { name: '保存更改' }))
+    await waitFor(() => assert.equal(calls.some((call) => call.body?.action === 'preference'
+      && call.body.id === 'alpha/model' && call.body.preference?.displayName === '我的 Alpha'), true))
+    const saved = calls.filter((call) => call.body?.action === 'preference'
+      && call.body.id === 'alpha/model' && call.body.preference?.displayName === '我的 Alpha').at(-1)
+    assert.equal(saved.body.removeFields.includes('displayName'), false)
+    assert.equal(input.value, '我的 Alpha')
+
+    await user.clear(input)
+    await user.click(within(alphaRow).getByRole('button', { name: '保存更改' }))
+    await waitFor(() => assert.equal(calls.some((call) => call.body?.action === 'preference'
+      && call.body.id === 'alpha/model' && call.body.removeFields?.includes('displayName')), true),
+    'clearing the field asks the host to remove the preference instead of saving an empty name')
+    assert.equal('displayName' in (fixture.state.models.find((model) => model.id === 'alpha/model').preference ?? {}), false)
+  })
+
   it('localizes reasoning options in English and explains an empty published set', async () => {
     const user = userEvent.setup({ document: win.document })
     const state = {

@@ -16,4 +16,12 @@
 | [设计：Go 档位实验兼容](design/go-compat.md) | 官方 CLI 1.100.3 静态核实、守门/同意/kill switch、`/v1/generate` 与 NDJSON 纯函数；`commandcode-go` provider 集成未完成。 |
 | [设计：ZDR](design/zdr.md) | 0.15 已接入的 ZDR 配置/请求头/UI/桥接/导出、全局开启时未知能力也按用户选择发头、422 不去头重试与剩余边界。 |
 
+### Post-0.15 main 进展（未进入 v0.15.0 发布）
+
+以下说明记录 0.15.0 之后在 `main` 上继续推进的工作，**不代表 0.15.0 Release 已包含这些改动**：
+
+- [Go provider 原型与运行时](design/go-provider.md)、[provider 集成调查](design/provider-integration.md)：适配器/生命周期/设置页显式同意与 kill switch 已有假流与 DOM 测试；没有经验证的 Go 模型目录、没有真实 Go 账户验收，设置页启用按钮仍被目录门禁禁用。
+- [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn 聚合和 CSV 导出已实现；账户、延迟/失败/重试、实际账单费用、任意日期筛选和价格快照维护仍缺。
+- [模型显示与价格快照](design/model-display.md)：自定义显示名已实现（含 Free 后缀保留与可清空）；折扣/峰谷倒计时与价格快照自动过期维护仍缺。
+
 仓库级文件：[README](../README.md) · [English README](../README.en.md) · [CHANGELOG](../CHANGELOG.md) · [0.15.0 发行说明](../RELEASE_NOTES_0.15.0.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [许可证](../LICENSE)
