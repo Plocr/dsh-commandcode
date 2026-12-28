@@ -673,6 +673,29 @@ describe('API key configuration through the host bridge', () => {
     }
   })
 
+  it('reports rate-limited and quota-exhausted account endpoints as distinct coded verification failures', async () => {
+    const store = credentialStore('sk-verify-rate-1234')
+    const host = mount({ targetApiKeyEnv: ENV }, store)
+    const before = fetch
+    try {
+      for (const [status, code] of [[429, 'key-verify-rate-limited'], [402, 'key-verify-quota-exhausted']]) {
+        globalThis.fetch = async () => ({
+          ok: false, status,
+          json: async () => ({ error: 'account endpoint blocked' }),
+          text: async () => 'account endpoint blocked',
+        })
+        const result = await host.call('/manage', { action: 'api-key', op: 'verify' })
+        assert.equal(result.ok, false, String(status))
+        assert.equal(result.code, code, String(status))
+        assert.equal(JSON.stringify(result).includes('sk-verify-rate-1234'), false)
+        const described = await host.call('/describe')
+        assert.equal('keyVerifiedAt' in described.value, false)
+      }
+    } finally {
+      globalThis.fetch = before
+    }
+  })
+
   it('schedules a background sync after saving the first key when routes are still missing', async () => {
     const store = credentialStore(undefined)
     const host = mount({ targetApiKeyEnv: ENV, autoSync: true }, store)

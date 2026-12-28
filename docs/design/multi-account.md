@@ -97,7 +97,7 @@ DSH `dsh-llm-pi-ai` README 的 Implementation 一节也说明：一个 route 的
 - **单 key 写入**：`saveApiKey()` 校验后调用 `credentials.set(envName, checked.value)` 写入同一个 `envName`（`lib/index.js:661-706`）；`clearApiKey()`/`verifyApiKey()` 同理（`:709-749`）。`keyState()` 的 `verified` 绑定也以 `envName + fingerprint` 为键（`:597-653`）。
 - **单 key 解析**：`resolveKey(envName)` 按操作解析（`lib/index.js:575-585`），用于读取用量和同步后的 route probe（`:1219-1247, 1945`）；生成 route 时 `apiKeyEnv` 取 `carried.apiKeyEnv ?? cfg.targetApiKeyEnv`（`:1234`）。
 - **route 生命周期**：插件监听 `ctx.on('llm/adapters-updated', ...)` 只做生成 route 的恢复（`lib/index.js:859-863`），没有 provider/adapter 层的请求前或请求后回调。
-- **用量读取**：`lib/usage.js` 的只读 account endpoint 请求把“所有路径均返回 401/403”归类为 `blocked: 'invalid-key'`（`:618-623`），不发送模型请求；它没有请求级 429 感知，也不参与生成流选号。
+- **用量读取**：`lib/usage.js` 的只读 account endpoint 请求把“所有路径均返回 401/403”归类为 `blocked: 'invalid-key'`，全 429 归类为 `blocked: 'rate-limited'`，全 402 归类为 `blocked: 'quota-exhausted'`，不发送模型请求；混合失败不命名原因，失败响应体也不读取配额文案。它仍没有生成请求级 429 感知，也不参与生成流选号或重试。
 - **HTTP 管理面**：客户端通过 `/manage` 的 `action: 'api-key'` 做 `save`/`clear`/`verify`（`lib/index.js:1858-1869`；`src/client/controller.js:438-495`），一次只操作单个 key，不回显 key；没有账号列表或池管理 UI。
 - **模型偏好**：`lib/model-management.js` 的 `modelPreferences` 只支持 `favorite`、`hidden`、`reasoningPreset`、`reasoningEfforts`、`contextWindow`、`maxTokens` 等偏好字段（`:6, 50-80`）。`favorite/hidden` 与 `onlyFavorites` 在同步时决定**哪些模型 id 被发布**（`:83-120`；`lib/index.js:1841-1849`；`src/client/controller.js:1209-1227`），而不是“同一模型请求由哪个账号承接”。客户端的 `commandcode-*` 模型选择器装饰只基于 provider id 渲染标签（`src/client/components.js:2961-2981`）。
 - **手动改 route**：现有 `lib/pi-ai.js:337-341` 会保留用户手动改过的 `apiKeyEnv`，但生成流程本身没有任何“多账号”概念；改单个字段无法表达冷却、优先级或模型明细路由。

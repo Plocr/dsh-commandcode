@@ -405,6 +405,24 @@ describe('HTTP auth, rate, and quota-exhaustion classification', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+
+    try {
+      globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({}) })
+      const limited = await fetchUsageReport('key', BASE)
+      assert.equal(limited.failures.length, 4)
+      assert.equal(limited.blocked, 'rate-limited')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+
+    try {
+      globalThis.fetch = async () => ({ ok: false, status: 402, json: async () => ({}) })
+      const exhausted = await fetchUsageReport('key', BASE)
+      assert.equal(exhausted.failures.length, 4)
+      assert.equal(exhausted.blocked, 'quota-exhausted')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })
 

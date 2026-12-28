@@ -16,6 +16,8 @@
       'api-key-rejected': 'syncErrApiKeyRejected',
       'key-verify-unavailable': 'syncErrKeyVerifyUnavailable',
       'key-verify-network': 'syncErrKeyVerifyNetwork',
+      'key-verify-rate-limited': 'syncErrKeyVerifyRateLimited',
+      'key-verify-quota-exhausted': 'syncErrKeyVerifyQuotaExhausted',
       'credentials-unavailable': 'syncErrCredentialsUnavailable',
       'credentials-read-only': 'syncErrCredentialsReadOnly',
       'credentials-write-failed': 'syncErrCredentialsWriteFailed',

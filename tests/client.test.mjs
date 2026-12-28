@@ -1052,7 +1052,7 @@ describe('sync error localization and key verification controller', () => {
   it('verifies the configured key write-only, reports plan/account/time and localizes rejections', async () => {
     const verifiedAt = 1_700_000_000_000
     let verified = false
-    let reject = false
+    let rejection = null
     const { actions, store } = await mountController({
       handler: (path, body) => {
         if (path === '/describe') return {
@@ -1060,7 +1060,7 @@ describe('sync error localization and key verification controller', () => {
           ...(verified ? { keyVerifiedAt: verifiedAt, keyVerifiedPlan: 'GOAT', keyVerifiedAccount: 'ada' } : {}),
         }
         if (path === '/manage' && body.action === 'api-key' && body.op === 'verify') {
-          if (reject) return { ok: true, status: 200, json: async () => ({ ok: false, code: 'api-key-rejected', message: 'Command Code rejected this API key with HTTP 401/403' }) }
+          if (rejection) return { ok: true, status: 200, json: async () => ({ ok: false, code: rejection, message: 'verification failed' }) }
           verified = true
           return { verified: true, verifiedAt, verifiedPlan: 'GOAT', verifiedAccount: 'ada' }
         }
@@ -1076,7 +1076,7 @@ describe('sync error localization and key verification controller', () => {
     assert.equal(snapshot.status.keyVerifiedPlan, 'GOAT')
     assert.equal(JSON.stringify(snapshot).includes('fake-secret'), false)
 
-    reject = true
+    rejection = 'api-key-rejected'
     verified = false
     actions.clearKeyFeedback()
     assert.equal(await actions.verifyKey(), false)
@@ -1084,6 +1084,18 @@ describe('sync error localization and key verification controller', () => {
     assert.equal(snapshot.key.phase, 'idle')
     assert.equal(snapshot.key.notice, null)
     assert.equal(snapshot.key.error, 'Command Code 拒绝了这把 API Key，请检查密钥是否有效或已被撤销。')
+
+    rejection = 'key-verify-rate-limited'
+    actions.clearKeyFeedback()
+    assert.equal(await actions.verifyKey(), false)
+    snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.error, 'Command Code 账户接口正在限流，请稍后重试。')
+
+    rejection = 'key-verify-quota-exhausted'
+    actions.clearKeyFeedback()
+    assert.equal(await actions.verifyKey(), false)
+    snapshot = store.getSnapshot()
+    assert.equal(snapshot.key.error, 'Command Code 账户额度已耗尽或需要付款，暂时无法完成验证，请检查额度或账单后重试。')
   })
 })
 

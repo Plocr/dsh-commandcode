@@ -343,6 +343,26 @@ describe('fetchUsageReport', () => {
     } finally {
       offline.restore()
     }
+
+    const limited = stubFetch({})
+    globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({}) })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.blocked, 'rate-limited')
+      assert.equal(report.failures.length, 4)
+    } finally {
+      limited.restore()
+    }
+
+    const payment = stubFetch({})
+    globalThis.fetch = async () => ({ ok: false, status: 402, json: async () => ({}) })
+    try {
+      const report = await fetchUsageReport('key', BASE)
+      assert.equal(report.blocked, 'quota-exhausted')
+      assert.equal(report.failures.length, 4)
+    } finally {
+      payment.restore()
+    }
   })
 
   it('treats a mixed failure as no stated cause', async () => {
@@ -354,6 +374,16 @@ describe('fetchUsageReport', () => {
       assert.equal((await fetchUsageReport('key', BASE)).blocked, undefined)
     } finally {
       stub.restore()
+    }
+
+    const limitedOutage = stubFetch({})
+    globalThis.fetch = async (url) => (url.endsWith('/whoami')
+      ? { ok: false, status: 429, json: async () => ({}) }
+      : { ok: false, status: 500, json: async () => ({}) })
+    try {
+      assert.equal((await fetchUsageReport('key', BASE)).blocked, undefined)
+    } finally {
+      limitedOutage.restore()
     }
   })
 
@@ -907,6 +937,8 @@ describe('presentation helpers', () => {
     assert.match(describeUsage({ failures: ['a', 'b', 'c', 'd'], blocked: 'invalid-key' }), /rejected the API key/)
     assert.match(describeUsage({ failures: [], blocked: 'service-unavailable' }), /server errors/)
     assert.match(describeUsage({ failures: [], blocked: 'network' }), /could not be reached/)
+    assert.match(describeUsage({ failures: [], blocked: 'rate-limited' }), /rate-limiting requests/)
+    assert.match(describeUsage({ failures: [], blocked: 'quota-exhausted' }), /exhausted quota or a required payment/)
   })
 })
 

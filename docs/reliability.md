@@ -2,7 +2,7 @@
 
 范围：本仓库 `dsh-commandcode` 0.15.0 中与用户 0.15 清单可靠性条目相关的实现与测试。结论以实际读到的代码和实际跑出的测试为准；由 DSH 宿主（`llm-pi-ai` 适配器 / agent loop）负责、本仓库无法本地验证的行为，不标为“已实现”。
 
-> **Post-0.15 main 更新（不改变下方 0.15 时点矩阵）**：`classifyDiagnostic` 已新增独立 `quota-exhausted` 分类——429 携带 `insufficient_quota`/配额文案、403 配额文案、402 或显式 `QUOTA`/`ACCOUNT_QUOTA` 代码不再被折叠为 `rate-limited`/`permission-denied`；客户端诊断结果映射为“额度耗尽 / quota exhausted”。`tests/diagnostics.test.mjs` 与真实 React DOM 诊断场景已覆盖。`diagnoseModel` 对损坏的完整 SSE 帧返回独立 `stream-corrupt`（`STREAM_CORRUPT`）分类，客户端映射为“流损坏 / corrupt stream”，与截断/无终态导致的 `stream-failed` 区分；损坏帧只请求一次、不自动重发，`tests/diagnostics.test.mjs`、`tests/reliability-matrix.test.mjs` 与 DOM 诊断场景已覆盖。剩余：账户端点 429 仍不产生 `blocked` 原因；REASONING_LIMIT 与通用工具 schema 归一化缺口仍在。
+> **Post-0.15 main 更新（不改变下方 0.15 时点矩阵）**：`classifyDiagnostic` 已新增独立 `quota-exhausted` 分类——429 携带 `insufficient_quota`/配额文案、403 配额文案、402 或显式 `QUOTA`/`ACCOUNT_QUOTA` 代码不再被折叠为 `rate-limited`/`permission-denied`；客户端诊断结果映射为“额度耗尽 / quota exhausted”。`tests/diagnostics.test.mjs` 与真实 React DOM 诊断场景已覆盖。`diagnoseModel` 对损坏的完整 SSE 帧返回独立 `stream-corrupt`（`STREAM_CORRUPT`）分类，客户端映射为“流损坏 / corrupt stream”，与截断/无终态导致的 `stream-failed` 区分；损坏帧只请求一次、不自动重发，`tests/diagnostics.test.mjs`、`tests/reliability-matrix.test.mjs` 与 DOM 诊断场景已覆盖。账户用量端点全 429 失败时现在报告 `blocked:'rate-limited'`、全 402 时报告 `blocked:'quota-exhausted'`（混合失败仍不命名原因；失败响应体不读取，因此不按其中配额文案细分）；`describeUsage`、dsh-go 原生面板失败文案、密钥验证的 `key-verify-rate-limited`/`key-verify-quota-exhausted` 错误码与客户端中英文提示均有覆盖，TUI 原样显示该 `blocked` 原因。剩余：REASONING_LIMIT 与通用工具 schema 归一化缺口仍在。
 
 状态口径：
 
@@ -27,7 +27,7 @@
 1. **REASONING_LIMIT 无本地落点**：全仓库未出现其处理逻辑；`COMMAND_CODE_RETRY_POLICY` 也未把它列入可重试码。是否由宿主重试、重试几次，本仓库无法验证。若 0.15 要求由本插件保证，需要新增实现（当前没有可测行为，本次未造测试）。
 2. **通用工具 schema 归一化不在本仓库**：只有诊断探测的三种协议形状可以本地测试；不能把 `diagnostic_ping` 的最小 schema 测试当作生产工具 schema 归一化已实现。
 3. **流损坏失败被折叠为 network**：损坏 SSE 帧正确使诊断 `ok:false` 且 `code:'diagnostic-failed'`，但 `classifyDiagnostic` 将 `diagnostic-failed` 归为 `network`，丢失了“流损坏”语义。（post-0.15 main 已修：独立 `stream-corrupt` 分类与 `STREAM_CORRUPT` 错误码，客户端显示“流损坏”；截断/无终态流保持 `stream-failed`，两者均 `ok:false` 且不重发；真实对话流的中断处理仍在宿主适配器侧。）
-4. **额度耗尽没有独立错误分类**：429 + 配额文案仍是 `rate-limited`；账户端点 429 不产生 `blocked` 原因；`exceeded` 只体现在额度窗口与展示层。（诊断 `classifyDiagnostic` 的 `quota-exhausted` 区分已在 post-0.15 main 补齐；账户端点 429 的 `blocked` 语义仍未补。）
+4. **额度耗尽没有独立错误分类**：429 + 配额文案仍是 `rate-limited`；账户端点 429 不产生 `blocked` 原因；`exceeded` 只体现在额度窗口与展示层。（诊断 `classifyDiagnostic` 的 `quota-exhausted` 区分已在 post-0.15 main 补齐；账户端点全 429 → `blocked:'rate-limited'`、全 402 → `blocked:'quota-exhausted'` 也已补齐，并在 `describeUsage`、dsh-go 原生面板、密钥验证错误码/客户端文案与测试中覆盖；账户失败响应体被丢弃，所以不会读取 429 体中的配额文案；混合失败仍不命名原因；`exceeded` 仍只体现在额度窗口与展示层。）
 5. **重复计费只做到插件侧策略与守卫**：重试是否实际执行、provider 是否对重试去重计费均属于宿主/服务端行为，本地测试无法证明。
 
 ## 运行命令与结果

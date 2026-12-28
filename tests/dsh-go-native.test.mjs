@@ -393,7 +393,7 @@ describe('dsh-go native usage surfaces', () => {
       assert.equal(stripMissing.tone, 'warn')
       assert.ok(charCount(stripLoading.text) <= DSH_GO_STRIP_MAX_CHARS)
       assert.ok(charCount(stripMissing.text) <= DSH_GO_STRIP_MAX_CHARS)
-      for (const failure of ['invalid-key', 'offline', 'configuration', 'unavailable']) {
+      for (const failure of ['invalid-key', 'offline', 'rate-limited', 'quota-exhausted', 'configuration', 'unavailable']) {
         const strip = buildStripData({ locale, failure })
         assert.ok(charCount(strip.text) <= DSH_GO_STRIP_MAX_CHARS)
         assert.ok(charCount(strip.text) > 0)
@@ -402,6 +402,11 @@ describe('dsh-go native usage surfaces', () => {
     }
     assert.match(buildPanelData({ locale: 'zh-CN', failure: 'offline' }).status, /网络/)
     assert.match(buildPanelData({ locale: 'en-US', failure: 'offline' }).status, /unreachable/)
+    assert.match(buildPanelData({ locale: 'zh-CN', failure: 'rate-limited' }).status, /限流/)
+    assert.match(buildPanelData({ locale: 'en-US', failure: 'rate-limited' }).status, /rate-limiting/)
+    assert.match(buildPanelData({ locale: 'zh-CN', failure: 'quota-exhausted' }).status, /额度已用尽/)
+    assert.match(buildPanelData({ locale: 'en-US', failure: 'quota-exhausted' }).status, /Quota exhausted/)
+    assert.equal(buildStripData({ locale: 'en-US', failure: 'rate-limited' }).text, 'Command Code throttled')
   })
 
   it('coalesces strip and panel subscribers, polls only while visible, and refreshes on demand', async () => {
@@ -488,6 +493,16 @@ describe('dsh-go native usage surfaces', () => {
     reader.push(sampleReport({ blocked: 'invalid-key', failures: ['whoami:401'] }))
     assert.equal(await hub.refresh(), false)
     assert.match(panelFeed.at(-1).status, /API Key 无效/)
+    assert.equal(stripFeed.at(-1).tone, 'warn')
+
+    reader.push(sampleReport({ blocked: 'rate-limited', failures: ['whoami:429'] }))
+    assert.equal(await hub.refresh(), false)
+    assert.match(panelFeed.at(-1).status, /限流/)
+    assert.equal(stripFeed.at(-1).tone, 'warn')
+
+    reader.push(sampleReport({ blocked: 'quota-exhausted', failures: ['whoami:402'] }))
+    assert.equal(await hub.refresh(), false)
+    assert.match(panelFeed.at(-1).status, /额度已用尽/)
     assert.equal(stripFeed.at(-1).tone, 'warn')
     stopPanel()
     stopStrip()
