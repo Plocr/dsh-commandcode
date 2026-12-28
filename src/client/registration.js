@@ -89,6 +89,7 @@
       formatMoney,
       sameList,
       sessionUsageCsv,
+      sessionUsageRangeSummary,
       providerKey,
       providerDisplayName,
       providerTabs,

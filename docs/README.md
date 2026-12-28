@@ -26,7 +26,7 @@
 - [独立终端用量看板（TUI）](design/tui.md)：`commandcode-tui` / `node lib/tui.js` 只读账户用量看板，支持环境变量取 Key、`--once`、交互 `r/q`、自动刷新、额度条与重置倒计时、`--snapshot` 离线回放；不读取 DSH session/模型目录、无 PTY 交互自动化测试，也未嵌入宿主面板。
 - [无障碍审计](design/accessibility.md)：基于 dom-accessibility-api 的 accessible name 审计覆盖 5 个管理视图与 4 步引导弹窗（当前零违规），并固化主要控件 `:focus-visible` 与 reduced-motion CSS 断言；对比度、真实读屏、缩放重排与完整 WCAG 扫描仍缺。
 - [多账号凭据池与复合适配器原型](design/multi-account.md)：`lib/account-pool.js` 纯池逻辑 + `lib/multi-account-router.js` 隔离组合流式路由器；9 项假流测试覆盖专用模型路由、首包前 429/quota/AUTH 换号、已输出后不重放、SERVER 不误判、显式 reset、凭据缺失不回落和并发 key 冻结；仍未注册 host adapter、无 UI、无真实网关验收。
-- [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn 聚合、CSV 导出、终态成功/失败/中断/未知计数、失败码/HTTP 状态、重试计划/开始、重试等待、流记录跨度，以及面板/CSV 的价格快照抓取时间与 14 天新鲜度提示已实现；账户、真实请求延迟/TTFB、实际账单费用、任意日期筛选和过期快照后台自动重抓仍缺。
+- [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn 聚合、CSV 导出、终态成功/失败/中断/未知计数、失败码/HTTP 状态、重试计划/开始、重试等待、流记录跨度、面板/CSV 的价格快照抓取时间与 14 天新鲜度提示，以及基于日聚合的自定义 UTC 日期范围汇总已实现；账户、真实请求延迟/TTFB、实际账单费用、筛选后 CSV 导出、小时级粒度与过期快照后台自动重抓仍缺。
 - [模型显示与价格快照](design/model-display.md)：自定义显示名（含 Free 后缀保留与可清空）、结构化折扣/所需档位标签、峰谷时段倒计时、14 天价格快照过期提示与过期检测已实现；折扣绝对期限（目录未提供时间戳）与过期快照后台自动重抓仍缺。
 
 仓库级文件：[README](../README.md) · [English README](../README.en.md) · [CHANGELOG](../CHANGELOG.md) · [0.15.0 发行说明](../RELEASE_NOTES_0.15.0.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [许可证](../LICENSE)

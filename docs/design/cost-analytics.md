@@ -33,6 +33,15 @@ no conversation text is read into the report or exported.
 - Session usage panel
   - shows up to the latest 14 UTC date aggregates and first 16 session-turn
     aggregates inside the existing details disclosure;
+  - adds custom UTC start/end date inputs (inclusive, either side optional)
+    that recompute a selected-range summary from `byDay`: days, total tokens,
+    samples, estimated ≈ cost when at least one sample is priced, a partial
+    marker when some samples are unpriced, explicit "not estimated" when all
+    are unpriced, and an empty-range message; the start>end case is an alert
+    and a clear button resets both inputs;
+  - the custom range sums only `byDay` UTC daily rows; samples without a
+    timestamp do not enter the custom range, and this caveat is shown in the
+    panel;
   - shows the catalog capture date used for the estimate; when the evidence
     is missing or older than the 14-day window it renders a stale-price
     warning instead of silently presenting the estimate as current;
@@ -54,6 +63,11 @@ no conversation text is read into the report or exported.
     dated catalog snapshot and its freshness;
   - RFC-4180 quotes cells containing commas/quotes/newlines and prepends a
     UTF-8 BOM in the downloaded file.
+- `sessionUsageRangeSummary(rows, from, to)` (client helper)
+  - validates strict UTC calendar dates and rejects reversed ranges;
+  - performs inclusive filtering on `byDay` and returns token buckets,
+    samples/priced/unpriced counts and `estimatedCostUsd` only when
+    `pricedSamples > 0` (never invents a zero estimate for all-unpriced rows).
 
 ## Still missing
 
@@ -71,7 +85,10 @@ no conversation text is read into the report or exported.
   unmatched start counts only in the global total.
 - **Real vendor-billed cost**: only estimates from the captured model catalog
   are available. There is no actual-charge source.
-- **Time-range UI beyond 7/30/90 days** and arbitrary date filtering: not built.
+- **Custom range scope/export**: the arbitrary date filter is a UI summary over
+  `byDay` token/cost aggregates only; outcomes/retries/branches/CSV export
+  still cover the full report, there is no filtered CSV export, no hour/minute
+  granularity, and samples missing timestamps stay outside custom ranges.
 - **Automatic snapshot repair**: the cost report carries the dated evidence
   and freshness status, but it still does not refetch or repair a stale
   catalog snapshot in the background.

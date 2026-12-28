@@ -474,6 +474,11 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
         { id: 'root', role: 'main', totalTokens: 135, share: 135 / 235, unreportedCalls: 1 },
         { id: 'child', role: 'subagent', totalTokens: 100, share: 100 / 235, unreportedCalls: 0 },
       ],
+      byDay: [
+        { date: '2026-12-20', samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5, totalTokens: 100 },
+        { date: '2026-12-24', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, totalTokens: 50 },
+        { date: '2026-12-28', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, totalTokens: 10 },
+      ],
       byKind: [], coverage: { complete: false }, gaps: [{ code: 'session-read-failed', sessionId: 'gone', role: 'subagent' }],
       pricing: {
         status: 'unavailable', complete: false, evidenceAt: Date.UTC(2026, 11, 1, 12, 0, 0),
@@ -529,6 +534,23 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.equal(pricingStale.getAttribute('role'), 'status')
     assert.match(pricingStale.textContent, /抓取于 2026-12-01（约 27 天前），已超过 14 天新鲜度窗口/)
     assert.match(region.textContent, /目录没有提供可靠的逐 Token 美元价格/)
+    const fromInput = within(region).getByLabelText('开始日期（UTC）')
+    const toInput = within(region).getByLabelText('结束日期（UTC）')
+    fireEvent.change(fromInput, { target: { value: '2026-12-28' } })
+    fireEvent.change(toInput, { target: { value: '2026-12-24' } })
+    const invalidRange = await within(region).findByRole('alert')
+    assert.match(invalidRange.textContent, /开始日期不能晚于结束日期/)
+    assert.equal(region.querySelector('[data-ccg-session-range-summary]'), null)
+    fireEvent.change(fromInput, { target: { value: '2026-12-24' } })
+    fireEvent.change(toInput, { target: { value: '2026-12-28' } })
+    await waitFor(() => assert.ok(region.querySelector('[data-ccg-session-range-summary]')))
+    const rangeSummary = region.querySelector('[data-ccg-session-range-summary]')
+    assert.equal(rangeSummary.getAttribute('role'), 'status')
+    assert.match(rangeSummary.textContent, /自定义范围 2026-12-24 至 2026-12-28 · 2 天 · Token 60 · 样本 2 · ≈ \$0\.1000 · 部分调用未定价/)
+    await user.click(within(region).getByRole('button', { name: '清除日期' }))
+    await waitFor(() => assert.equal(region.querySelector('[data-ccg-session-range-summary]'), null))
+    assert.equal(fromInput.value, '')
+    assert.equal(toInput.value, '')
     assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
     const before = calls.filter((call) => call.path === '/session-usage').length
     await user.click(within(region).getByRole('button', { name: '刷新任务用量' }))

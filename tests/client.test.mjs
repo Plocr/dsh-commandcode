@@ -1226,6 +1226,39 @@ describe('pure helpers and copy', () => {
     assert.equal(JSON.stringify(report).includes('SECRET'), false)
   })
 
+  it('filters session usage by arbitrary inclusive UTC dates and keeps partial/unknown cost honest', async () => {
+    const { exports } = await loadBundle()
+    const { sessionUsageRangeSummary } = exports.__internals
+    const rows = [
+      { date: '2026-12-20', samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5, inputTokens: 70, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 0, reasoningTokens: 2, totalTokens: 95 },
+      { date: '2026-12-24', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, inputTokens: 30, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 5, totalTokens: 40 },
+      { date: '2026-12-28', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, inputTokens: 8, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalTokens: 10 },
+    ]
+    assert.deepEqual(sessionUsageRangeSummary(rows, '2026-12-24', '2026-12-28'), {
+      from: '2026-12-24', to: '2026-12-28', days: 2, samples: 2, unpricedSamples: 1, pricedSamples: 1,
+      inputTokens: 38, outputTokens: 12, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 5,
+      totalTokens: 50, estimatedCostUsd: 0.1,
+    })
+    assert.deepEqual(sessionUsageRangeSummary(rows, '', '2026-12-24'), {
+      from: '', to: '2026-12-24', days: 2, samples: 3, unpricedSamples: 1, pricedSamples: 2,
+      inputTokens: 100, outputTokens: 30, cacheReadTokens: 5, cacheWriteTokens: 0, reasoningTokens: 7,
+      totalTokens: 135, estimatedCostUsd: 0.5,
+    })
+    assert.equal(sessionUsageRangeSummary(rows, '2026-12-25', '').totalTokens, 10)
+    const onlyUnpriced = sessionUsageRangeSummary(rows, '2026-12-24', '2026-12-24')
+    assert.equal(onlyUnpriced.samples, 1)
+    assert.equal(onlyUnpriced.pricedSamples, 0)
+    assert.equal(onlyUnpriced.estimatedCostUsd, undefined, 'all-unpriced range must not claim zero estimated cost')
+    const empty = sessionUsageRangeSummary([], '2027-01-01', '2027-01-31')
+    assert.equal(empty.days, 0)
+    assert.equal(empty.totalTokens, 0)
+    assert.equal(empty.estimatedCostUsd, undefined)
+    assert.deepEqual(sessionUsageRangeSummary(rows, '2026-12-28', '2026-12-24'), { invalid: 'order' })
+    assert.deepEqual(sessionUsageRangeSummary(rows, '2026-02-30', '2026-12-28'), { invalid: 'from' })
+    assert.deepEqual(sessionUsageRangeSummary(rows, '2026-12-24', 'not-a-date'), { invalid: 'to' })
+    assert.equal(sessionUsageRangeSummary(rows, '', ''), undefined)
+  })
+
   it('scales dollar tables safely and rejects unknown or invalid Max multipliers', async () => {
     const { exports } = await loadBundle()
     const { dollarRangeOf } = exports.__internals

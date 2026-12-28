@@ -2871,6 +2871,8 @@
       const [state, setState] = React.useState({ phase: 'idle', report: null, error: null })
       const [reload, setReload] = React.useState(0)
       const [days, setDays] = React.useState(30)
+      const [rangeFrom, setRangeFrom] = React.useState('')
+      const [rangeTo, setRangeTo] = React.useState('')
       React.useEffect(() => {
         if (sessionId === '') return undefined
         let live = true
@@ -2899,8 +2901,13 @@
         detail === undefined ? null : h('span', { className: 'ccg-statDetail' }, detail))
       const modelRows = Array.isArray(report?.byModel) ? report.byModel : []
       const branches = Array.isArray(report?.branches) ? report.branches : []
-      const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
-      const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
+  const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
+  const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
+  const rangeSummary = sessionUsageRangeSummary(dayRows, rangeFrom, rangeTo)
+  const rangeInvalid = rangeSummary !== undefined && rangeSummary !== null
+    && typeof rangeSummary === 'object' && typeof rangeSummary.invalid === 'string' ? rangeSummary.invalid : undefined
+  const rangeValid = rangeSummary !== undefined && rangeSummary !== null
+    && typeof rangeSummary === 'object' && rangeInvalid === undefined ? rangeSummary : undefined
   const gaps = Array.isArray(report?.gaps) ? report.gaps : []
   const pricing = report?.pricing
   const pricingDate = pricing !== undefined && Number.isFinite(pricing.evidenceAt) ? new Date(pricing.evidenceAt) : undefined
@@ -2973,6 +2980,36 @@
                   costKnown && Number.isFinite(period.estimatedCostUsd) ? h('span', null, `≈ ${formatMoney(period.estimatedCostUsd)}`) : null,
                   h('span', { className: 'ccg-muted' }, `${t.taskUsageInput(tokenValue(period.inputTokens))} · ${t.taskUsageOutput(tokenValue(period.outputTokens))}`),
                   h('span', { className: 'ccg-muted' }, t.taskUsageCache(tokenValue(period.cacheReadTokens), tokenValue(period.cacheWriteTokens)))),
+                h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-range': true },
+                  h('strong', null, t.taskUsageDateFilter),
+                  h('div', { className: 'ccg-row', role: 'group', 'aria-label': t.taskUsageDateFilter },
+                    h('label', { className: 'ccg-modelField' },
+                      h('span', { className: 'ccg-fieldLabel' }, t.taskUsageFrom),
+                      h('input', {
+                        className: 'ccg-fbInput ccg-numberInput', type: 'date', value: rangeFrom,
+                        'aria-label': t.taskUsageFrom,
+                        onChange: (event) => setRangeFrom(event.target.value),
+                      })),
+                    h('label', { className: 'ccg-modelField' },
+                      h('span', { className: 'ccg-fieldLabel' }, t.taskUsageTo),
+                      h('input', {
+                        className: 'ccg-fbInput ccg-numberInput', type: 'date', value: rangeTo,
+                        'aria-label': t.taskUsageTo,
+                        onChange: (event) => setRangeTo(event.target.value),
+                      })),
+                    rangeFrom !== '' || rangeTo !== '' ? h(Button, {
+                      variant: 'ghost', size: 'sm', onClick: () => { setRangeFrom(''); setRangeTo('') },
+                    }, t.taskUsageRangeClear) : null),
+                  h('p', { className: 'ccg-hint' }, t.taskUsageRangeNote),
+                  rangeInvalid !== undefined ? h('p', { className: 'ccg-error', role: 'alert', 'data-ccg-session-range-invalid': true },
+                    t.taskUsageRangeInvalid) : null,
+                  rangeValid === undefined ? null : rangeValid.days === 0
+                    ? h('p', { className: 'ccg-hint', role: 'status', 'data-ccg-session-range-summary': true }, t.taskUsageRangeEmpty)
+                    : h('p', { className: 'ccg-hint', role: 'status', 'data-ccg-session-range-summary': true },
+                      t.taskUsageRangeSummary(rangeValid.from, rangeValid.to, tokenValue(rangeValid.days),
+                        tokenValue(rangeValid.totalTokens), tokenValue(rangeValid.samples),
+                        rangeValid.pricedSamples > 0 ? `≈ ${formatMoney(rangeValid.estimatedCostUsd)}` : t.taskCostUnavailable),
+                      rangeValid.pricedSamples > 0 && rangeValid.unpricedSamples > 0 ? ` · ${t.taskCostPartial}` : '')),
                 h('div', { className: 'ccg-sessionGroup' },
                   h('strong', null, t.taskByModel),
                   modelRows.length === 0 ? h('span', { className: 'ccg-muted' }, t.taskUsageEmpty) : h('ul', { className: 'ccg-diffList' }, modelRows.map((entry) => h('li', { key: `${entry.provider}/${entry.model}` },

@@ -170,6 +170,45 @@
       return on && shown
     }
 
+    /** Strict UTC calendar day (`YYYY-MM-DD`) that round-trips without rollover. */
+    const sessionUsageDay = (value) => {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+      const date = new Date(`${value}T00:00:00.000Z`)
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
+    }
+
+    /**
+     * Filter an existing accounting-only report's `byDay` UTC rows by an
+     * optional inclusive date range. Unknown cost is never invented as zero:
+     * a range with only unpriced samples has `pricedSamples: 0` and no
+     * estimatedCostUsd. Samples without a timestamp are not in `byDay`.
+     */
+    const sessionUsageRangeSummary = (rows, from, to) => {
+      const fromEmpty = from === undefined || from === null || from === ''
+      const toEmpty = to === undefined || to === null || to === ''
+      const start = fromEmpty ? undefined : sessionUsageDay(from)
+      const end = toEmpty ? undefined : sessionUsageDay(to)
+      if (!fromEmpty && start === undefined) return { invalid: 'from' }
+      if (!toEmpty && end === undefined) return { invalid: 'to' }
+      if (start !== undefined && end !== undefined && start > end) return { invalid: 'order' }
+      if (start === undefined && end === undefined) return undefined
+      const entries = (Array.isArray(rows) ? rows : []).filter((entry) => entry !== null && typeof entry === 'object'
+        && typeof entry.date === 'string'
+        && (start === undefined || entry.date >= start) && (end === undefined || entry.date <= end))
+      const sum = (field) => entries.reduce((total, entry) => total + (Number.isFinite(entry[field]) ? entry[field] : 0), 0)
+      const samples = sum('samples')
+      const unpricedSamples = sum('unpricedSamples')
+      const pricedSamples = Math.max(samples - unpricedSamples, 0)
+      return {
+        from: start ?? '', to: end ?? '', days: entries.length,
+        samples, unpricedSamples, pricedSamples,
+        inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'),
+        cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'),
+        reasoningTokens: sum('reasoningTokens'), totalTokens: sum('totalTokens'),
+        estimatedCostUsd: pricedSamples > 0 ? sum('estimatedCostUsd') : undefined,
+      }
+    }
+
     /**
      * CSV view of the host's accounting-only session-usage report. It exports
      * only aggregate counters already present in that report: never prompts,
