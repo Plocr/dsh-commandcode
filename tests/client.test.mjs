@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { afterEach, describe, it } from 'node:test'
 import vm from 'node:vm'
+import { gzipSync } from 'node:zlib'
 import React from 'react'
 
 const CLIENT_PATH = new URL('../lib/client.js', import.meta.url)
@@ -242,6 +243,29 @@ describe('bundle shape and stylesheet', () => {
     assert.match(source, /var\(--dsw-focus-ring-color,var\(--dsw-alias-state-business-primary/)
     assert.match(source, /\.ccg-fbBtnOutline\{[^}]*inset 0 0 0 var\(--dsh-hairline-width/)
     assert.match(source, /\.ccg-textarea\{[^}]*var\(--dsw-alias-bg-layer-1/)
+  })
+
+  it('stays within client bundle/CSS budgets and keeps server-only modules out of the browser artifact', async () => {
+    const { entry } = await loadBundle()
+    const source = await clientSource()
+    const css = entry.meta().stylesheets['client.css'].text({ asset: () => '' })
+    const bundleBytes = Buffer.byteLength(source)
+    const cssBytes = Buffer.byteLength(css)
+    assert.ok(bundleBytes <= 665_000, `client bundle grew past budget: ${bundleBytes} bytes`)
+    assert.ok(gzipSync(Buffer.from(source)).length <= 152_000, 'client bundle gzip grew past budget')
+    assert.ok(cssBytes <= 155_000, `generated CSS grew past budget: ${cssBytes} bytes`)
+    assert.ok(gzipSync(Buffer.from(css)).length <= 23_000, 'generated CSS gzip grew past budget')
+    for (const serverOnly of [
+      'COMMAND CODE // TERMINAL USAGE',
+      'createAccountPool',
+      'createMultiAccountRouter',
+      'diagnoseModel',
+      'fetchUsageReport',
+      'createGoRuntime',
+    ]) {
+      assert.equal(source.includes(serverOnly), false, `${serverOnly} must not be bundled into the browser client`)
+    }
+    assert.doesNotMatch(source, /require\(["']node:/, 'browser bundle has no Node built-in require')
   })
 
   it('runs the whole bundle in one IIFE so a second execution in the same realm still registers', async () => {
