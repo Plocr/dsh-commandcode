@@ -19,10 +19,16 @@ it('finishes at a complete SSE terminal frame even if the server keeps the socke
 })
 
 it('rejects truncated and invalid event streams', async () => {
-  for (const text of ['data: {"choices":[{"delta":{"content":"pong"}}]}\n\n', 'data: invalid\n\ndata: [DONE]\n\n']) {
-    const result = await diagnoseModel({ ...target, mode: 'stream', fetch: async () => new Response(text) })
-    assert.equal(result.ok, false)
-  }
+  const truncated = await diagnoseModel({ ...target, mode: 'stream',
+    fetch: async () => new Response('data: {"choices":[{"delta":{"content":"pong"}}]}\n\n') })
+  assert.equal(truncated.ok, false)
+  assert.equal(truncated.classification, 'stream-failed')
+  const corrupt = await diagnoseModel({ ...target, mode: 'stream',
+    fetch: async () => new Response('data: invalid\n\ndata: [DONE]\n\n') })
+  assert.equal(corrupt.ok, false)
+  assert.equal(corrupt.code, 'stream-corrupt')
+  assert.equal(corrupt.classification, 'stream-corrupt')
+  assert.equal(classifyDiagnostic({ code: 'stream-corrupt' }), 'stream-corrupt')
 })
 
 it('finishes on an OpenAI finish_reason even when no DONE frame or connection close follows', async () => {

@@ -276,10 +276,8 @@ describe('corrupt or incomplete streams fail instead of passing', () => {
       return new Response('data: {"choices":[{"delta":{"content":"pong"}}]}\n\ndata: invalid\n\ndata: [DONE]\n\n', { status: 200 })
     } })
     assert.equal(result.ok, false)
-    assert.equal(result.code, 'diagnostic-failed')
-    // classifyDiagnostic collapses a 'diagnostic-failed' code to "network";
-    // docs/reliability.md records that loss of fidelity as a known gap.
-    assert.notEqual(result.classification, 'accepted')
+    assert.equal(result.code, 'stream-corrupt')
+    assert.equal(result.classification, 'stream-corrupt', 'corrupt stream keeps its own classification instead of becoming network')
     assert.match(result.detail, /invalid JSON in diagnostic event stream/)
     assert.equal(result.requests, 1)
     assert.equal(calls, 1, 'the diagnostic request is never resent after a corrupt frame')

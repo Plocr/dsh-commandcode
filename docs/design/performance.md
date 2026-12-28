@@ -8,7 +8,7 @@ measurements, not real-device battery or real-browser field profiling.
 
 | Artifact | Raw | gzip |
 | --- | --- | --- |
-| `lib/client.js` browser bundle | 644,760 bytes | 146,485 bytes |
+| `lib/client.js` browser bundle | 644,830 bytes | 146,515 bytes |
 | Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
 
 `npm pack --dry-run` on this tree produces `dsh-commandcode-0.15.0.tgz` at

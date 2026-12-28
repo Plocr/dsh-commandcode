@@ -2192,6 +2192,7 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
               'permission-denied': words('权限不足', 'permission denied'),
               'rate-limited': words('被限流', 'rate limited'),
               'quota-exhausted': words('额度耗尽', 'quota exhausted'),
+              'stream-corrupt': words('流损坏', 'corrupt stream'),
               'model-unavailable': words('模型不可用', 'model unavailable'),
               'request-rejected': words('请求被拒', 'request rejected'),
               'stream-failed': words('流式失败', 'stream failed'),
