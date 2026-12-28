@@ -90,6 +90,7 @@
       sameList,
       sessionUsageCsv,
       sessionUsageRangeSummary,
+      sessionUsageRangeReport,
       providerKey,
       providerDisplayName,
       providerTabs,

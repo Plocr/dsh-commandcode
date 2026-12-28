@@ -210,6 +210,45 @@
     }
 
     /**
+     * Build a report-shaped view for exporting only a selected UTC date range.
+     * The source only has per-day token/cost aggregates, so model/kind/branch/
+     * outcome/retry rows are intentionally omitted rather than mislabeled as
+     * belonging to the range. The existing CSV helper then supplies the same
+     * quoting, unknown-cost and pricing-evidence semantics.
+     */
+    const sessionUsageRangeReport = (report, from, to) => {
+      if (report === null || typeof report !== 'object' || Array.isArray(report)) return undefined
+      const rows = Array.isArray(report.byDay) ? report.byDay : []
+      const summary = sessionUsageRangeSummary(rows, from, to)
+      if (summary === undefined || summary === null || typeof summary !== 'object' || summary.invalid !== undefined) return undefined
+      const selected = rows.filter((entry) => entry !== null && typeof entry === 'object'
+        && typeof entry.date === 'string'
+        && (summary.from === '' || entry.date >= summary.from)
+        && (summary.to === '' || entry.date <= summary.to))
+      const basePricing = report.pricing !== null && typeof report.pricing === 'object' ? report.pricing : {}
+      const priced = summary.pricedSamples
+      const unpriced = summary.unpricedSamples
+      const status = priced > 0 ? (unpriced > 0 ? 'partial' : 'estimated') : 'unavailable'
+      const totals = {
+        inputTokens: summary.inputTokens, outputTokens: summary.outputTokens,
+        cacheReadTokens: summary.cacheReadTokens, cacheWriteTokens: summary.cacheWriteTokens,
+        reasoningTokens: summary.reasoningTokens, totalTokens: summary.totalTokens,
+        samples: summary.samples, unpricedSamples: unpriced,
+        estimatedCostUsd: summary.estimatedCostUsd ?? 0,
+      }
+      return {
+        targetId: report.targetId, generatedAt: report.generatedAt, totals,
+        periods: {}, byModel: [], byKind: [], branches: [], byDay: selected, byTurn: [],
+        pricing: {
+          ...basePricing, status, pricedSamples: priced, unpricedSamples: unpriced,
+          complete: priced > 0 && unpriced === 0,
+        },
+        coverage: report.coverage !== null && typeof report.coverage === 'object'
+          ? report.coverage : { complete: false },
+      }
+    }
+
+    /**
      * CSV view of the host's accounting-only session-usage report. It exports
      * only aggregate counters already present in that report: never prompts,
      * tool output or conversation text. Missing cost is textually unknown,

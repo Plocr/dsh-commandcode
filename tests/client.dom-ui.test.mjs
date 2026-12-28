@@ -547,10 +547,12 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     const rangeSummary = region.querySelector('[data-ccg-session-range-summary]')
     assert.equal(rangeSummary.getAttribute('role'), 'status')
     assert.match(rangeSummary.textContent, /自定义范围 2026-12-24 至 2026-12-28 · 2 天 · Token 60 · 样本 2 · ≈ \$0\.1000 · 部分调用未定价/)
+    assert.ok(within(region).getByRole('button', { name: '导出范围 CSV' }))
     await user.click(within(region).getByRole('button', { name: '清除日期' }))
     await waitFor(() => assert.equal(region.querySelector('[data-ccg-session-range-summary]'), null))
     assert.equal(fromInput.value, '')
     assert.equal(toInput.value, '')
+    assert.equal(within(region).queryByRole('button', { name: '导出范围 CSV' }), null)
     assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
     const before = calls.filter((call) => call.path === '/session-usage').length
     await user.click(within(region).getByRole('button', { name: '刷新任务用量' }))

@@ -1259,6 +1259,60 @@ describe('pure helpers and copy', () => {
     assert.equal(sessionUsageRangeSummary(rows, '', ''), undefined)
   })
 
+  it('builds a filtered date-range report whose CSV contains only range totals and selected day rows', async () => {
+    const { exports } = await loadBundle()
+    const { sessionUsageCsv, sessionUsageRangeReport } = exports.__internals
+    const report = {
+      targetId: 'root', generatedAt: Date.UTC(2026, 11, 28, 4, 0, 0),
+      totals: { inputTokens: 108, outputTokens: 32, totalTokens: 140, samples: 4 },
+      pricing: {
+        status: 'partial', evidenceAt: Date.UTC(2026, 11, 1, 0, 0, 0),
+        stale: true, ageDays: 27, staleAfterDays: 14,
+      },
+      coverage: { complete: false },
+      byModel: [{ provider: 'p', model: 'm', totalTokens: 140, samples: 4 }],
+      branches: [{ id: 'root', role: 'main', totalTokens: 140, samples: 4 }],
+      analytics: { outcomes: { total: 4 } },
+      byDay: [
+        { date: '2026-12-20', samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5, inputTokens: 70, outputTokens: 20, totalTokens: 95 },
+        { date: '2026-12-24', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, inputTokens: 30, outputTokens: 10, totalTokens: 40 },
+        { date: '2026-12-28', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, inputTokens: 8, outputTokens: 2, totalTokens: 10 },
+      ],
+    }
+    const derived = sessionUsageRangeReport(report, '2026-12-24', '2026-12-28')
+    assert.deepEqual(derived.byDay.map((entry) => entry.date), ['2026-12-24', '2026-12-28'])
+    assert.deepEqual(derived.byModel, [])
+    assert.deepEqual(derived.branches, [])
+    assert.deepEqual(derived.byTurn, [])
+    assert.deepEqual(derived.periods, {})
+    assert.equal(derived.analytics, undefined)
+    assert.equal(derived.totals.totalTokens, 50)
+    assert.equal(derived.totals.samples, 2)
+    assert.equal(derived.totals.unpricedSamples, 1)
+    assert.equal(derived.totals.estimatedCostUsd, 0.1)
+    assert.equal(derived.pricing.status, 'partial')
+    const lines = sessionUsageCsv(derived).trim().split('\n')
+    const header = lines[0].split(',')
+    const value = (line, name) => line.split(',')[header.indexOf(name)]
+    assert.deepEqual(lines.slice(1).map((line) => line.split(',')[0]), ['total', 'date', 'date'])
+    assert.equal(value(lines[1], 'totalTokens'), '50')
+    assert.equal(value(lines[1], 'samples'), '2')
+    assert.equal(value(lines[1], 'estimatedCostUsd'), '0.1')
+    assert.equal(value(lines[1], 'costKind'), 'estimated-partial')
+    assert.equal(value(lines[1], 'unpricedSamples'), '1')
+    assert.equal(value(lines[1], 'pricingCapturedAt'), '2026-12-01T00:00:00.000Z')
+    assert.ok(lines[2].startsWith('date,2026-12-24,'))
+    assert.equal(value(lines[2], 'estimatedCostUsd'), '')
+    assert.equal(value(lines[2], 'costKind'), 'unknown')
+    assert.ok(lines[3].startsWith('date,2026-12-28,'))
+    const unpriced = sessionUsageCsv(sessionUsageRangeReport(report, '2026-12-24', '2026-12-24')).trim().split('\n')
+    assert.equal(value(unpriced[1], 'estimatedCostUsd'), '')
+    assert.equal(value(unpriced[1], 'costKind'), 'unknown')
+    assert.equal(sessionUsageRangeReport(report, '2026-12-28', '2026-12-24'), undefined)
+    assert.equal(sessionUsageRangeReport(report, '', ''), undefined)
+    assert.equal(sessionUsageRangeReport(null, '2026-12-24', '2026-12-28'), undefined)
+  })
+
   it('scales dollar tables safely and rejects unknown or invalid Max multipliers', async () => {
     const { exports } = await loadBundle()
     const { dollarRangeOf } = exports.__internals

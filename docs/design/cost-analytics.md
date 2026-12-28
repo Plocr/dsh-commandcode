@@ -42,6 +42,12 @@ no conversation text is read into the report or exported.
   - the custom range sums only `byDay` UTC daily rows; samples without a
     timestamp do not enter the custom range, and this caveat is shown in the
     panel;
+  - when a valid range contains at least one day, an **Export range CSV**
+    button downloads
+    `commandcode-session-usage-<sessionId>-<from>_<to>.csv` containing only
+    the selected range total row and selected `date` rows, using the same CSV
+    quoting/costKind/pricing-evidence semantics; invalid or cleared ranges
+    hide the button;
   - shows the catalog capture date used for the estimate; when the evidence
     is missing or older than the 14-day window it renders a stale-price
     warning instead of silently presenting the estimate as current;
@@ -67,7 +73,15 @@ no conversation text is read into the report or exported.
   - validates strict UTC calendar dates and rejects reversed ranges;
   - performs inclusive filtering on `byDay` and returns token buckets,
     samples/priced/unpriced counts and `estimatedCostUsd` only when
-    `pricedSamples > 0` (never invents a zero estimate for all-unpriced rows).
+  `pricedSamples > 0` (never invents a zero estimate for all-unpriced rows).
+- `sessionUsageRangeReport(report, from, to)` (client helper)
+  - builds a report-shaped view whose totals are the range summary and whose
+    `byDay` contains only selected rows;
+  - intentionally omits model/kind/branch/outcome/retry/period rows instead
+    of mislabeling full-report dimensions as range-limited; pricing evidence
+    is preserved and status/priced/unpriced counts are recomputed for the
+    selected rows so the existing CSV helper renders
+    `estimated`/`estimated-partial`/`unavailable` correctly.
 
 ## Still missing
 
@@ -85,10 +99,12 @@ no conversation text is read into the report or exported.
   unmatched start counts only in the global total.
 - **Real vendor-billed cost**: only estimates from the captured model catalog
   are available. There is no actual-charge source.
-- **Custom range scope/export**: the arbitrary date filter is a UI summary over
-  `byDay` token/cost aggregates only; outcomes/retries/branches/CSV export
-  still cover the full report, there is no filtered CSV export, no hour/minute
-  granularity, and samples missing timestamps stay outside custom ranges.
+- **Custom range scope**: the arbitrary date filter and filtered CSV cover only
+  `byDay` token/cost aggregates (total + date rows). Outcomes/retries/branches/
+  model/kind/session/turn rows still cover the full report and are omitted
+  from the range CSV; there is no per-day model/outcome dimension, no
+  hour/minute granularity, and samples missing timestamps stay outside custom
+  ranges.
 - **Automatic snapshot repair**: the cost report carries the dated evidence
   and freshness status, but it still does not refetch or repair a stale
   catalog snapshot in the background.

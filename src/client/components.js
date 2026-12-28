@@ -2926,19 +2926,32 @@
   const hasAnalytics = (outcomes?.total ?? 0) > 0 || (retries?.scheduled ?? 0) > 0 || (retries?.started ?? 0) > 0
     || outcomeErrors.length > 0 || retryErrors.length > 0 || (streamSpan?.samples ?? 0) > 0
       const costKnown = (pricing?.status === 'estimated' || pricing?.status === 'partial') && Number.isFinite(totals?.estimatedCostUsd)
-      const downloadCsv = () => {
-        if (report === undefined || typeof Blob !== 'function'
-          || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
-        const blob = new Blob(['\ufeff', sessionUsageCsv(report)], { type: 'text/csv;charset=utf-8' })
+      const downloadCsvText = (csv, filename) => {
+        if (typeof Blob !== 'function' || typeof URL === 'undefined'
+          || typeof URL.createObjectURL !== 'function') return
+        const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' })
         const url = URL.createObjectURL(blob)
         const anchor = document.createElement('a')
         anchor.href = url
-        anchor.download = `commandcode-session-usage-${sessionId}.csv`
+        anchor.download = filename
         anchor.style.display = 'none'
         document.body.append(anchor)
         anchor.click()
         anchor.remove()
         setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
+      const downloadCsv = () => {
+        if (report === undefined) return
+        downloadCsvText(sessionUsageCsv(report), `commandcode-session-usage-${sessionId}.csv`)
+      }
+      const downloadRangeCsv = () => {
+        if (report === undefined || rangeValid === undefined || rangeValid.days === 0) return
+        const derived = sessionUsageRangeReport(report, rangeFrom, rangeTo)
+        if (derived === undefined) return
+        const fromLabel = rangeValid.from === '' ? 'earliest' : rangeValid.from
+        const toLabel = rangeValid.to === '' ? 'latest' : rangeValid.to
+        downloadCsvText(sessionUsageCsv(derived),
+          `commandcode-session-usage-${sessionId}-${fromLabel}_${toLabel}.csv`)
       }
       return h('section', {
         className: 'ccg-sessionUsage', 'data-ccg-session-usage': true, 'aria-label': t.taskUsageTitle,
@@ -3010,6 +3023,12 @@
                         tokenValue(rangeValid.totalTokens), tokenValue(rangeValid.samples),
                         rangeValid.pricedSamples > 0 ? `≈ ${formatMoney(rangeValid.estimatedCostUsd)}` : t.taskCostUnavailable),
                       rangeValid.pricedSamples > 0 && rangeValid.unpricedSamples > 0 ? ` · ${t.taskCostPartial}` : '')),
+                  rangeValid !== undefined && rangeValid.days > 0
+                    ? h('div', { className: 'ccg-row' },
+                      h(Button, {
+                        variant: 'outline', size: 'sm', onClick: downloadRangeCsv, 'data-ccg-session-range-export': true,
+                      }, t.taskUsageRangeExport))
+                    : null,
                 h('div', { className: 'ccg-sessionGroup' },
                   h('strong', null, t.taskByModel),
                   modelRows.length === 0 ? h('span', { className: 'ccg-muted' }, t.taskUsageEmpty) : h('ul', { className: 'ccg-diffList' }, modelRows.map((entry) => h('li', { key: `${entry.provider}/${entry.model}` },
