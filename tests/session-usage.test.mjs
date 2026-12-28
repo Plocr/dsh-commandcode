@@ -246,4 +246,49 @@ describe('session and task usage accounting', () => {
     assert.equal(outcomeObservationFromEvent({ type: 'llm/retry', data: { failure: { code: 'x'.repeat(80), status: 600 } } }).errorCode, 'UNKNOWN')
     assert.equal(outcomeObservationFromEvent({ type: 'llm/retry', data: { provider: 'p', delayMs: -1 } }).delayMs, undefined)
   })
+
+  it('buckets outcomes, failures, retries and observed stream spans by UTC day', () => {
+    const first = NOW - 2 * DAY
+    const events = [
+      { type: 'assistant/message', time: first, data: { turn: 1, step: 1,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'SECRET DAY ONE' }],
+          source: { provider: 'p', model: 'm' } },
+        stream: [{ type: 'chunk', time: first - 200, chunk: { type: 'usage', usage: usage(8, 2) } }],
+        usage: usage(8, 2) } },
+      { type: 'assistant/attempt', time: NOW - 3000, data: { turn: 2, step: 1, stream: [
+        { type: 'chunk', time: NOW - 3600, chunk: { type: 'finish', reason: {
+          kind: 'error', failure: { message: 'SECRET DAY TWO ERROR', code: 'RATE_LIMITED', status: 429 },
+        } } },
+      ] } },
+      { type: 'llm/retry', time: NOW - 2900, data: {
+        retryId: 'day-retry', turn: 2, step: 1, provider: 'p', retry: 1, delayMs: 1500,
+        failure: { message: 'SECRET RETRY BODY', code: 'RATE_LIMITED', status: 429 },
+      } },
+      { type: 'llm/retry-started', time: NOW - 1300, data: { retryId: 'day-retry', turn: 2, step: 1, retry: 1 } },
+    ]
+    const report = summarizeSessionUsage([{ id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events }],
+      { targetId: 'root', now: NOW, rateOf: () => ({ free: true, base: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, tiers: [] }) })
+    assert.deepEqual(report.analytics.byDay.map((entry) => entry.date), ['2026-12-24', '2026-12-26'])
+    const firstDay = report.analytics.byDay[0]
+    assert.deepEqual(firstDay.outcomes, { total: 1, success: 1, failed: 0, aborted: 0, unknown: 0, successRate: 1 })
+    assert.deepEqual(firstDay.errors, [])
+    assert.deepEqual(firstDay.retries, {
+      scheduled: 0, started: 0, delaySamples: 0, totalScheduledDelayMs: 0, maxScheduledDelayMs: 0,
+      actualWaitSamples: 0, totalActualWaitMs: 0, maxActualWaitMs: 0, byProvider: [], byFailure: [],
+    })
+    assert.deepEqual(firstDay.streamSpan, { samples: 1, totalMs: 200, maxMs: 200, averageMs: 200 })
+    assert.equal('note' in firstDay.streamSpan, false)
+    const secondDay = report.analytics.byDay[1]
+    assert.deepEqual(secondDay.outcomes, { total: 1, success: 0, failed: 1, aborted: 0, unknown: 0, successRate: 0 })
+    assert.deepEqual(secondDay.errors, [{ code: 'RATE_LIMITED', status: 429, samples: 1 }])
+    assert.equal(secondDay.retries.scheduled, 1)
+    assert.equal(secondDay.retries.started, 1)
+    assert.equal(secondDay.retries.totalScheduledDelayMs, 1500)
+    assert.equal(secondDay.retries.totalActualWaitMs, 1600)
+    assert.deepEqual(secondDay.retries.byProvider.map((entry) => [entry.provider, entry.scheduled, entry.started]), [['p', 1, 1]])
+    assert.deepEqual(secondDay.retries.byFailure, [{ code: 'RATE_LIMITED', status: 429, samples: 1 }])
+    assert.deepEqual(secondDay.streamSpan, { samples: 1, totalMs: 600, maxMs: 600, averageMs: 600 })
+    assert.equal(JSON.stringify(report.analytics.byDay).includes('SECRET'), false)
+    assert.deepEqual(report.analytics.outcomes, { total: 2, success: 1, failed: 1, aborted: 0, unknown: 0, successRate: 0.5 })
+  })
 })

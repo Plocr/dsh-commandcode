@@ -1285,7 +1285,7 @@ describe('pure helpers and copy', () => {
 
   it('builds a filtered date-range report whose CSV contains only range totals and selected day rows', async () => {
     const { exports } = await loadBundle()
-    const { sessionUsageCsv, sessionUsageRangeReport } = exports.__internals
+    const { sessionUsageCsv, sessionUsageRangeReport, sessionUsageRangeSummary } = exports.__internals
     const report = {
       targetId: 'root', generatedAt: Date.UTC(2026, 11, 28, 4, 0, 0),
       totals: { inputTokens: 108, outputTokens: 32, totalTokens: 140, samples: 4 },
@@ -1332,6 +1332,45 @@ describe('pure helpers and copy', () => {
     const unpriced = sessionUsageCsv(sessionUsageRangeReport(report, '2026-12-24', '2026-12-24')).trim().split('\n')
     assert.equal(value(unpriced[1], 'estimatedCostUsd'), '')
     assert.equal(value(unpriced[1], 'costKind'), 'unknown')
+
+    const dailyAnalytics = [
+      { date: '2026-12-20', outcomes: { success: 9, failed: 9, aborted: 0, unknown: 0 }, errors: [], retries: { scheduled: 1 }, streamSpan: { samples: 1, totalMs: 100, maxMs: 100 } },
+      { date: '2026-12-24', outcomes: { success: 0, failed: 1, aborted: 0, unknown: 0 },
+        errors: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }],
+        retries: { scheduled: 1, started: 1, delaySamples: 1, totalScheduledDelayMs: 1500, maxScheduledDelayMs: 1500,
+          actualWaitSamples: 1, totalActualWaitMs: 1600, maxActualWaitMs: 1600,
+          byProvider: [{ provider: 'p', scheduled: 1, started: 1, delaySamples: 1, totalScheduledDelayMs: 1500,
+            maxScheduledDelayMs: 1500, actualWaitSamples: 1, totalActualWaitMs: 1600, maxActualWaitMs: 1600 }],
+          byFailure: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }] },
+        streamSpan: { samples: 1, totalMs: 600, maxMs: 600 } },
+      { date: '2026-12-28', outcomes: { success: 1, failed: 0, aborted: 0, unknown: 0 }, errors: [],
+        retries: { scheduled: 0, started: 0 }, streamSpan: { samples: 1, totalMs: 400, maxMs: 400 } },
+    ]
+    const summary = sessionUsageRangeSummary(report.byDay, '2026-12-24', '2026-12-28', dailyAnalytics)
+    assert.deepEqual(summary.analytics.outcomes, { total: 2, success: 1, failed: 1, aborted: 0, unknown: 0, successRate: 0.5 })
+    assert.deepEqual(summary.analytics.errors, [{ code: 'RATE_LIMITED', status: 429, samples: 1 }])
+    assert.equal(summary.analytics.retries.scheduled, 1)
+    assert.equal(summary.analytics.retries.started, 1)
+    assert.equal(summary.analytics.retries.totalScheduledDelayMs, 1500)
+    assert.equal(summary.analytics.retries.totalActualWaitMs, 1600)
+    assert.equal(summary.analytics.retries.byProvider[0].provider, 'p')
+    assert.deepEqual(summary.analytics.retries.byFailure, [{ code: 'RATE_LIMITED', status: 429, samples: 1 }])
+    assert.deepEqual(summary.analytics.streamSpan, { samples: 2, totalMs: 1000, maxMs: 600, averageMs: 500 })
+    const withAnalytics = { ...report, analytics: { byDay: dailyAnalytics } }
+    const derivedAnalytics = sessionUsageRangeReport(withAnalytics, '2026-12-24', '2026-12-28')
+    assert.equal(derivedAnalytics.analytics.outcomes.total, 2)
+    const analyticsLines = sessionUsageCsv(derivedAnalytics).trim().split('\n')
+    const analyticScopes = analyticsLines.slice(1).map((line) => line.split(',')[0])
+    assert.deepEqual(analyticScopes, ['total', 'date', 'date', 'outcome', 'outcome', 'outcome', 'outcome',
+      'error', 'retry', 'retry-provider', 'retry-error', 'latency'])
+    assert.equal(value(analyticsLines[1], 'successRate'), '0.5')
+    assert.equal(value(analyticsLines[1], 'streamSpanSamples'), '2')
+    const retryLine = analyticsLines.find((line) => line.startsWith('retry,session,'))
+    assert.equal(value(retryLine, 'retriesScheduled'), '1')
+    assert.equal(value(retryLine, 'retryDelayMs'), '1500')
+    assert.equal(value(retryLine, 'retryWaitMs'), '1600')
+    assert.equal(sessionUsageRangeReport(report, '2026-12-24', '2026-12-24').analytics, undefined,
+      'no daily analytics rows means none are invented for the range')
     assert.equal(sessionUsageRangeReport(report, '2026-12-28', '2026-12-24'), undefined)
     assert.equal(sessionUsageRangeReport(report, '', ''), undefined)
     assert.equal(sessionUsageRangeReport(null, '2026-12-24', '2026-12-28'), undefined)

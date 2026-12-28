@@ -2903,11 +2903,14 @@
       const branches = Array.isArray(report?.branches) ? report.branches : []
   const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
   const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
-  const rangeSummary = sessionUsageRangeSummary(dayRows, rangeFrom, rangeTo)
+  const rangeSummary = sessionUsageRangeSummary(dayRows, rangeFrom, rangeTo, report?.analytics?.byDay)
   const rangeInvalid = rangeSummary !== undefined && rangeSummary !== null
     && typeof rangeSummary === 'object' && typeof rangeSummary.invalid === 'string' ? rangeSummary.invalid : undefined
   const rangeValid = rangeSummary !== undefined && rangeSummary !== null
     && typeof rangeSummary === 'object' && rangeInvalid === undefined ? rangeSummary : undefined
+  const rangeAnalytics = rangeValid?.analytics
+  const rangeSuccessRate = Number.isFinite(rangeAnalytics?.outcomes?.successRate)
+    ? formatPercent(rangeAnalytics.outcomes.successRate * 100) : undefined
   const gaps = Array.isArray(report?.gaps) ? report.gaps : []
   const pricing = report?.pricing
   const pricingDate = pricing !== undefined && Number.isFinite(pricing.evidenceAt) ? new Date(pricing.evidenceAt) : undefined
@@ -3029,6 +3032,19 @@
                         variant: 'outline', size: 'sm', onClick: downloadRangeCsv, 'data-ccg-session-range-export': true,
                       }, t.taskUsageRangeExport))
                     : null,
+                  rangeAnalytics === undefined ? null : h(React.Fragment, null,
+                    h('p', { className: 'ccg-hint', 'data-ccg-session-range-outcomes': true },
+                      t.taskOutcomeSummary(tokenValue(rangeAnalytics.outcomes?.success ?? 0), tokenValue(rangeAnalytics.outcomes?.failed ?? 0),
+                        tokenValue(rangeAnalytics.outcomes?.aborted ?? 0), tokenValue(rangeAnalytics.outcomes?.unknown ?? 0), rangeSuccessRate)),
+                    h('p', { className: 'ccg-hint', 'data-ccg-session-range-retries': true },
+                      t.taskRetrySummary(tokenValue(rangeAnalytics.retries?.scheduled ?? 0), tokenValue(rangeAnalytics.retries?.started ?? 0),
+                        rangeAnalytics.retries?.delaySamples > 0 ? durationMs(rangeAnalytics.retries.totalScheduledDelayMs) : undefined,
+                        rangeAnalytics.retries?.actualWaitSamples > 0 ? durationMs(rangeAnalytics.retries.totalActualWaitMs) : undefined)),
+                    rangeAnalytics.streamSpan !== undefined && rangeAnalytics.streamSpan.samples > 0
+                      ? h('p', { className: 'ccg-hint', 'data-ccg-session-range-span': true },
+                        t.taskStreamSpan(durationMs(rangeAnalytics.streamSpan.averageMs), durationMs(rangeAnalytics.streamSpan.maxMs),
+                          tokenValue(rangeAnalytics.streamSpan.samples)))
+                      : null),
                 h('div', { className: 'ccg-sessionGroup' },
                   h('strong', null, t.taskByModel),
                   modelRows.length === 0 ? h('span', { className: 'ccg-muted' }, t.taskUsageEmpty) : h('ul', { className: 'ccg-diffList' }, modelRows.map((entry) => h('li', { key: `${entry.provider}/${entry.model}` },

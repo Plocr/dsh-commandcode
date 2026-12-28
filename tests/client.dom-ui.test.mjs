@@ -497,6 +497,19 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
           byFailure: [{ code: 'RATE_LIMITED', status: 429, samples: 2 }],
         },
         streamSpan: { samples: 3, totalMs: 2100, maxMs: 600, averageMs: 700 },
+        byDay: [
+          { date: '2026-12-24', outcomes: { success: 0, failed: 1, aborted: 0, unknown: 0 },
+            errors: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }],
+            retries: { scheduled: 1, started: 1, delaySamples: 1, totalScheduledDelayMs: 1500, maxScheduledDelayMs: 1500,
+              actualWaitSamples: 1, totalActualWaitMs: 1600, maxActualWaitMs: 1600,
+              byProvider: [{ provider: 'provider-a', scheduled: 1, started: 1, delaySamples: 1,
+                totalScheduledDelayMs: 1500, maxScheduledDelayMs: 1500, actualWaitSamples: 1,
+                totalActualWaitMs: 1600, maxActualWaitMs: 1600 }],
+              byFailure: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }] },
+            streamSpan: { samples: 1, totalMs: 600, maxMs: 600 } },
+          { date: '2026-12-28', outcomes: { success: 1, failed: 0, aborted: 0, unknown: 0 }, errors: [],
+            retries: { scheduled: 0, started: 0 }, streamSpan: { samples: 1, totalMs: 400, maxMs: 400 } },
+        ],
       },
     }
     const { calls } = await mountDom({ seat: 'main', extra: { sessionId: 'root' }, handler: (path) => {
@@ -547,6 +560,12 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     const rangeSummary = region.querySelector('[data-ccg-session-range-summary]')
     assert.equal(rangeSummary.getAttribute('role'), 'status')
     assert.match(rangeSummary.textContent, /自定义范围 2026-12-24 至 2026-12-28 · 2 天 · Token 60 · 样本 2 · ≈ \$0\.1000 · 部分调用未定价/)
+    assert.match(region.querySelector('[data-ccg-session-range-outcomes]').textContent,
+      /成功 1 · 失败 1 · 中断 0 · 未知 0 · 成功率 50%/)
+    assert.match(region.querySelector('[data-ccg-session-range-retries]').textContent,
+      /已计划 1 · 已开始 1 · 计划等待 2s · 实测等待 2s/)
+    assert.match(region.querySelector('[data-ccg-session-range-span]').textContent,
+      /流记录跨度：平均 500ms · 最大 600ms · 2 个样本/)
     assert.ok(within(region).getByRole('button', { name: '导出范围 CSV' }))
     await user.click(within(region).getByRole('button', { name: '清除日期' }))
     await waitFor(() => assert.equal(region.querySelector('[data-ccg-session-range-summary]'), null))

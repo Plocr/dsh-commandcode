@@ -177,13 +177,99 @@
       return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
     }
 
+    const aggregateSessionUsageAnalytics = (rows, start, end) => {
+      if (!Array.isArray(rows)) return undefined
+      const selected = rows.filter((entry) => entry !== null && typeof entry === 'object'
+        && typeof entry.date === 'string'
+        && (start === undefined || entry.date >= start)
+        && (end === undefined || entry.date <= end))
+      if (selected.length === 0) return undefined
+      const counts = { success: 0, failed: 0, aborted: 0, unknown: 0 }
+      const errorMap = new Map()
+      const providerMap = new Map()
+      const failureMap = new Map()
+      const retries = {
+        scheduled: 0, started: 0, delaySamples: 0, totalScheduledDelayMs: 0, maxScheduledDelayMs: 0,
+        actualWaitSamples: 0, totalActualWaitMs: 0, maxActualWaitMs: 0,
+      }
+      const span = { samples: 0, totalMs: 0, maxMs: 0 }
+      const addCount = (total, field, value) => total[field] += Number.isFinite(value) ? value : 0
+      const addRange = (target, totalKey, maxKey, samplesKey, value) => {
+        if (!Number.isFinite(value) || value < 0) return
+        target[totalKey] += value
+        target[maxKey] = Math.max(target[maxKey], value)
+        target[samplesKey] += 1
+      }
+      for (const day of selected) {
+        if (day.outcomes !== null && typeof day.outcomes === 'object') {
+          for (const key of ['success', 'failed', 'aborted', 'unknown']) addCount(counts, key, day.outcomes[key])
+        }
+        for (const failure of Array.isArray(day.errors) ? day.errors : []) {
+          if (failure === null || typeof failure !== 'object') continue
+          const key = `${failure.code ?? 'UNKNOWN'}\0${failure.status ?? ''}`
+          const entry = errorMap.get(key) ?? { code: failure.code ?? 'UNKNOWN', ...failure.status === undefined ? {} : { status: failure.status }, samples: 0 }
+          entry.samples += Number.isFinite(failure.samples) ? failure.samples : 0
+          errorMap.set(key, entry)
+        }
+        const dayRetries = day.retries !== null && typeof day.retries === 'object' ? day.retries : undefined
+        if (dayRetries !== undefined) {
+          for (const key of ['scheduled', 'started', 'delaySamples', 'totalScheduledDelayMs', 'actualWaitSamples', 'totalActualWaitMs']) {
+            retries[key] += Number.isFinite(dayRetries[key]) ? dayRetries[key] : 0
+          }
+          for (const key of ['maxScheduledDelayMs', 'maxActualWaitMs']) {
+            retries[key] = Math.max(retries[key], Number.isFinite(dayRetries[key]) ? dayRetries[key] : 0)
+          }
+          for (const provider of Array.isArray(dayRetries.byProvider) ? dayRetries.byProvider : []) {
+            if (provider === null || typeof provider !== 'object') continue
+            const name = typeof provider.provider === 'string' ? provider.provider : 'unknown'
+            const entry = providerMap.get(name) ?? { provider: name, scheduled: 0, started: 0, delaySamples: 0,
+              totalScheduledDelayMs: 0, maxScheduledDelayMs: 0, actualWaitSamples: 0, totalActualWaitMs: 0, maxActualWaitMs: 0 }
+            for (const key of ['scheduled', 'started', 'delaySamples', 'totalScheduledDelayMs', 'actualWaitSamples', 'totalActualWaitMs']) {
+              entry[key] += Number.isFinite(provider[key]) ? provider[key] : 0
+            }
+            for (const key of ['maxScheduledDelayMs', 'maxActualWaitMs']) {
+              entry[key] = Math.max(entry[key], Number.isFinite(provider[key]) ? provider[key] : 0)
+            }
+            providerMap.set(name, entry)
+          }
+          for (const failure of Array.isArray(dayRetries.byFailure) ? dayRetries.byFailure : []) {
+            if (failure === null || typeof failure !== 'object') continue
+            const key = `${failure.code ?? 'UNKNOWN'}\0${failure.status ?? ''}`
+            const entry = failureMap.get(key) ?? { code: failure.code ?? 'UNKNOWN', ...failure.status === undefined ? {} : { status: failure.status }, samples: 0 }
+            entry.samples += Number.isFinite(failure.samples) ? failure.samples : 0
+            failureMap.set(key, entry)
+          }
+        }
+        const daySpan = day.streamSpan !== null && typeof day.streamSpan === 'object' ? day.streamSpan : undefined
+        if (daySpan !== undefined) {
+          span.samples += Number.isFinite(daySpan.samples) ? daySpan.samples : 0
+          span.totalMs += Number.isFinite(daySpan.totalMs) ? daySpan.totalMs : 0
+          span.maxMs = Math.max(span.maxMs, Number.isFinite(daySpan.maxMs) ? daySpan.maxMs : 0)
+        }
+      }
+      const total = counts.success + counts.failed + counts.aborted + counts.unknown
+      const sortFailure = (left, right) => right.samples - left.samples
+        || String(left.code).localeCompare(String(right.code)) || (left.status ?? 0) - (right.status ?? 0)
+      return {
+        outcomes: { total, ...counts, ...total > 0 ? { successRate: counts.success / total } : {} },
+        errors: [...errorMap.values()].sort(sortFailure),
+        retries: {
+          ...retries,
+          byProvider: [...providerMap.values()].sort((left, right) => right.scheduled - left.scheduled
+            || left.provider.localeCompare(right.provider)),
+          byFailure: [...failureMap.values()].sort(sortFailure),
+        },
+        streamSpan: { ...span, ...span.samples > 0 ? { averageMs: span.totalMs / span.samples } : {} },
+      }
+    }
+
     /**
      * Filter an existing accounting-only report's `byDay` UTC rows by an
      * optional inclusive date range. Unknown cost is never invented as zero:
      * a range with only unpriced samples has `pricedSamples: 0` and no
      * estimatedCostUsd. Samples without a timestamp are not in `byDay`.
      */
-    const sessionUsageRangeSummary = (rows, from, to) => {
+    const sessionUsageRangeSummary = (rows, from, to, analyticsByDay) => {
       const fromEmpty = from === undefined || from === null || from === ''
       const toEmpty = to === undefined || to === null || to === ''
       const start = fromEmpty ? undefined : sessionUsageDay(from)
@@ -199,6 +285,7 @@
       const samples = sum('samples')
       const unpricedSamples = sum('unpricedSamples')
       const pricedSamples = Math.max(samples - unpricedSamples, 0)
+      const analytics = aggregateSessionUsageAnalytics(analyticsByDay, start, end)
       return {
         from: start ?? '', to: end ?? '', days: entries.length,
         samples, unpricedSamples, pricedSamples,
@@ -206,6 +293,7 @@
         cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens'),
         reasoningTokens: sum('reasoningTokens'), totalTokens: sum('totalTokens'),
         estimatedCostUsd: pricedSamples > 0 ? sum('estimatedCostUsd') : undefined,
+        ...analytics === undefined ? {} : { analytics },
       }
     }
 
@@ -219,7 +307,7 @@
     const sessionUsageRangeReport = (report, from, to) => {
       if (report === null || typeof report !== 'object' || Array.isArray(report)) return undefined
       const rows = Array.isArray(report.byDay) ? report.byDay : []
-      const summary = sessionUsageRangeSummary(rows, from, to)
+      const summary = sessionUsageRangeSummary(rows, from, to, report.analytics?.byDay)
       if (summary === undefined || summary === null || typeof summary !== 'object' || summary.invalid !== undefined) return undefined
       const selected = rows.filter((entry) => entry !== null && typeof entry === 'object'
         && typeof entry.date === 'string'
@@ -245,6 +333,7 @@
         },
         coverage: report.coverage !== null && typeof report.coverage === 'object'
           ? report.coverage : { complete: false },
+        ...summary.analytics === undefined ? {} : { analytics: summary.analytics },
       }
     }
 
