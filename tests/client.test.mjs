@@ -1369,6 +1369,47 @@ describe('pure helpers and copy', () => {
     assert.equal(value(retryLine, 'retriesScheduled'), '1')
     assert.equal(value(retryLine, 'retryDelayMs'), '1500')
     assert.equal(value(retryLine, 'retryWaitMs'), '1600')
+
+    const withDimensions = {
+      ...withAnalytics,
+      byDayModel: [
+        { date: '2026-12-24', provider: 'p', model: 'm1', totalTokens: 40, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', provider: 'p', model: 'm2', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+      byDayKind: [
+        { date: '2026-12-24', kind: 'assistant', totalTokens: 40, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', kind: 'compaction', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+      byDayTurn: [
+        { date: '2026-12-24', branchId: 'root', role: 'main', turn: 2, totalTokens: 40, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', branchId: 'root', role: 'main', turn: 3, totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+      byDayBranch: [
+        { date: '2026-12-24', id: 'root', role: 'main', totalTokens: 40, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', id: 'root', role: 'main', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+    }
+    const dimensionSummary = sessionUsageRangeSummary(withDimensions.byDay, '2026-12-24', '2026-12-28',
+      withDimensions.analytics.byDay, { byModel: withDimensions.byDayModel, byKind: withDimensions.byDayKind,
+        byTurn: withDimensions.byDayTurn, byBranch: withDimensions.byDayBranch })
+    assert.deepEqual(dimensionSummary.byModel.map((entry) => [entry.provider, entry.model, entry.totalTokens]),
+      [['p', 'm1', 40], ['p', 'm2', 10]])
+    assert.ok(Math.abs(dimensionSummary.byModel[0].share - 40 / 50) < 1e-12)
+    assert.deepEqual(dimensionSummary.byKind.map((entry) => [entry.kind, entry.totalTokens]),
+      [['assistant', 40], ['compaction', 10]])
+    assert.deepEqual(dimensionSummary.byTurn.map((entry) => [entry.branchId, entry.turn, entry.totalTokens]),
+      [['root', 2, 40], ['root', 3, 10]])
+    assert.deepEqual(dimensionSummary.branches.map((entry) => [entry.id, entry.role, entry.totalTokens, entry.samples, entry.unpricedSamples]),
+      [['root', 'main', 50, 2, 1]])
+    const dimensionReport = sessionUsageRangeReport(withDimensions, '2026-12-24', '2026-12-28')
+    const dimensionCsv = sessionUsageCsv(dimensionReport).trim().split('\n')
+    assert.deepEqual(dimensionCsv.slice(1).map((line) => line.split(',')[0]),
+      ['total', 'model', 'model', 'kind', 'kind', 'session', 'date', 'date', 'turn', 'turn',
+        'outcome', 'outcome', 'outcome', 'outcome', 'error', 'retry', 'retry-provider', 'retry-error', 'latency'])
+    assert.ok(dimensionCsv.some((line) => line.startsWith('model,p/m1,')))
+    assert.ok(dimensionCsv.some((line) => line.startsWith('kind,compaction,')))
+    assert.ok(dimensionCsv.some((line) => line.startsWith('session,root,')))
+    assert.ok(dimensionCsv.some((line) => line.startsWith('turn,root#2,')))
     assert.equal(sessionUsageRangeReport(report, '2026-12-24', '2026-12-24').analytics, undefined,
       'no daily analytics rows means none are invented for the range')
     assert.equal(sessionUsageRangeReport(report, '2026-12-28', '2026-12-24'), undefined)

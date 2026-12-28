@@ -291,4 +291,31 @@ describe('session and task usage accounting', () => {
     assert.equal(JSON.stringify(report.analytics.byDay).includes('SECRET'), false)
     assert.deepEqual(report.analytics.outcomes, { total: 2, success: 1, failed: 1, aborted: 0, unknown: 0, successRate: 0.5 })
   })
+
+  it('publishes date-tagged model, kind, turn and branch rows for range aggregation', () => {
+    const first = NOW - 2 * DAY
+    const report = summarizeSessionUsage([{
+      id: 'root', role: 'main', header: { origin: 'main' }, inheritedEventCount: 0, events: [
+        { type: 'assistant/message', time: first, data: { turn: 1, step: 1,
+          message: { role: 'assistant', content: [{ type: 'text', text: 'SECRET FIRST DAY' }],
+            source: { provider: 'p1', model: 'model-one' } },
+          stream: [], usage: usage(8, 2) } },
+        { type: 'compaction/summary', time: NOW - 1000, data: { turn: 2, provider: 'p2', model: 'model-two',
+          usage: usage(20, 10), summary: [{ type: 'text', text: 'SECRET SECOND DAY' }], shadowedTokenCount: 10 } },
+      ],
+    }], { targetId: 'root', now: NOW,
+      rateOf: () => ({ free: true, base: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, tiers: [] }) })
+    assert.equal(report.byDayModel.length, 2)
+    assert.deepEqual(report.byDayModel.map((entry) => [entry.date, entry.provider, entry.model, entry.totalTokens]),
+      [['2026-12-24', 'p1', 'model-one', 10], ['2026-12-26', 'p2', 'model-two', 30]])
+    assert.deepEqual(report.byDayKind.map((entry) => [entry.date, entry.kind, entry.totalTokens]),
+      [['2026-12-24', 'assistant', 10], ['2026-12-26', 'compaction', 30]])
+    assert.deepEqual(report.byDayTurn.map((entry) => [entry.date, entry.branchId, entry.turn, entry.totalTokens]),
+      [['2026-12-24', 'root', 1, 10], ['2026-12-26', 'root', 2, 30]])
+    assert.deepEqual(report.byDayBranch.map((entry) => [entry.date, entry.id, entry.role, entry.totalTokens]),
+      [['2026-12-24', 'root', 'main', 10], ['2026-12-26', 'root', 'main', 30]])
+    assert.equal(report.byDayModel.every((entry) => entry.samples === 1 && entry.unpricedSamples === 0), true)
+    assert.equal(JSON.stringify({ byDayModel: report.byDayModel, byDayKind: report.byDayKind,
+      byDayTurn: report.byDayTurn, byDayBranch: report.byDayBranch }).includes('SECRET'), false)
+  })
 })

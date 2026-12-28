@@ -2903,7 +2903,8 @@
       const branches = Array.isArray(report?.branches) ? report.branches : []
   const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
   const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
-  const rangeSummary = sessionUsageRangeSummary(dayRows, rangeFrom, rangeTo, report?.analytics?.byDay)
+  const rangeSummary = sessionUsageRangeSummary(dayRows, rangeFrom, rangeTo, report?.analytics?.byDay,
+    { byModel: report?.byDayModel, byKind: report?.byDayKind, byTurn: report?.byDayTurn, byBranch: report?.byDayBranch })
   const rangeInvalid = rangeSummary !== undefined && rangeSummary !== null
     && typeof rangeSummary === 'object' && typeof rangeSummary.invalid === 'string' ? rangeSummary.invalid : undefined
   const rangeValid = rangeSummary !== undefined && rangeSummary !== null
@@ -3045,6 +3046,15 @@
                         t.taskStreamSpan(durationMs(rangeAnalytics.streamSpan.averageMs), durationMs(rangeAnalytics.streamSpan.maxMs),
                           tokenValue(rangeAnalytics.streamSpan.samples)))
                       : null),
+                  Array.isArray(rangeValid?.byModel) && rangeValid.byModel.length > 0
+                    ? h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-range-models': true },
+                      h('strong', null, t.taskByModel),
+                      h('ul', { className: 'ccg-diffList' }, rangeValid.byModel.slice(0, 16).map((entry) => h('li', { key: `range-model-${entry.provider}/${entry.model}` },
+                        `${entry.provider}/${entry.model} · ${tokenValue(entry.totalTokens)}`,
+                        Number.isFinite(entry.estimatedCostUsd) && entry.samples > entry.unpricedSamples
+                          ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : '',
+                        Number.isFinite(entry.share) ? ` · ${t.taskShare(formatPercent(entry.share * 100))}` : ''))))
+                    : null,
                 h('div', { className: 'ccg-sessionGroup' },
                   h('strong', null, t.taskByModel),
                   modelRows.length === 0 ? h('span', { className: 'ccg-muted' }, t.taskUsageEmpty) : h('ul', { className: 'ccg-diffList' }, modelRows.map((entry) => h('li', { key: `${entry.provider}/${entry.model}` },

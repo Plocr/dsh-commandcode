@@ -27,7 +27,7 @@
 - [无障碍审计](design/accessibility.md)：基于 dom-accessibility-api 的 accessible name 审计覆盖 5 个管理视图与 4 步引导弹窗（当前零违规），并固化主要控件 `:focus-visible` 与 reduced-motion CSS 断言；对比度、真实读屏、缩放重排与完整 WCAG 扫描仍缺。
 - [客户端包体、懒加载与耗电审计](design/performance.md)：记录浏览器包/CSS 原始与 gzip 大小并固化回归预算（当前 633,745 bytes / gzip 144,501；CSS 146,317 bytes / gzip 20,934）、服务端专用模块不进浏览器包、已有可见性轮询/`unref`/reduced-motion 测试；未做 minify/代码分割、真实浏览器 TTI/INP/LCP 或设备耗电测量。
 - [多账号凭据池与复合适配器原型](design/multi-account.md)：`lib/account-pool.js` 纯池逻辑 + `lib/multi-account-router.js` 隔离组合流式路由器；9 项假流测试覆盖专用模型路由、首包前 429/quota/AUTH 换号、已输出后不重放、SERVER 不误判、显式 reset、凭据缺失不回落和并发 key 冻结；仍未注册 host adapter、无 UI、无真实网关验收。
-- [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn 聚合、完整 CSV 导出、终态成功/失败/中断/未知计数、失败码/HTTP 状态、重试计划/开始、重试等待、流记录跨度、面板/CSV 的价格快照抓取时间与 14 天新鲜度提示、基于日聚合的自定义 UTC 日期范围汇总和范围 CSV（含范围结果/失败/重试/流跨度）已实现；账户、真实请求延迟/TTFB、实际账单费用、按日切分的模型/类型/分支/会话/轮次维度、小时级粒度与过期快照后台自动重抓仍缺。
+- [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn 聚合、完整 CSV 导出、终态成功/失败/中断/未知计数、失败码/HTTP 状态、重试计划/开始、重试等待、流记录跨度、面板/CSV 的价格快照抓取时间与 14 天新鲜度提示、自定义 UTC 日期范围汇总/范围模型明细/范围 CSV（含范围模型/类型/会话/轮次与结果/失败/重试/流跨度）已实现；账户、真实请求延迟/TTFB、实际账单费用、范围分支事件/unreportedCalls、小时级粒度与过期快照后台自动重抓仍缺。
 - [模型显示与价格快照](design/model-display.md)：自定义显示名（含 Free 后缀保留与可清空）、结构化折扣/所需档位标签、峰谷时段倒计时、14 天价格快照过期提示与过期检测已实现；折扣绝对期限（目录未提供时间戳）与过期快照后台自动重抓仍缺。
 
 仓库级文件：[README](../README.md) · [English README](../README.en.md) · [CHANGELOG](../CHANGELOG.md) · [0.15.0 发行说明](../RELEASE_NOTES_0.15.0.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [许可证](../LICENSE)

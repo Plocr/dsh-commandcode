@@ -263,13 +263,40 @@
       }
     }
 
+    const aggregateSessionUsageDailyGroups = (rows, start, end, fields) => {
+      if (!Array.isArray(rows) || !Array.isArray(fields) || fields.length === 0) return undefined
+      const selected = rows.filter((entry) => entry !== null && typeof entry === 'object'
+        && typeof entry.date === 'string'
+        && (start === undefined || entry.date >= start)
+        && (end === undefined || entry.date <= end))
+      if (selected.length === 0) return undefined
+      const map = new Map()
+      for (const entry of selected) {
+        const key = fields.map((field) => String(entry[field] ?? '')).join('\0')
+        let group = map.get(key)
+        if (group === undefined) {
+          group = Object.fromEntries(fields.map((field) => [field, entry[field]]))
+          for (const field of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens',
+            'reasoningTokens', 'totalTokens', 'samples', 'unpricedSamples']) group[field] = 0
+          group.estimatedCostUsd = 0
+          map.set(key, group)
+        }
+        for (const field of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens',
+          'reasoningTokens', 'totalTokens', 'samples', 'unpricedSamples', 'estimatedCostUsd']) {
+          if (Number.isFinite(entry[field])) group[field] += entry[field]
+        }
+      }
+      return [...map.values()].sort((left, right) => right.totalTokens - left.totalTokens
+        || fields.map((field) => String(left[field] ?? '').localeCompare(String(right[field] ?? ''))).find((value) => value !== 0) || 0)
+    }
+
     /**
      * Filter an existing accounting-only report's `byDay` UTC rows by an
      * optional inclusive date range. Unknown cost is never invented as zero:
      * a range with only unpriced samples has `pricedSamples: 0` and no
      * estimatedCostUsd. Samples without a timestamp are not in `byDay`.
      */
-    const sessionUsageRangeSummary = (rows, from, to, analyticsByDay) => {
+    const sessionUsageRangeSummary = (rows, from, to, analyticsByDay, dailyDimensions) => {
       const fromEmpty = from === undefined || from === null || from === ''
       const toEmpty = to === undefined || to === null || to === ''
       const start = fromEmpty ? undefined : sessionUsageDay(from)
@@ -286,7 +313,7 @@
       const unpricedSamples = sum('unpricedSamples')
       const pricedSamples = Math.max(samples - unpricedSamples, 0)
       const analytics = aggregateSessionUsageAnalytics(analyticsByDay, start, end)
-      return {
+      const result = {
         from: start ?? '', to: end ?? '', days: entries.length,
         samples, unpricedSamples, pricedSamples,
         inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'),
@@ -295,6 +322,20 @@
         estimatedCostUsd: pricedSamples > 0 ? sum('estimatedCostUsd') : undefined,
         ...analytics === undefined ? {} : { analytics },
       }
+      if (dailyDimensions !== null && typeof dailyDimensions === 'object') {
+        const byModel = aggregateSessionUsageDailyGroups(dailyDimensions.byModel, start, end, ['provider', 'model'])
+        const byKind = aggregateSessionUsageDailyGroups(dailyDimensions.byKind, start, end, ['kind'])
+        const byTurn = aggregateSessionUsageDailyGroups(dailyDimensions.byTurn, start, end, ['branchId', 'role', 'turn'])
+        const branches = aggregateSessionUsageDailyGroups(dailyDimensions.byBranch, start, end, ['id', 'role'])
+        for (const [key, groups] of [['byModel', byModel], ['byKind', byKind], ['byTurn', byTurn], ['branches', branches]]) {
+          if (groups === undefined) continue
+          for (const group of groups) {
+            group.share = result.totalTokens > 0 ? group.totalTokens / result.totalTokens : undefined
+          }
+          result[key] = groups
+        }
+      }
+      return result
     }
 
     /**
@@ -307,7 +348,8 @@
     const sessionUsageRangeReport = (report, from, to) => {
       if (report === null || typeof report !== 'object' || Array.isArray(report)) return undefined
       const rows = Array.isArray(report.byDay) ? report.byDay : []
-      const summary = sessionUsageRangeSummary(rows, from, to, report.analytics?.byDay)
+      const summary = sessionUsageRangeSummary(rows, from, to, report.analytics?.byDay,
+        { byModel: report.byDayModel, byKind: report.byDayKind, byTurn: report.byDayTurn, byBranch: report.byDayBranch })
       if (summary === undefined || summary === null || typeof summary !== 'object' || summary.invalid !== undefined) return undefined
       const selected = rows.filter((entry) => entry !== null && typeof entry === 'object'
         && typeof entry.date === 'string'
@@ -326,7 +368,8 @@
       }
       return {
         targetId: report.targetId, generatedAt: report.generatedAt, totals,
-        periods: {}, byModel: [], byKind: [], branches: [], byDay: selected, byTurn: [],
+        periods: {}, byModel: summary.byModel ?? [], byKind: summary.byKind ?? [],
+        branches: summary.branches ?? [], byDay: selected, byTurn: summary.byTurn ?? [],
         pricing: {
           ...basePricing, status, pricedSamples: priced, unpricedSamples: unpriced,
           complete: priced > 0 && unpriced === 0,

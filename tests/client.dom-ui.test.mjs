@@ -479,6 +479,26 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
         { date: '2026-12-24', samples: 1, unpricedSamples: 1, estimatedCostUsd: 0, totalTokens: 50 },
         { date: '2026-12-28', samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1, totalTokens: 10 },
       ],
+      byDayModel: [
+        { date: '2026-12-20', provider: 'p', model: 'old', totalTokens: 100, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5 },
+        { date: '2026-12-24', provider: 'p', model: 'm1', totalTokens: 50, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', provider: 'p', model: 'm2', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+      byDayKind: [
+        { date: '2026-12-20', kind: 'assistant', totalTokens: 100, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5 },
+        { date: '2026-12-24', kind: 'assistant', totalTokens: 50, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', kind: 'compaction', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+      byDayTurn: [
+        { date: '2026-12-20', branchId: 'root', role: 'main', turn: 1, totalTokens: 100, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5 },
+        { date: '2026-12-24', branchId: 'root', role: 'main', turn: 2, totalTokens: 50, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', branchId: 'root', role: 'main', turn: 3, totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
+      byDayBranch: [
+        { date: '2026-12-20', id: 'root', role: 'main', totalTokens: 100, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.5 },
+        { date: '2026-12-24', id: 'root', role: 'main', totalTokens: 50, samples: 1, unpricedSamples: 1, estimatedCostUsd: 0 },
+        { date: '2026-12-28', id: 'root', role: 'main', totalTokens: 10, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0.1 },
+      ],
       byKind: [], coverage: { complete: false }, gaps: [{ code: 'session-read-failed', sessionId: 'gone', role: 'subagent' }],
       pricing: {
         status: 'unavailable', complete: false, evidenceAt: Date.UTC(2026, 11, 1, 12, 0, 0),
@@ -566,6 +586,10 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
       /已计划 1 · 已开始 1 · 计划等待 2s · 实测等待 2s/)
     assert.match(region.querySelector('[data-ccg-session-range-span]').textContent,
       /流记录跨度：平均 500ms · 最大 600ms · 2 个样本/)
+    const rangeModels = region.querySelector('[data-ccg-session-range-models]')
+    assert.ok(rangeModels)
+    assert.match(rangeModels.textContent, /p\/m1 · 50 · 占比 83%/)
+    assert.match(rangeModels.textContent, /p\/m2 · 10 · ≈ \$0\.1000 · 占比 17%/)
     assert.ok(within(region).getByRole('button', { name: '导出范围 CSV' }))
     await user.click(within(region).getByRole('button', { name: '清除日期' }))
     await waitFor(() => assert.equal(region.querySelector('[data-ccg-session-range-summary]'), null))

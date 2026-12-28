@@ -8,7 +8,7 @@ measurements, not real-device battery or real-browser field profiling.
 
 | Artifact | Raw | gzip |
 | --- | --- | --- |
-| `lib/client.js` browser bundle | 641,000 bytes | 145,849 bytes |
+| `lib/client.js` browser bundle | 644,685 bytes | 146,459 bytes |
 | Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
 
 Regression budgets asserted in `tests/client.test.mjs`:

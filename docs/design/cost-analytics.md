@@ -34,6 +34,11 @@ no conversation text is read into the report or exported.
     sanitized error class, retry and stream-span counters for observations
     carrying a valid event timestamp; the long streamSpan note appears only
     on the top-level `analytics.streamSpan`.
+  - adds date-tagged dimension rows `byDayModel`, `byDayKind`, `byDayTurn`
+    and `byDayBranch` for every usage sample with a valid timestamp; each row
+    carries token buckets/samples/unpriced count/estimated cost for that day
+    only. Samples without timestamps remain in global groups but not these
+    daily rows.
 - Session usage panel
   - shows up to the latest 14 UTC date aggregates and first 16 session-turn
     aggregates inside the existing details disclosure;
@@ -48,14 +53,17 @@ no conversation text is read into the report or exported.
     panel;
   - when a valid range contains at least one day, an **Export range CSV**
     button downloads
-    `commandcode-session-usage-<sessionId>-<from>_<to>.csv` containing only
-    the selected range total row and selected `date` rows, using the same CSV
-    quoting/costKind/pricing-evidence semantics, plus range `outcome`/`error`/
-    `retry`/`retry-provider`/`retry-error`/`latency` rows when daily analytics
-    exist for the selected days; invalid or cleared ranges hide the button;
+    `commandcode-session-usage-<sessionId>-<from>_<to>.csv` containing range
+    total, selected `date` rows, and filtered/re-aggregated `model`/`kind`/
+    `session`/`turn` rows when daily dimension rows exist for those days, using
+    the same CSV quoting/costKind/pricing-evidence semantics, plus range
+    `outcome`/`error`/`retry`/`retry-provider`/`retry-error`/`latency` rows
+    when daily analytics exist; invalid or cleared ranges hide the button;
   - when daily analytics exist, the range block also shows outcomes/success
     rate, scheduled/started retries and waits, and observed stream span for
     the selected days;
+  - when daily model rows exist, the range block shows a compact by-model
+    token/estimated cost/share list for the selected days;
   - shows the catalog capture date used for the estimate; when the evidence
     is missing or older than the 14-day window it renders a stale-price
     warning instead of silently presenting the estimate as current;
@@ -77,7 +85,7 @@ no conversation text is read into the report or exported.
     dated catalog snapshot and its freshness;
   - RFC-4180 quotes cells containing commas/quotes/newlines and prepends a
     UTF-8 BOM in the downloaded file.
-- `sessionUsageRangeSummary(rows, from, to, analyticsByDay?)` (client helper)
+- `sessionUsageRangeSummary(rows, from, to, analyticsByDay?, dailyDimensions?)` (client helper)
   - validates strict UTC calendar dates and rejects reversed ranges;
   - performs inclusive filtering on `byDay` and returns token buckets,
     samples/priced/unpriced counts and `estimatedCostUsd` only when
@@ -85,15 +93,19 @@ no conversation text is read into the report or exported.
   - when `analyticsByDay` is supplied, aggregates selected UTC days' outcomes,
     sanitized error classes, retry totals/by-provider/by-failure and observed
     stream span into an analytics object (no long note per day).
+  - when `dailyDimensions` (`byModel`/`byKind`/`byTurn`/`byBranch`) is
+    supplied, filters its date-tagged rows to the range, re-aggregates each
+    dimension, and computes share relative to the range total tokens.
 - `sessionUsageRangeReport(report, from, to)` (client helper)
   - builds a report-shaped view whose totals are the range summary and whose
     `byDay` contains only selected rows;
-  - includes the aggregated range analytics when `report.analytics.byDay`
-    exists, but intentionally omits model/kind/branch/session/turn/period
-    rows instead of mislabeling full-report dimensions as range-limited;
-    pricing evidence is preserved and status/priced/unpriced counts are
-    recomputed for the selected rows so the existing CSV helper renders
-    `estimated`/`estimated-partial`/`unavailable` correctly.
+  - includes the aggregated range analytics and range-reaggregated
+    model/kind/branch/session/turn rows when their daily source rows exist;
+    full-report periods and global-only dimensions are intentionally omitted
+    instead of mislabeled as range-limited. Pricing evidence is preserved and
+    status/priced/unpriced counts are recomputed for the selected rows so the
+    existing CSV helper renders `estimated`/`estimated-partial`/`unavailable`
+    correctly.
 
 ## Still missing
 
@@ -111,12 +123,13 @@ no conversation text is read into the report or exported.
   unmatched start counts only in the global total.
 - **Real vendor-billed cost**: only estimates from the captured model catalog
   are available. There is no actual-charge source.
-- **Custom range scope**: the arbitrary date filter/range CSV now cover
-  `byDay` token/cost rows and daily analytics outcomes/errors/retries/stream
-  span. Model/kind/branch/session/turn rows still cover the full report and
-  are omitted from the range CSV; there is no per-day model/kind/branch/
-  session/turn dimension, no hour/minute granularity, and samples missing
-  timestamps stay outside custom ranges/analytics byDay.
+- **Custom range scope**: the arbitrary date filter/range CSV cover `byDay`
+  token/cost rows, daily analytics outcomes/errors/retries/stream span, and
+  range-reaggregated model/kind/session/turn token/cost rows. Per-day branch
+  rows do not track events/unreportedCalls (range session rows are token/cost
+  aggregates only), periods are still full-report only, there is no
+  hour/minute granularity, account dimension remains missing, and events/
+  samples without timestamps stay outside daily rows/range filters.
 - **Automatic snapshot repair**: the cost report carries the dated evidence
   and freshness status, but it still does not refetch or repair a stale
   catalog snapshot in the background.
