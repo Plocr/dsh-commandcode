@@ -1,8 +1,20 @@
 # 路线图 · Roadmap
 
-> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.15.0 发行说明](../RELEASE_NOTES_0.15.0.md) 为准。
+> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.16.0 发行说明](../RELEASE_NOTES_0.16.0.md) 为准。
 
-## 0.15.0（当前版本：已落地范围）
+## 0.16.0（当前版本：已落地范围）
+
+0.16.0 将包名切到 `@plocr/dsh-commandcode` 并发布到 npm，同时纳入此前 post-0.15 main 的 Go provider、多账号、成本/模型分析、TUI、隐私可靠性与无障碍验证成果。离线 **900 tests / 127 suites / 900 pass**，`verify:client` 通过（655,289 bytes），`verify:host --no-ui` **21 项通过**；真实 Go 账户 2 次最小 `/v1/generate` HTTP 200；真实 DSH + Chrome axe-core 五视图 dark/light 扫描 0 WCAG A/AA 违规。发布后 workflow 与干净安装结果见 [compatibility](compatibility.md) 与 [RELEASE_NOTES_0.16.0.md](../RELEASE_NOTES_0.16.0.md)。
+
+- [x] **scoped npm 分发** — `@plocr/dsh-commandcode@0.16.0`、`publishConfig.access: "public"`、scoped `cordis.patch.yml` 行名、tarball 校验适配。
+- [x] **Go provider（默认关闭）** — 70 模型快照、`models`/`modelCatalogReady:true`、runtime/adapter/同意/kill switch；真实 Go 账户 reasoning/max-tokens 与 tool-call 两次最小请求 HTTP 200；完整错误/取消/图片/长输出/多轮验收仍缺。
+- [x] **多账号 opt-in 宿主原型（默认关闭）** — `commandcode-pool` 组合 adapter、首包前 429/quota/AUTH 换号、usage 丢弃、输出后不重放、SERVER 不重试、缺失凭据零上游、`/manage` account-pool actions；无 UI、单协议、未用双真实账号验收。
+- [x] **成本/模型分析、可靠性与隐私** — byDay/byTurn/byHour、byMinute opt-in、范围/CSV/失败重试/未上报调用、价格证据/freshness/条件性 `deal.expiresAt`、`pricingRefreshDecision` 纯函数、全 429 端点 4 KiB 配额识别与诊断脱敏；`lib/tool-schema.js` 仍未接线；`byMinute` 主入口接线与后台重抓仍缺。
+- [x] **TUI / Vision / 无障碍验证** — `commandcode-tui`、Go 图片 fail-closed、axe-core 4.14.1 五视图扫描与 26 个视觉证据文件；真实读屏/人工 WCAG/Web 宿主视频/onboarding 完成率/dsh-market 更新未做。
+
+> 以下 0.15.0 表格为历史记录；其中 npm 未发布只指 0.15.0 当时状态。
+
+## 0.15.0（历史版本：已落地范围）
 
 0.15.0 把 dsh-go 原生用量/档位操作做精简，并补上分发、更新、ZDR 与信任文档。**0.15.0 已于 2026-12-28 发布**（GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)）；本地最终 tarball 隔离宿主验证已通过，GitHub Actions 的 main CI 与 tag Release workflow 均全绿；**真实 Desktop 会话 0.15 复验仍未做（待验证）**；**Android 真机 0.15 复验已在发布后补做**（vivo V2324A / Android 17 / dsh-go 2.3.3；后续使用用户提供的真实 GOAT Key 验证保存、保存后刷新、真实账户用量与重启持久化；浏览器授权/真实账单/Go 订阅/Key 撤销仍未覆盖，见 [Android 真机复验](design/android-verification.md)），不沿用 0.14 的通过结论（见 [compatibility](compatibility.md)）。
 
@@ -29,7 +41,7 @@
 - **TUI**：post-0.15 main 已实现 `commandcode-tui`（只读、env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 宿主集成未做。
 - **跨协议 Vision 审计**：post-0.15 main 已有三协议图片预算/能力测试、Go 图片前置拒绝、内联 MIME/严格 base64 校验；真实图片端到端与 Go CLI 图片路径未验收。
 - **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（每个主题 65 项检查，0 WCAG A/AA 违规，仍有 6 条 best-practice/8 节点建议与 color-contrast incomplete）；仍缺真实读屏、Web 宿主视频、onboarding 完成率、dsh-market 更新与人工 WCAG 全扫描。
-- **npm 正式分发**：`dsh-commandcode@0.3.0` 属 `code_tin` 的另一个项目；`@plocr/dsh-commandcode` 与 `dsh-commandcode-goat` 均 **404**；`npm whoami` 为 **ENEEDAUTH**，NPM_TOKEN 未配置。用户已接受 `@plocr/dsh-commandcode` 名称；需先注册 npm 账号/拥有 `@plocr` scope 或组织，登录并生成发布 token，在 GitHub 配置 `NPM_TOKEN`，再改包名/publishConfig 与做真实发布验证。
+- **npm 正式分发（0.16.0 已解决）**：0.16.0 已发布 `@plocr/dsh-commandcode@0.16.0` 到 npm 并同步 GitHub Release；无 scope 的 `dsh-commandcode` 0.3.0 仍属于 `code_tin` 的另一项目。后续只需补记发布后 workflow 与真实宿主 npm 更新验收。
 - **宿主与设备验证扩展**：0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI（run `52197020355`）与 tag Release workflow（run `52198160587`）已通过；**真实 Desktop 会话 0.15 复验仍待验证**；Android 真机 0.15 复验已在发布后补做（vivo V2324A / Android 17 / dsh-go 2.3.3；真实 GOAT Key 保存/刷新/账户用量/重启持久化见 [Android 真机复验](design/android-verification.md)，仍未覆盖浏览器授权/真实账单/Go 订阅/Key 撤销）；后续扩展 DSH 0.4 后续/0.5 预发布适配与更多 dsh-go 机型/版本（见 [compatibility](compatibility.md)）。
 - **dsh-go 上游设置页跟进**：跟进 [dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)，修复后验证标准 `apiKey` 字段渲染；当前继续用原生「新手引导」。
 

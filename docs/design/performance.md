@@ -1,8 +1,8 @@
-# Client bundle, lazy-loading and power audit — post-0.15 progress
+# Client bundle, lazy-loading and power audit — 0.16.0
 
-Status: **measured budgets and regression checks added on post-0.15 main; not
-part of the shipped 0.15.0 release.** These are local static/runtime fixture
-measurements, not real-device battery or real-browser field profiling.
+Status: **measured budgets and regression checks; included in 0.16.0.** These
+are local static/runtime fixture measurements, not real-device battery or
+real-browser field profiling.
 
 ## Measurements (2026-12-28, current tree)
 
@@ -11,8 +11,8 @@ measurements, not real-device battery or real-browser field profiling.
 | `lib/client.js` browser bundle | 655,289 bytes | 148,855 bytes |
 | Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
 
-`npm pack --dry-run` on this tree produces `dsh-commandcode-0.15.0.tgz` at
-2,241,349 bytes; 1,636,592 bytes of that are the 26 archived current-main visual
+`npm pack` on the 0.16.0 tree produces `plocr-dsh-commandcode-0.16.0.tgz` at
+2,245,916 bytes; 1,636,592 bytes of that are the 26 archived visual
 verification PNG/JSON files under `assets/workspace-0.15-main/` (not browser
 runtime code). The runtime browser bundle remains 655,289 bytes.
 

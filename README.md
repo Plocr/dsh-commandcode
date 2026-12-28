@@ -59,7 +59,7 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 - 设置页有两条更新路径：从 npm Registry 安装的拷贝由 DSH 宿主插件管理检查版本、按版本更新，并在替换失败时恢复旧版本；更新期间插件可能卸载或重新加载。GitHub/tgz 安装会明确显示「不是 npm Registry 安装」，不会假装能一键更新。
 - 「检查更新」仍保留为 GitHub Releases 只读后备，比较 SemVer 后提示新版本、已是最新、本地领先或查询失败，只提供发布说明与发行包链接，不自动下载或覆盖。
-- 当前 npm 包名 `dsh-commandcode` 已被其他项目占用，`@plocr/dsh-commandcode` 的 scope 权属尚未确认且本机没有 npm 认证，因此当前 GitHub Release 安装只能使用只读检查和手动 tgz 升级；接入真实 npm 包后宿主更新路径自动生效。
+- 从 0.16.0 起 npm 包名为 **`@plocr/dsh-commandcode`**，由 `Plocr` 的 `@plocr` scope 发布；npm 安装后可走宿主插件管理更新，GitHub/tgz 安装仍使用只读检查和手动升级。
 
 **手机端（dsh-go）**
 
@@ -110,21 +110,29 @@ Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 
 
 ## 安装
 
-要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.15.0**。
+要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.16.0**。
 
-从 GitHub 安装：
+从 npm 安装：
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.15.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0
 ```
 
-也可以下载 Release 里的 [dsh-commandcode-0.15.0.tgz](release/dsh-commandcode-0.15.0.tgz)，再执行：
+或从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.15.0.tgz
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.0
+```
+
+也可以下载 Release 里的 `plocr-dsh-commandcode-0.16.0.tgz`，再执行：
+
+```sh
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.0.tgz
 ```
 
 在 DSH Desktop 的插件管理里安装本地包也可以。装好后从侧栏打开 **Command Code**。
+
+从 0.15.0 或更早的未 scoped `dsh-commandcode` 安装迁移时，先卸载旧 bundle，再安装 `@plocr/dsh-commandcode`；不要在同一 profile 同时启用新旧包（两者声明同一 `commandcode` 行和设置命名空间）。DSH 凭据库中的 API Key 不受影响。
 
 ## 开始使用
 
@@ -135,7 +143,7 @@ dsh plugin --profile web add ./release/dsh-commandcode-0.15.0.tgz
 
 ## 兼容性
 
-本版在 **DSH 0.4.0-rc.1** 的隔离 profile 中做了打包实装验证。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.15.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
+本版在 **DSH 0.4.0-rc.1** 的隔离 profile 中做了打包实装验证。`engines.dsh` 同时覆盖 0.3.0-rc.2 之后的 0.3 与 0.4 预发布版本；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细的版本测试结果放在 [发行说明](RELEASE_NOTES_0.16.0.md) 和 [CHANGELOG](CHANGELOG.md) 中。
 
 DSH 0.4.0-rc.1 的 npm 包要求 Node `^24.22.3 || >=26.13.1`。本仓库在 Node 24.15.0 上做过临时兼容性验证，正式使用仍建议按 DSH 要求准备 Node 版本。本仓库不包含或修改 DSH 本身。
 
@@ -158,7 +166,7 @@ Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是�
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md)：全部版本和修复记录
-- [RELEASE_NOTES_0.15.0.md](RELEASE_NOTES_0.15.0.md)：本版 dsh-go 精简用量面板、原生模型与档位控制及验证说明
+- [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md)：本版 scoped npm 分发、Go provider、多账号、分析与无障碍验证说明
 - [docs/DETAIL.md](docs/DETAIL.md)：英文插件详情（功能、数据流和限制）
 - [docs/compatibility.md](docs/compatibility.md)：DSH / dsh-go 版本兼容矩阵和验证范围
 - [docs/privacy.md](docs/privacy.md)：隐私与数据流

@@ -9,11 +9,12 @@ const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replac
 describe('DSH 0.3 and 0.4 compatibility contract', () => {
   it('pins the supported DSH line, current Schemastery, lazy web client and icon export', async () => {
     const pkg = JSON.parse(await read('package.json'))
-    assert.equal(pkg.version, '0.15.0')
-    assert.equal(pkg.name, 'dsh-commandcode')
+    assert.equal(pkg.version, '0.16.0')
+    assert.equal(pkg.name, '@plocr/dsh-commandcode')
+    assert.deepEqual(pkg.publishConfig, { access: 'public' })
     assert.equal(pkg.engines.dsh, '^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0', 'supports the 0.3 line and the 0.4 alpha, beta and rc line')
     const patch = await read('cordis.patch.yml')
-    assert.match(patch, /-\s+id:\s+commandcode\n\s+name:\s+dsh-commandcode/, 'bundled row uses the new package id')
+    assert.match(patch, /-\s+id:\s+commandcode\n\s+name:\s+['"]@plocr\/dsh-commandcode['"]/, 'bundled row uses the scoped package specifier')
     assert.equal(pkg.dependencies['@deepseek-ai/schemastery'], '^3.20.0')
     assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
     assert.equal(pkg.dsh.client.platform, 'web')
@@ -69,7 +70,6 @@ describe('DSH 0.3 and 0.4 compatibility contract', () => {
     assert.equal(await read('lib/client.js'), await renderClient(), 'run npm run build:client after editing src/client')
   })
 })
-
 
 
 

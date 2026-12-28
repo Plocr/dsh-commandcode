@@ -2,6 +2,16 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.16.0 · scoped npm 分发；Go 真实目录与请求、多账号、分析/可靠性与无障碍
+
+- **npm 与包名**：`name` 改为 `@plocr/dsh-commandcode`，版本 `0.16.0`，新增 `publishConfig.access: "public"`；`cordis.patch.yml` 行名改为 scoped specifier（行 id 仍为 `commandcode`）；CI/Release 按包名计算 `plocr-dsh-commandcode-0.16.0.tgz` 并校验 checksum；Release workflow 在 `NPM_TOKEN` 存在时带 provenance 发布到 npm。
+- **Go provider**：官方匿名目录端点 144 个模型中按 CLI 1.100.3 筛出 70 个 Go 模型并冻结为 `lib/go-models.js`；`models` / `modelCatalogReady:true` 接线；真实 `individual-go-v1` 账户经适配器完成 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call/ping）HTTP 200，核对 usage/finish/CLI headers；仍默认关闭/显式同意/kill switch，完整错误/取消/图片/长输出/多轮验收待后续。
+- **多账号**：`lib/multi-account-host.js` 默认关闭的宿主集成原型、`commandcode-pool` 组合 adapter、首包前 429/quota/AUTH 换号、usage 丢弃、输出后不重放、缺失凭据零上游与 `/manage` account-pool actions；无 UI、未做双真实账号验收、仅首选协议 profile。
+- **成本/模型分析**：byHour 默认、byMinute opt-in、日期范围与 CSV 新列、失败/重试/未上报调用事件、账户成本 kind 与非法时间戳容错；价格证据/新鲜度/过期警告、条件性 `deal.expiresAt`、`dealStateAt`/`pricingRefreshDecision` 纯函数与未知 schedule 修正；byMinute 主入口接线与后台自动重抓仍待完成。
+- **可靠性与隐私**：全 429 端点最多读取 4 KiB 正文识别配额、正文不进日志/报告/UI；新增未接线 `lib/tool-schema.js` 纯函数与 6 项测试；诊断脱敏和失败分类补强；真实上游错误体与 `REASONING_LIMIT` 宿主行为未完全验证。
+- **TUI / Vision / 无障碍**：只读 TUI、raw-TTY 测试与 `--once`/快照；跨协议图片预算/严格 base64、Go 图片 fail-closed；axe-core 4.14.1 真实 DSH + Chrome 五视图 dark/light 扫描 WCAG A/AA 违规 0、65 项/主题，仍有 6 条 best-practice 与 270 个 contrast incomplete/主题。
+- **验证**：900 tests / 127 suites / 900 pass；`verify:client` 655,289 bytes；`verify:host --no-ui` 21 项；详细实测与未完成边界见 [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md)。
+
 ## 0.15.0 · 精简 dsh-go 用量面板；宿主更新、ZDR 与信任底座（P1 基础模块，未接线）
 
 - **dsh-go 原生用量与档位**：`cc-usage-panel` 精简为三额度指标、三行额度明细、三个本期指标、单行页脚和「模型与档位 / 刷新用量」两个按钮，并加入插件详情；`cc-guide` 只保留在全部功能；新增 `cc-models`（GOAT/Pro/Max、同步/发布模型、打开 models 页）。宿主用 `mutateOwn`/`syncOnce`/`managementState`，官方检查器 4 贡献、10 视图 0 fatal，测试宿主验证动作与无密钥泄漏。

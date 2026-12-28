@@ -1,8 +1,20 @@
 # 路线图 · Roadmap
 
-<sub>方向性文档，不构成交付承诺或时间表。状态以代码、[CHANGELOG](CHANGELOG.md) 与 [0.15.0 发行说明](RELEASE_NOTES_0.15.0.md) 为准。详细说明见 [docs/roadmap.md](docs/roadmap.md)。</sub>
+<sub>方向性文档，不构成交付承诺或时间表。状态以代码、[CHANGELOG](CHANGELOG.md) 与 [0.16.0 发行说明](RELEASE_NOTES_0.16.0.md) 为准。详细说明见 [docs/roadmap.md](docs/roadmap.md)。</sub>
 
-## 0.15.0 · 已落地范围 / Delivered scope
+## 0.16.0 · 已落地范围 / Delivered scope
+
+**0.16.0 已发布到 npm `@plocr/dsh-commandcode@0.16.0`，并同步 GitHub Release `v0.16.0`。** 当前验证：离线 **900 tests / 127 suites / 900 pass**、`verify:client` 通过（655,289 bytes）、`verify:host --no-ui` **21 项通过**；真实 Go 账户 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call/ping）HTTP 200；真实 DSH 0.4.0-rc.1 + 无头 Chrome axe-core 4.14.1 五视图 dark/light 扫描 WCAG A/AA 违规 0、65 项/主题。发布后的 workflow/npm 安装验证与完整边界见 [0.16.0 发行说明](RELEASE_NOTES_0.16.0.md) 与 [docs/compatibility.md](docs/compatibility.md)。
+
+- [x] **scoped npm 分发** — `package.json` 改为 `@plocr/dsh-commandcode@0.16.0`、`publishConfig.access: "public"`；`cordis.patch.yml` 行名使用 scoped specifier（行 id 仍 `commandcode`）；CI/Release 适配 `plocr-dsh-commandcode-0.16.0.tgz`。
+- [x] **Go provider（默认关闭）** — 官方匿名目录 144 模型中筛出并冻结 70 个 Go 模型；`lib/go-models.js`、`models`/`modelCatalogReady:true`、runtime/adapter/设置页同意/kill switch；真实 Go 账户 2 次最小 `/v1/generate` HTTP 200。未完成：纯文本/取消/错误体/图片/长输出/多轮/真实宿主 retry，70 模型快照需人工随 `catalogVersion` 更新。
+- [x] **多账号 opt-in 宿主原型（默认关闭）** — 首包前 429/quota/AUTH 换号、失败 usage 丢弃、输出后不重放、SERVER 不重试、凭据缺失零上游、`/manage` account-pool actions 与 9 项集成测试；无 UI、仅首选协议 profile、未用双真实账号验收。
+- [x] **成本/模型分析、可靠性与隐私** — byHour 默认、byMinute opt-in、日期范围/CSV/失败重试/未上报调用、价格证据与 freshness/条件性 `deal.expiresAt`、`pricingRefreshDecision` 纯函数；全 429 端点 4 KiB 配额识别与脱敏；`lib/tool-schema.js` 仍是未接线纯函数；`byMinute` 主入口接线与后台快照自动重抓仍缺。
+- [x] **TUI / Vision / 无障碍验证** — 只读 `commandcode-tui` 与 raw-TTY 测试；Go 图片 fail-closed；axe-core 五视图 dark/light 扫描与 26 个视觉证据文件；真实读屏/VoiceOver/TalkBack/NVDA、人工 WCAG、Web 宿主视频、onboarding 完成率、dsh-market 更新仍缺。
+
+> 以下为 0.15.0 及更早的历史范围；行内 npm“未发布”描述仅指 0.15.0 当时的状态，0.16.0 已发布 npm scoped 包。
+
+## 0.15.0 · 历史已落地范围 / Historical delivered scope
 
 **0.15.0 已于 2026-12-28 发布**（GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)，npm 未发布）。
 
@@ -33,7 +45,7 @@
 | 独立 TUI | 未实现 | 当前只有 DSH Web/Desktop 工作区与 dsh-go 原生面板。 |
 | 跨协议 Vision 审计 | 未实现 | — |
 | P2 截图 / 视频 / 无障碍 | 未实现 | — |
-| npm 正式分发 | 待条件 | `npm view dsh-commandcode` 实际为 **0.3.0**、维护者 **`code_tin`**（另一项目）；`@plocr/dsh-commandcode` 为 **404**；`npm whoami` 为 **ENEEDAUTH**，`NPM_TOKEN`、包名归属与 `@plocr` scope 权属未确认。0.15.0 已于 2026-12-28 通过 GitHub Release 发布，但**未发布 npm 包**（npm job success 但实际 skip，无假发布）；GitHub/tgz 安装只能只读检查 + 手动升级。 |
+| npm 正式分发 | 已在 0.16.0 完成 | 0.16.0 起发布 `@plocr/dsh-commandcode@0.16.0` 到 npm，并同步 GitHub Release `v0.16.0`；无 scope 的 `dsh-commandcode` 仍属于 `code_tin` 的另一项目。0.15.0 当时未发布 npm 包（历史）。 |
 | 宿主/设备验证扩展 | 部分待验证 | 0.15 本地隔离宿主、dsh-go 测试宿主、GitHub Actions main CI 与 tag Release workflow 已通过；**真实 Desktop 会话与 Android 真机 0.15 复验仍待验证**；后续扩展 DSH 0.4 后续与 0.5 预发布、更多 dsh-go 机型/版本（见 [compatibility](docs/compatibility.md)）。 |
 | dsh-go 上游设置页跟进 | 跟踪 | 跟进 [dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)；当前继续使用原生新手引导。 |
 

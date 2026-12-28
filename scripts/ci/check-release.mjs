@@ -4,7 +4,7 @@
  * the expected tarball must be in the downloaded artifact directory, and
  * SHA256SUMS (plus the per-file .sha256) must match the actual bytes.
  *
- * Usage: node scripts/ci/check-release.mjs --tag v0.15.0 --dist dist
+ * Usage: node scripts/ci/check-release.mjs --tag v0.16.0 --dist dist
  * Under Actions prints version/filename/sha256file as step outputs.
  */
 import { createHash } from 'node:crypto'
@@ -17,7 +17,7 @@ const dist = resolve(repoRoot, option('--dist', 'dist'))
 const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
 
 if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(tag)) {
-  throw new Error(`Tag "${tag}" is not a semantic version tag like v0.15.0`)
+  throw new Error(`Tag "${tag}" is not a semantic version tag like v0.16.0`)
 }
 if (tag !== `v${pkg.version}`) {
   throw new Error(`Tag ${tag} does not match package.json version ${pkg.version} (expected tag v${pkg.version})`)
@@ -29,7 +29,7 @@ if (process.env.GITHUB_REF_TYPE !== undefined && process.env.GITHUB_REF_TYPE !==
   throw new Error(`GITHUB_REF_TYPE must be "tag", got ${process.env.GITHUB_REF_TYPE}`)
 }
 
-const filename = `dsh-commandcode-${pkg.version}.tgz`
+const filename = `${pkg.name.replace(/^@/, '').replace(/\//g, '-')}-${pkg.version}.tgz`
 const tarball = join(dist, filename)
 if (!existsSync(tarball)) throw new Error(`Expected release tarball is missing: ${tarball}`)
 

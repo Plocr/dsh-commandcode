@@ -1400,7 +1400,7 @@ try {
   const initialPatch = [
     '# Disposable verification profile — loopback fixture only.',
     '- id: commandcode',
-    '  name: dsh-commandcode',
+    "  name: '@plocr/dsh-commandcode'",
     '  config:',
     `    sourceURL: http://127.0.0.1:${fixturePort}/provider/v1/models`,
     `    catalogURL: http://127.0.0.1:${fixturePort}/docs/plans/goat`,
@@ -1526,7 +1526,7 @@ try {
   // Live disable: edit the watched profile patch; DSH HMR disposes the row and
   // the plugin must remove its generated route while retaining a backup.
   const beforeDisable = readFileSync(patchPath, 'utf8')
-  writeFileSync(patchPath, beforeDisable.replace('- id: commandcode\n  name: dsh-commandcode\n', '- id: commandcode\n  name: dsh-commandcode\n  disabled: true\n'))
+  writeFileSync(patchPath, beforeDisable.replace('- id: commandcode\n  name: \'@plocr/dsh-commandcode\'\n', '- id: commandcode\n  name: \'@plocr/dsh-commandcode\'\n  disabled: true\n'))
   await waitFor('generated route removed on disable', () => !readFileSync(patchPath, 'utf8').includes('commandcode-goat-autosync:'), 20_000)
   const backupPath = `${patchPath}.commandcode-backup.json`
   check('disable removes generated routes and writes a backup', existsSync(backupPath) && readFileSync(backupPath, 'utf8').includes('commandcode-goat-autosync'))

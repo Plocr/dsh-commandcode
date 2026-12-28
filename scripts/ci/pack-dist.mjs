@@ -4,8 +4,8 @@
  * verify the tarball name, and write checksum files.
  *
  * Outputs (under scratch/ci/dist, which is gitignored):
- *   dsh-commandcode-<version>.tgz
- *   dsh-commandcode-<version>.tgz.sha256
+ *   <unscoped-name>-<version>.tgz (for example plocr-dsh-commandcode-0.16.0.tgz)
+ *   <unscoped-name>-<version>.tgz.sha256
  *   SHA256SUMS
  * Also copies the tarball to dsh-commandcode.tgz at the repo root for
  * `scripts/verify-host.mjs --packed`.

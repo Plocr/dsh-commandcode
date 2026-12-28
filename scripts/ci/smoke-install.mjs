@@ -85,7 +85,7 @@ if (!client.includes('window.__ModuleLoader__.load') || !client.includes("id: 'd
 }
 
 const probe = [
-  "const mod = await import('dsh-commandcode')",
+  "const mod = await import(" + JSON.stringify(pkg.name) + ")",
   "if (typeof mod.apply !== 'function') throw new Error('named export apply is not a function')",
   "if (!mod.default || typeof mod.default.apply !== 'function') throw new Error('default export is missing apply')",
   "if (!mod.Config) throw new Error('Config export is missing')",
@@ -98,5 +98,5 @@ const output = runCapture(process.execPath, ['probe.mjs'], { cwd: smokeRoot, ech
 console.log(`isolated import probe passed: ${output}`)
 
 rmSync(smokeRoot, { recursive: true, force: true })
-appendSummary(`- Isolated install smoke: \`dsh-commandcode@${pkg.version}\` exports load from tarball; dev trees not packed`)
+appendSummary(`- Isolated install smoke: \`${pkg.name}@${pkg.version}\` exports load from tarball; dev trees not packed`)
 console.log(`isolated install smoke passed for ${pkg.name}@${pkg.version} (${files.length} packed files)`)

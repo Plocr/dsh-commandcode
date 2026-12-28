@@ -1,17 +1,17 @@
 # 实验特性说明 · Experimental features
 
-**当前状态（0.15.0 发布包 / post-0.15 main）**：0.15.0 发布包没有可由用户开启的实验运行时功能；**ZDR 已接入 0.15.0，为默认关闭的正式功能**。Post-0.15 main 已有默认关闭的 **Go 档位实验原型**（runtime/adapter 注册注销接线与测试，但模型目录为空、设置页启用被门禁禁用、真实 Go 订阅验收未做）与**多账号 opt-in 宿主集成原型**（默认关闭、无 UI、无真实双账号验收）。成本分析、价格快照、TUI、Vision 审计、P2 等的 post-0.15 进展与剩余边界见下表与 [roadmap](roadmap.md)。正式功能见 [DETAIL](DETAIL.md)。
+**当前状态（0.16.0 发布包）**：0.16.0 已纳入此前 post-0.15 main 的 Go provider、多账号、成本分析、价格快照、TUI、Vision 审计与无障碍验证成果。**ZDR 自 0.15.0 起是默认关闭的正式功能**。**Go 档位实验兼容**与**多账号**仍是默认关闭的 opt-in 原型：Go 已有 70 模型快照、runtime/adapter/UI 和 2 次真实 `/v1/generate` 最小验收，但完整验收矩阵仍缺；多账号无 UI、未做双真实账号验收。剩余边界见下表与 [roadmap](roadmap.md)。正式功能见 [DETAIL](DETAIL.md)。
 
-| 特性 | 状态（0.15.0） | 默认 | 运行时可用 | 备注 |
+| 特性 | 0.15.0 历史状态 | 默认 | 运行时可用 | 备注 |
 | --- | --- | --- | --- | --- |
 | ZDR（零数据保留） | **已接入**（正式功能） | 关闭 | 是，依赖 DSH 0.4 请求头扩展点 | 全局开启后未知能力模型也按用户选择发头，能力仍标 `unknown`；422 不自动去头重试 |
 | Go 档位实验兼容 | **70 模型 Go 快照 + runtime/adapter/UI + 2 次真实 `/v1/generate` 验收（完整矩阵仍缺）** | 关闭 | 原型可用：Go 账户 + 显式同意/启用后；默认关闭/受 kill switch | 官方匿名目录筛出 70 Go 模型；真实 Go 账户 reasoning/max-tokens 与 tool-call 两次 HTTP 200；未测纯文本/取消/错误体/图片/长输出/多轮；GOAT 账户判非 Go；非官方 |
 | 多账号 | **默认关闭的 opt-in 宿主集成原型已接线**（`commandcode-pool` adapter + `/manage` actions） | 默认关闭 | 否；`multiAccountEnabled` 未开启时不注册组合路由 | 无账号池 UI、仅支持首选协议 profile、内部路由可能出现在宿主目录、未用双真实账号验收；默认仍单账号 |
-| 成本分析（新维度/CSV 导出） | **post-0.15 main 已部分实现**（未进入 0.15.0 发布包） | — | 面板/helpers 可用；`byMinute` 需 `includeMinuteBuckets` 接线 | byDay/byTurn/byHour、范围 periods、范围/CSV 行、events/unreportedCalls 已实现；无 serving-account 账户维度、真实请求延迟/TTFB、实际账单、快照后台自动重抓 |
-| 价格快照自动过期检查 | **post-0.15 main 已实现 freshness/14 天提示与纯函数决策** | — | 提示/检测可用；后台重抓未接线 | 仅当目录提供机器可读 `deal.expiresAt` 时显示到期；未知/节假日 schedule 保持未知 |
-| 独立 TUI | **post-0.15 main 已实现 `commandcode-tui`** | — | 可用（只读、env Key、`--once`/交互/`--snapshot`） | 模拟 raw-TTY 测试通过；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做 |
-| 跨协议 Vision 审计 | **post-0.15 main 已实现审计与 Go 图片拒绝** | — | 能力/预算纯函数与前置拒绝可用 | 真实图片端到端与 Go CLI 图片路径未验收 |
-| P2 截图 / 视频 / 无障碍 | **post-0.15 main 已部分实现** | — | 证据/自动扫描可用；非运行时开关 | Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距、axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；真实读屏/Web 宿主视频/onboarding 完成率/人工 WCAG 未覆盖 |
+| 成本分析（新维度/CSV 导出） | **0.16.0 已纳入** | — | 面板/helpers 可用；`byMinute` 需 `includeMinuteBuckets` 接线 | byDay/byTurn/byHour、范围 periods、范围/CSV 行、events/unreportedCalls 已实现；无 serving-account 账户维度、真实请求延迟/TTFB、实际账单、快照后台自动重抓 |
+| 价格快照自动过期检查 | **0.16.0 已纳入 freshness/14 天提示与纯函数决策** | — | 提示/检测可用；后台重抓未接线 | 仅当目录提供机器可读 `deal.expiresAt` 时显示到期；未知/节假日 schedule 保持未知 |
+| 独立 TUI | **0.16.0 已纳入 `commandcode-tui`** | — | 可用（只读、env Key、`--once`/交互/`--snapshot`） | 模拟 raw-TTY 测试通过；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做 |
+| 跨协议 Vision 审计 | **0.16.0 已纳入审计与 Go 图片拒绝** | — | 能力/预算纯函数与前置拒绝可用 | 真实图片端到端与 Go CLI 图片路径未验收 |
+| P2 截图 / 视频 / 无障碍 | **0.16.0 已纳入** | — | 证据/自动扫描可用；非运行时开关 | Android 真机截图+19.793s 录屏、真实宿主 reflow/文本间距、axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；真实读屏/Web 宿主视频/onboarding 完成率/人工 WCAG 未覆盖 |
 
 ## Go 档位实验兼容（默认关闭原型已接真实目录与真实请求验收，完整矩阵仍缺）
 
@@ -38,7 +38,7 @@
 - **TUI**：post-0.15 main 已实现 `commandcode-tui`（只读、env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试通过）；真实 OS PTY/ConPTY resize 与 DSH session/模型/go runtime 宿主集成未做。
 - **跨协议 Vision 审计**：post-0.15 main 已有三协议图片预算审计、Go 图片前置拒绝与内联图片 MIME/严格 base64 校验；真实图片端到端与 Go CLI 图片路径未验收。
 - **P2 截图 / 视频 / 无障碍**：post-0.15 main 已归档 Android 真机截图/19.793s 录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图扫描（0 WCAG A/AA 违规）；真实读屏、Web 宿主视频、onboarding 完成率与人工 WCAG 全扫描仍未做。
-- **npm 正式分发**：`dsh-commandcode@0.3.0` 属于 `code_tin` 的另一个项目；`@plocr/dsh-commandcode` 与 `dsh-commandcode-goat` 当前均 404，`npm whoami` 为 ENEEDAUTH，NPM_TOKEN 未配置，0.15.0 只通过 GitHub Release（`v0.15.0`）发布。需注册 npm 账号/拥有 `@plocr` scope 或组织，登录后创建发布 token 并配置 GitHub `NPM_TOKEN`，然后才能改包名、加 `publishConfig.access: public` 并做真实发布验证。
+- **npm 正式分发**：0.16.0 已切换为 `@plocr/dsh-commandcode` 并通过 `NPM_TOKEN` 发布到 npm；无 scope 的 `dsh-commandcode` 仍属于 `code_tin` 的另一个项目，0.15.0 及更早仅通过 GitHub Release 发布。
 
 ## 实验特性的发布约束（如果将来引入）
 

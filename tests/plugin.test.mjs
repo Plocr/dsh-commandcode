@@ -1007,23 +1007,26 @@ function bridgeResponse() {
 
 describe('host update bridge', () => {
   it('lists versions and applies one through the host plugin manager without raw logs', async () => {
+    const packageName = '@plocr/dsh-commandcode'
+    const installedVersion = '0.16.0'
+    const availableVersion = '0.17.0'
     const calls = []
     const pluginManager = {
       async listBundles(request) {
         calls.push(['listBundles', request])
-        return [{ name: 'dsh-commandcode', version: '0.15.0', installed: true, update: 'registry' }]
+        return [{ name: packageName, version: installedVersion, installed: true, update: 'registry' }]
       },
       async listVersions(name) {
         calls.push(['listVersions', name])
         return {
-          status: 'listed', installed: '0.15.0', registry: null,
-          versions: [{ version: '0.16.0', bundle: true, tags: ['latest'], prerelease: false }],
+          status: 'listed', installed: installedVersion, registry: null,
+          versions: [{ version: availableVersion, bundle: true, tags: ['latest'], prerelease: false }],
         }
       },
       async updateBundle(name, version) {
         calls.push(['updateBundle', name, version])
         return {
-          from: '0.15.0', to: version, step: 'install',
+          from: installedVersion, to: version, step: 'install',
           result: { changed: true, application: 'applied', stage: 'install', target: name },
         }
       },
@@ -1043,18 +1046,18 @@ describe('host update bridge', () => {
     assert.equal(state.status, 200)
     assert.equal(state.body.ok, true)
     assert.equal(state.body.value.available, true)
-    assert.equal(state.body.value.installedVersion, '0.15.0')
-    assert.deepEqual(state.body.value.versions.map((entry) => entry.version), ['0.16.0'])
+    assert.equal(state.body.value.installedVersion, installedVersion)
+    assert.deepEqual(state.body.value.versions.map((entry) => entry.version), [availableVersion])
     assert.equal(JSON.stringify(state.body).includes('sk-'), false)
 
-    const applied = await call({ action: 'host-update-apply', version: '0.16.0' })
+    const applied = await call({ action: 'host-update-apply', version: availableVersion })
     assert.equal(applied.status, 200)
     assert.equal(applied.body.ok, true)
     assert.equal(applied.body.value.update.ok, true)
-    assert.equal(applied.body.value.update.to, '0.16.0')
-    assert.deepEqual(calls.filter(([name]) => name === 'updateBundle'), [['updateBundle', 'dsh-commandcode', '0.16.0']])
+    assert.equal(applied.body.value.update.to, availableVersion)
+    assert.deepEqual(calls.filter(([name]) => name === 'updateBundle'), [['updateBundle', packageName, availableVersion]])
 
-    const rejected = await call({ action: 'host-update-apply', version: '0.14.0' })
+    const rejected = await call({ action: 'host-update-apply', version: '0.15.0' })
     assert.equal(rejected.body.ok, true)
     assert.equal(rejected.body.value.update.ok, false)
     assert.equal(rejected.body.value.update.reason, 'not-newer')

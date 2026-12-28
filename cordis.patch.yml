@@ -58,4 +58,4 @@
 
 - insert:
     - id: commandcode
-      name: dsh-commandcode
+      name: '@plocr/dsh-commandcode'

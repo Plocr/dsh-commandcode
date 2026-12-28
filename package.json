@@ -1,12 +1,12 @@
 {
-  "name": "dsh-commandcode",
-  "version": "0.15.0",
+  "name": "@plocr/dsh-commandcode",
+  "version": "0.16.0",
   "description": "Command Code for DSH｜将 Command Code 的 GOAT / Pro / Max 订阅接入 DeepSeek Harness。支持模型同步与精选、推理档位、真实用量与额度提醒、侧栏与底栏 mini 读数、dsh-go 精简原生用量面板与档位控制、ZDR 开关、联网搜索、宿主插件管理更新及只读 GitHub 后备检查。",
   "icon": "./assets/logo-native.png",
   "type": "module",
   "main": "lib/index.js",
   "bin": {
-    "commandcode-tui": "./lib/tui.js"
+    "commandcode-tui": "lib/tui.js"
   },
   "exports": {
     ".": {
@@ -33,6 +33,7 @@
     "locale",
     "CHANGELOG.md",
     "README.en.md",
+    "RELEASE_NOTES_0.16.0.md",
     "RELEASE_NOTES_0.15.0.md",
     "assets/badges"
   ],
@@ -63,6 +64,9 @@
     "url": "git+https://github.com/Plocr/dsh-commandcode.git"
   },
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=20",
     "dsh": "^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0"

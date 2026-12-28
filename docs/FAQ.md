@@ -52,14 +52,20 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 12. 能从 npm 安装吗？包名是什么？
 
-当前包的 `name` 仍是 `dsh-commandcode`，但实际查询 npm 时，`dsh-commandcode` 是版本 **0.3.0**、维护者 **`code_tin`** 的另一个项目；`@plocr/dsh-commandcode` 返回 **404**；本机 `npm whoami` 为 **ENEEDAUTH**，`NPM_TOKEN`、包名归属与 scope 权属未确认。因此**不要**把 npm 上的同名包当作本插件。请安装 GitHub Release 的 `.tgz`，或使用 `github:Plocr/dsh-commandcode#vX.Y.Z`。0.15.0 已于 **2026-12-28** 发布为 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)，但**没有发布 npm 包**：main CI（run `52197020355`）8/8 job success、tag Release workflow（run `52198160587`）10/10 job success，其中 npm job 虽为 success 但实际**跳过发布**，日志确认 “NPM_TOKEN repository secret is not configured; no fake publish was performed.”。
+可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.16.0**，安装方式：
+
+```sh
+dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0
+```
+
+旧的无 scope 名称 `dsh-commandcode` 仍属于另一位维护者 `code_tin` 的另一个项目（0.3.0），**不要**把它当作本插件。0.15.0 及更早版本只发布过 GitHub Release，没有发布到 npm；从旧 GitHub/tgz 安装迁移到 scoped 包时，先卸载旧的 `dsh-commandcode` bundle，再安装 `@plocr/dsh-commandcode`，不要在同一个 profile 同时启用两者。
 
 ### 13. 「检查更新」会自动升级吗？
 
 分两条路径：
 
 - **「检查更新」**只读取 `Plocr/dsh-commandcode` 的最新正式 GitHub Release，做 SemVer 比较并展示结果，不下载、不安装、不重写配置、不重启，也不使用 GitHub 凭据。GitHub/tgz 安装仍然靠它检查、再手动替换发行包（它是只读后备）。
-- 设置页另有**「宿主插件管理更新」**：仅对**可写的 npm Registry 安装**可用，向 DSH 宿主的 `pluginManager` 查询可更新版本；你选定版本并点击「通过宿主更新到 v…」后，由宿主替换，失败时恢复旧版本并给出摘要。GitHub、tarball、本地包会显示「不是 npm Registry 安装」，不会假装能一键更新。由于当前插件尚未发布到 npm，GitHub/tgz 安装不会走这条自动更新路径。
+- 设置页另有**「宿主插件管理更新」**：仅对**可写的 npm Registry 安装**可用，向 DSH 宿主的 `pluginManager` 查询可更新版本；你选定版本并点击「通过宿主更新到 v…」后，由宿主替换，失败时恢复旧版本并给出摘要。GitHub、tarball、本地包会显示「不是 npm Registry 安装」，不会假装能一键更新。0.16.0 已具备真实 npm Registry 安装来源，但真实宿主 `updateBundle` 的 npm 端到端验收仍需单独记录。
 
 ### 14. 需要什么 Node 与 DSH 版本？
 
@@ -87,11 +93,12 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 逐项说明：
 
-- **ZDR**：0.15.0 **已接入**，默认关闭，详见下方第 22 问。
-- **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成原型已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**仍无账号池 UI、仅支持首选协议 profile、未用两个真实账号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
+- **ZDR**：**已接入**，默认关闭，详见下方第 22 问。
+- **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**仍无账号池 UI、仅支持首选协议 profile、未用两个真实账号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
 - **Go 档位实验兼容**：守门/同意/kill switch、`commandcode-go` runtime/adapter、设置页同意 UI 已接线；官方匿名目录端点筛出 70 个 Go 模型并冻结为快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）只读分类与 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均通过 HTTP 200，NDJSON→StreamChunk/usage/finish 映射已验证。仍默认关闭且需显式同意；未测纯文本 text-delta、取消/超时、错误体、图片、长输出续跑、多轮 tool-result 回传与真实宿主 retry-coordinator；旧 GOAT 账户仍判非 Go（见第 3 问与 [go-provider](design/go-provider.md)）。
-- **成本分析**：只有现有的会话 Token/估算成本只读汇总（按模型、7/30/90 天窗口）；本版没有按日期/账号/轮次的新维度、耗时与失败重试统计、CSV 导出，也没有价格快照自动过期检查。
-- **TUI**、跨协议 Vision 审计、P2 截图/视频/无障碍：0.15.0 发布包未实现；post-0.15 main 已有 `commandcode-tui`（真实 OS PTY 未验证）、三协议图片预算/Go 图片拒绝审计（真实图片端到端未做）、Android 真机截图/录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 扫描（真实读屏/Web 宿主视频等仍缺）。详见 [roadmap](roadmap.md) 与 [docs/README](README.md)。
+- **成本/模型分析**：0.16.0 已包含 byDay/byTurn/byHour 汇总、显式 opt-in 的 byMinute（`lib/index.js` 尚未传入 `includeMinuteBuckets`）、UTC 日期范围、范围 CSV 与面板明细、失败/重试/未上报调用事件、价格证据/新鲜度/14 天提示和条件性 `deal.expiresAt`；仍缺账户维度、真实延迟/TTFB、实际账单、后台自动重抓与节假日/特殊价格规则。
+- **TUI**：0.16.0 包含只读 `commandcode-tui`（env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试通过）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做。
+- **跨协议 Vision / 无障碍**：0.16.0 包含三协议图片预算/Go 图片拒绝审计（真实图片端到端未做）、Android 真机截图/录屏、真实宿主 reflow/文本间距与 axe-core 4.14.1 五视图 dark/light 扫描（每个主题 65 项；WCAG A/AA 违规 0，仍有 6 条 best-practice/8 节点建议与 color-contrast incomplete）；真实读屏/Web 宿主视频/onboarding 完成率/人工 WCAG 等仍缺。详见 [roadmap](roadmap.md) 与 [docs/README](README.md)。
 
 详见 [roadmap](roadmap.md)、[experimental](experimental.md)。
 

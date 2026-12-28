@@ -67,7 +67,7 @@ jobs:
             fi
             gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
               --verify-tag \
-              --title "dsh-commandcode ${{ steps.gate.outputs.version }}" \
+              --title "@plocr/dsh-commandcode ${{ steps.gate.outputs.version }}" \
               "${notes[@]}"
           fi
 

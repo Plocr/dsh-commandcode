@@ -59,7 +59,7 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 
 - Settings has two update paths: registry-installed copies can ask the DSH host plugin manager for versions and update through the host, which replaces the package and restores the old version if that fails; the plugin may unload or reload during an update. GitHub/tarball installs are clearly reported as not registry-installed instead of pretending one-click update works.
 - **Check for updates** remains as a read-only GitHub Releases fallback: it compares SemVer and reports newer, latest, ahead, or failed outcomes with links to release notes and the package; it never downloads or overwrites anything.
-- The npm name `dsh-commandcode` is currently held by another project, `@plocr/dsh-commandcode` ownership is not confirmed, and no npm authentication is configured. GitHub Release installs therefore use the read-only check and manual tarball upgrade for now; the host-update path activates once a real npm package is available.
+- Starting with 0.16.0 the npm package is **`@plocr/dsh-commandcode`**, published under the `@plocr` scope owned by Plocr. npm installs can use host plugin-manager updates; GitHub/tarball installs keep the read-only check and manual upgrade path.
 
 **Mobile (dsh-go)**
 
@@ -92,21 +92,29 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.15.0**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.16.0**.
 
-Install from GitHub:
+Install from npm:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.15.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0
 ```
 
-Or download [dsh-commandcode-0.15.0.tgz](release/dsh-commandcode-0.15.0.tgz) from the release and install it locally:
+Or install from GitHub:
 
 ```sh
-dsh plugin --profile web add ./release/dsh-commandcode-0.15.0.tgz
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.0
+```
+
+Or download `plocr-dsh-commandcode-0.16.0.tgz` from the release and install it locally:
+
+```sh
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.0.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
+
+When migrating from the unscoped `dsh-commandcode` package (0.15.0 or earlier), remove the old bundle before installing `@plocr/dsh-commandcode`. Do not enable both packages in one profile: they declare the same `commandcode` row and settings namespace. API keys already in the DSH credential store are unaffected.
 
 ## Getting started
 
@@ -117,7 +125,7 @@ DSH Desktop's plugin manager can also install a local package. Open **Command Co
 
 ## Compatibility
 
-This release is tested on **DSH 0.4.0-rc.1** in a disposable profile. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.15.0.md) and [changelog](CHANGELOG.md).
+This release is tested on **DSH 0.4.0-rc.1** in a disposable profile. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.16.0.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.1 package declares Node `^24.22.3 || >=26.13.1`. This repository ran its disposable compatibility tests on Node 24.15.0; for production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -140,7 +148,7 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.15.0.md](RELEASE_NOTES_0.15.0.md): compact dsh-go usage panel, native tier/model controls, verification, and upgrade notes
+- [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md): scoped npm distribution, Go provider, multi-account, analytics, accessibility, verification, and upgrade notes
 - [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
 - [docs/compatibility.md](docs/compatibility.md): DSH / dsh-go compatibility matrix and verification scope
 - [docs/privacy.md](docs/privacy.md): privacy and data flow
