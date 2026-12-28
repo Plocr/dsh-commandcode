@@ -8,14 +8,21 @@ No real Command Code Go account or network request was used.
 
 - `lib/go-provider.js` — `createGoProviderAdapter(options)` returns an
   `LlmAdapter`-shaped object for the route id `commandcode-go`.
+- `lib/go-runtime.js` — `createGoRuntime(options)` owns the opt-in lifecycle:
+  it registers the route with `llm.registerAdapter` only while the guard
+  allows a confirmed Go account, and disposes it on non-Go/unknown accounts,
+  consent withdrawal, kill switch, failed persistence, or runtime disposal.
+  It returns visible/allowed/registered/reason status for a future consent UI.
 - `tests/go-provider.test.mjs` — 8 tests using a fake fetch, fake NDJSON
   streams, fake timers and the real `lib/go-compatibility.js` guard/helpers.
+- `tests/go-runtime.test.mjs` — 7 lifecycle tests with a fake `llm` service:
+  default-off, explicit consent, persistence rollback, account changes,
+  kill switch, missing `llm`, registration failure, idempotent disposal.
 - `docs/design/provider-integration.md` — live host extension points found
   with `cordis_inspect` and the multi-account follow-up design.
 
-The prototype is **not imported by `lib/index.js` and does not register
-itself**; `llm.registerAdapter(['commandcode-go'], adapter)` still has to be
-wired deliberately after the remaining gate/UI/verification work.
+The prototype and runtime controller are **not imported by `lib/index.js`**;
+consent UI/profile persistence still have to be wired deliberately.
 
 ## Verified DSH 0.4.0-rc.1 adapter contract
 
@@ -66,10 +73,10 @@ The base `LlmAdapter` supplies `providerInfo`, `providerRetryPolicy`,
 
 ## Remaining work before runtime availability
 
-1. Register the route inside `apply` via `ctx.inject(['llm'])`, only while a
-   confirmed Go account, current consent and an off kill switch all hold.
-   Dispose the registration when any condition changes or on unload.
-2. Persist the guard state in the plugin/profile, render the explicit consent
+1. Wire `createGoRuntime` inside `apply` via `ctx.inject(['llm'])`, pass the
+   real account reader/credential resolver/model catalog and profile-backed
+   `saveState`, and call `refresh()` on account/config changes or unload.
+2. Render the explicit consent
    (unchecked by default, risks and non-official status), version-change
    re-consent, the experimental-mode status strip/panel marker and the
    one-click kill switch. Do not put Go in market keywords or README marketing.
