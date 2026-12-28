@@ -64,10 +64,10 @@ node scripts/verify-host.mjs --keep
 - Not a v0.15.0 release artifact: the frozen release predates post-0.15 main
   changes (including range filters/TUI/etc.). README labels this subsection
   explicitly as **current main, not in v0.15.0 tag**.
-- No video recording. Android/dsh-go real-device evidence is recorded
-  separately in [android-verification.md](android-verification.md) (vivo
-  V2324A / Android 17 / dsh-go 2.3.3); that evidence does not include a real
-  API key.
+- No Web-host video recording. Android/dsh-go real-device screenshots and a
+  19.793 s screen recording are archived separately in
+  [android-verification.md](android-verification.md) (vivo V2324A / Android
+  17 / dsh-go 2.3.3); that evidence does not include a real API key.
 - Screenshots show loopback fixture data, not a real subscriber account or
   production credentials.
 - Still no real screen-reader pass or axe-core full WCAG scan. Contrast,
