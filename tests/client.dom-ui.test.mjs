@@ -453,6 +453,19 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
       ],
       byKind: [], coverage: { complete: false }, gaps: [{ code: 'session-read-failed', sessionId: 'gone', role: 'subagent' }],
       pricing: { status: 'unavailable', complete: false }, privacy: { stored: false }, timeRange: { from: 1, to: 2 },
+      analytics: {
+        outcomes: { total: 4, success: 1, failed: 1, aborted: 1, unknown: 1, successRate: 0.25 },
+        errors: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }],
+        retries: {
+          scheduled: 2, started: 1, delaySamples: 2, totalScheduledDelayMs: 3000, maxScheduledDelayMs: 2000,
+          actualWaitSamples: 1, totalActualWaitMs: 1600, maxActualWaitMs: 1600,
+          byProvider: [{ provider: 'provider-a', scheduled: 2, started: 1, delaySamples: 2,
+            totalScheduledDelayMs: 3000, maxScheduledDelayMs: 2000, actualWaitSamples: 1, totalActualWaitMs: 1600,
+            maxActualWaitMs: 1600 }],
+          byFailure: [{ code: 'RATE_LIMITED', status: 429, samples: 2 }],
+        },
+        streamSpan: { samples: 3, totalMs: 2100, maxMs: 600, averageMs: 700 },
+      },
     }
     const { calls } = await mountDom({ seat: 'main', extra: { sessionId: 'root' }, handler: (path) => {
       if (path === '/describe') return DESCRIBE
@@ -477,6 +490,13 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.match(region.textContent, /任务 Token 145/)
     assert.match(region.textContent, /commandcode-goat-autosync\/deepseek-v4 · 135 · 占比 57%/)
     assert.match(region.textContent, /子代理 \/ 团队 · child · 100 · 占比 43%/)
+    const analyticsRegion = region.querySelector('[data-ccg-session-analytics]')
+    assert.ok(analyticsRegion)
+    assert.match(analyticsRegion.textContent, /成功 1 · 失败 1 · 中断 1 · 未知 1 · 成功率 25%/)
+    assert.match(analyticsRegion.textContent, /RATE_LIMITED · HTTP 429 · 1 次/)
+    assert.match(analyticsRegion.textContent, /已计划 2 · 已开始 1 · 计划等待 3s · 实测等待 2s/)
+    assert.match(analyticsRegion.textContent, /provider-a · 计划 2 · 开始 1 · 计划等待 3s · 实测 2s/)
+    assert.match(analyticsRegion.textContent, /流记录跨度：平均 700ms · 最大 600ms · 3 个样本（首条持久化流记录到终态事件，不是完整请求延迟）/)
     assert.match(region.textContent, /目录没有提供可靠的逐 Token 美元价格/)
     assert.equal(JSON.stringify(calls.find((call) => call.path === '/session-usage').body), '{"sessionId":"root"}')
     const before = calls.filter((call) => call.path === '/session-usage').length

@@ -2901,8 +2901,20 @@
       const branches = Array.isArray(report?.branches) ? report.branches : []
       const dayRows = Array.isArray(report?.byDay) ? report.byDay : []
       const turnRows = Array.isArray(report?.byTurn) ? report.byTurn : []
-      const gaps = Array.isArray(report?.gaps) ? report.gaps : []
-      const pricing = report?.pricing
+  const gaps = Array.isArray(report?.gaps) ? report.gaps : []
+  const pricing = report?.pricing
+  const analytics = report?.analytics !== null && typeof report?.analytics === 'object' ? report.analytics : undefined
+  const outcomes = analytics?.outcomes
+  const outcomeErrors = Array.isArray(analytics?.errors) ? analytics.errors : []
+  const retries = analytics?.retries !== null && typeof analytics?.retries === 'object' ? analytics.retries : undefined
+  const retryProviders = Array.isArray(retries?.byProvider) ? retries.byProvider : []
+  const retryErrors = Array.isArray(retries?.byFailure) ? retries.byFailure : []
+  const streamSpan = analytics?.streamSpan !== null && typeof analytics?.streamSpan === 'object' ? analytics.streamSpan : undefined
+  const durationMs = (ms) => !Number.isFinite(ms) || ms < 0 ? '—'
+    : ms < 1000 ? `${Math.round(ms)}ms` : formatDuration(Math.round(ms / 1000))
+  const successRate = Number.isFinite(outcomes?.successRate) ? formatPercent(outcomes.successRate * 100) : undefined
+  const hasAnalytics = (outcomes?.total ?? 0) > 0 || (retries?.scheduled ?? 0) > 0 || (retries?.started ?? 0) > 0
+    || outcomeErrors.length > 0 || retryErrors.length > 0 || (streamSpan?.samples ?? 0) > 0
       const costKnown = (pricing?.status === 'estimated' || pricing?.status === 'partial') && Number.isFinite(totals?.estimatedCostUsd)
       const downloadCsv = () => {
         if (report === undefined || typeof Blob !== 'function'
@@ -2982,6 +2994,31 @@
                     `${entry.branchId} #${entry.turn} · ${tokenValue(entry.totalTokens)}`,
                     Number.isFinite(entry.estimatedCostUsd) && Number.isFinite(entry.unpricedSamples) && entry.unpricedSamples < entry.samples
                       ? ` · ≈ ${formatMoney(entry.estimatedCostUsd)}` : ` · ${t.taskCostUnavailable}`)))),
+                hasAnalytics ? h('div', { className: 'ccg-sessionGroup', 'data-ccg-session-analytics': true },
+                  h('strong', null, t.taskOutcomes),
+                  h('p', { className: 'ccg-hint' },
+                    t.taskOutcomeSummary(tokenValue(outcomes?.success ?? 0), tokenValue(outcomes?.failed ?? 0),
+                      tokenValue(outcomes?.aborted ?? 0), tokenValue(outcomes?.unknown ?? 0), successRate)),
+                  outcomeErrors.length === 0 ? null : h(React.Fragment, null,
+                    h('strong', null, t.taskErrors),
+                    h('ul', { className: 'ccg-diffList' }, outcomeErrors.slice(0, 12).map((entry, index) => h('li', { key: `${entry.code}-${entry.status ?? 'none'}-${index}` },
+                      t.taskErrorLine(entry.code, entry.status, tokenValue(entry.samples)))))),
+                  h('strong', null, t.taskRetries),
+                  h('p', { className: 'ccg-hint' },
+                    t.taskRetrySummary(tokenValue(retries?.scheduled ?? 0), tokenValue(retries?.started ?? 0),
+                      retries?.delaySamples > 0 ? durationMs(retries.totalScheduledDelayMs) : undefined,
+                      retries?.actualWaitSamples > 0 ? durationMs(retries.totalActualWaitMs) : undefined)),
+                  retryProviders.length === 0 ? null : h('ul', { className: 'ccg-diffList' }, retryProviders.map((entry) => h('li', { key: entry.provider },
+                    t.taskRetryProviderLine(entry.provider, tokenValue(entry.scheduled), tokenValue(entry.started),
+                      entry.delaySamples > 0 ? durationMs(entry.totalScheduledDelayMs) : undefined,
+                      entry.actualWaitSamples > 0 ? durationMs(entry.totalActualWaitMs) : undefined)))),
+                  retryErrors.length === 0 ? null : h(React.Fragment, null,
+                    h('strong', null, t.taskRetryErrors),
+                    h('ul', { className: 'ccg-diffList' }, retryErrors.slice(0, 12).map((entry, index) => h('li', { key: `${entry.code}-${entry.status ?? 'none'}-${index}` },
+                      t.taskErrorLine(entry.code, entry.status, tokenValue(entry.samples)))))),
+                  streamSpan !== undefined && streamSpan.samples > 0
+                    ? h('p', { className: 'ccg-hint' }, t.taskStreamSpan(durationMs(streamSpan.averageMs), durationMs(streamSpan.maxMs), tokenValue(streamSpan.samples)))
+                    : null) : null,
                 h('p', { className: 'ccg-hint' }, pricing?.status === 'estimated' || pricing?.status === 'partial'
                   ? (pricing.status === 'partial' ? t.taskPricingPartial : t.taskPricingEstimated) : t.taskPricingUnavailable)))]
       )

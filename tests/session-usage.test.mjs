@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createSessionUsageAccumulator, summarizeSessionUsage, normalizeReportedUsage, usageSampleFromEvent, USAGE_WINDOWS } from '../lib/session-usage.js'
+import { createSessionUsageAccumulator, summarizeSessionUsage, normalizeReportedUsage, usageSampleFromEvent, outcomeObservationFromEvent, USAGE_WINDOWS } from '../lib/session-usage.js'
 
 const NOW = Date.UTC(2026, 11, 26, 12, 0, 0)
 const DAY = 24 * 60 * 60 * 1000
@@ -179,5 +179,71 @@ describe('session and task usage accounting', () => {
     assert.equal(report.coverage.unattributedSamples, 0)
     assert.equal(JSON.stringify(report).includes('PRIVATE TURN TEXT'), false)
     assert.ok(report.privacy.fields.includes('turn'))
+  })
+
+  it('aggregates outcomes, failures, retry scheduling and observed stream spans without keeping raw error or stream text', () => {
+    const failure = {
+      kind: 'error',
+      failure: { message: 'SECRET ERROR BODY', code: 'RATE_LIMITED', status: 429, requestId: 'req-secret' },
+    }
+    const events = [
+      { type: 'assistant/attempt', time: NOW - 3000, data: { turn: 1, step: 2, stream: [
+        { type: 'chunk', time: NOW - 3600, chunk: { type: 'finish', reason: failure } },
+      ] } },
+      { type: 'llm/retry', time: NOW - 2900, data: {
+        retryId: 'retry-1', turn: 1, step: 2, provider: 'provider-a', policyKey: 'SECRET POLICY',
+        retry: 1, maxRetries: 2, delayMs: 1500,
+        failure: { message: 'SECRET RETRY FAILURE', code: 'RATE_LIMITED', status: 429 },
+      } },
+      { type: 'llm/retry-started', time: NOW - 1300, data: { retryId: 'retry-1', turn: 1, step: 2, retry: 1 } },
+      { type: 'assistant/message', time: NOW - 1000, data: { turn: 1, step: 2, interrupted: true,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'SECRET INTERRUPTED TEXT' }],
+          source: { provider: 'provider-a', model: 'model-a' } },
+        stream: [{ type: 'chunk', time: NOW - 1600, chunk: { type: 'usage', usage: usage(2, 1) } }],
+        usage: usage(2, 1) } },
+      { type: 'assistant/message', time: NOW - 200, data: { turn: 1, step: 2,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'SECRET SUCCESS TEXT' }],
+          source: { provider: 'provider-a', model: 'model-a' } },
+        stream: [{ type: 'chunk', time: NOW - 700, chunk: { type: 'usage', usage: usage(8, 2) } }],
+        usage: usage(8, 2) } },
+      { type: 'assistant/attempt', time: NOW - 50, data: { turn: 2, step: 1, stream: [
+        { type: 'chunk', time: NOW - 450, chunk: { type: 'finish', reason: { kind: 'stop' } } },
+      ] } },
+    ]
+    const report = summarizeSessionUsage([{ id: 'root', role: 'main', header: {}, inheritedEventCount: 0, events }],
+      { targetId: 'root', now: NOW, rateOf: () => ({ free: true, base: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, tiers: [] }) })
+    assert.deepEqual(report.analytics.outcomes, { total: 4, success: 1, failed: 1, aborted: 1, unknown: 1, successRate: 0.25 })
+    assert.deepEqual(report.analytics.errors, [{ code: 'RATE_LIMITED', status: 429, samples: 1 }])
+    assert.equal(report.analytics.retries.scheduled, 1)
+    assert.equal(report.analytics.retries.started, 1)
+    assert.equal(report.analytics.retries.totalScheduledDelayMs, 1500)
+    assert.equal(report.analytics.retries.delaySamples, 1)
+    assert.equal(report.analytics.retries.maxScheduledDelayMs, 1500)
+    assert.equal(report.analytics.retries.totalActualWaitMs, 1600)
+    assert.equal(report.analytics.retries.actualWaitSamples, 1)
+    assert.equal(report.analytics.retries.maxActualWaitMs, 1600)
+    assert.deepEqual(report.analytics.retries.byProvider.map((entry) => ({
+      provider: entry.provider, scheduled: entry.scheduled, started: entry.started,
+      delay: entry.totalScheduledDelayMs, wait: entry.totalActualWaitMs,
+    })), [{ provider: 'provider-a', scheduled: 1, started: 1, delay: 1500, wait: 1600 }])
+    assert.deepEqual(report.analytics.retries.byFailure, [{ code: 'RATE_LIMITED', status: 429, samples: 1 }])
+    assert.deepEqual(report.analytics.streamSpan, {
+      samples: 4, totalMs: 2100, maxMs: 600, averageMs: 525,
+      note: 'Observed span from the earliest persisted stream-record timestamp to the terminal event time; it is not full request latency or time-to-first-token.',
+    })
+    assert.equal(report.totals.totalTokens, 13, 'outcome/retry events without usage never invent tokens')
+    assert.equal(JSON.stringify(report).includes('SECRET'), false, 'messages, failure bodies, policy keys and stream text are never retained')
+  })
+
+  it('sanitizes malformed failure codes/statuses from malformed logs', () => {
+    const observation = outcomeObservationFromEvent({
+      type: 'assistant/attempt', time: 1000,
+      data: { stream: [{ type: 'chunk', time: 500, chunk: { type: 'finish', reason: {
+        kind: 'error', failure: { message: 'SECRET', code: 'bad code!', status: 99 },
+      } } }] },
+    })
+    assert.deepEqual(observation, { category: 'outcome', time: 1000, outcome: 'failed', errorCode: 'UNKNOWN', streamSpanMs: 500 })
+    assert.equal(outcomeObservationFromEvent({ type: 'llm/retry', data: { failure: { code: 'x'.repeat(80), status: 600 } } }).errorCode, 'UNKNOWN')
+    assert.equal(outcomeObservationFromEvent({ type: 'llm/retry', data: { provider: 'p', delayMs: -1 } }).delayMs, undefined)
   })
 })

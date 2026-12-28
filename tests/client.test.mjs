@@ -1128,6 +1128,18 @@ describe('pure helpers and copy', () => {
       byTurn: [{ branchId: 'root', turn: 3, role: 'main', ...base }],
       pricing: { status: 'partial', pricedSamples: 2, unpricedSamples: 1 },
       coverage: { complete: false },
+      analytics: {
+        outcomes: { total: 4, success: 1, failed: 1, aborted: 1, unknown: 1, successRate: 0.25 },
+        errors: [{ code: 'RATE_LIMITED', status: 429, samples: 1 }],
+        retries: {
+          scheduled: 2, started: 1, delaySamples: 2, totalScheduledDelayMs: 3000, maxScheduledDelayMs: 2000,
+          actualWaitSamples: 1, totalActualWaitMs: 1600, maxActualWaitMs: 1600,
+          byProvider: [{ provider: 'p', scheduled: 2, started: 1, delaySamples: 2, totalScheduledDelayMs: 3000,
+            maxScheduledDelayMs: 2000, actualWaitSamples: 1, totalActualWaitMs: 1600, maxActualWaitMs: 1600 }],
+          byFailure: [{ code: 'RATE_LIMITED', status: 429, samples: 2 }],
+        },
+        streamSpan: { samples: 3, totalMs: 2100, maxMs: 600, averageMs: 700 },
+      },
     }
     const lines = sessionUsageCsv(report).trim().split('\n')
     const header = lines[0].split(',')
@@ -1135,7 +1147,9 @@ describe('pure helpers and copy', () => {
     assert.deepEqual(header, ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
       'samples', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
       'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
-      'coverageComplete', 'generatedAt'])
+      'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
+      'retriesStarted', 'retryDelayMs', 'retryWaitMs', 'streamSpanSamples', 'streamSpanTotalMs',
+      'streamSpanMaxMs', 'successRate'])
     assert.equal(value(lines[1], 'scope'), 'total')
     assert.equal(value(lines[1], 'estimatedCostUsd'), '0.5')
     assert.equal(value(lines[1], 'costKind'), 'estimated-partial')
@@ -1147,6 +1161,32 @@ describe('pure helpers and copy', () => {
     assert.ok(lines.some((line) => line.startsWith('session,root,')))
     assert.ok(lines.some((line) => line.startsWith('date,2026-12-28,')))
     assert.ok(lines.some((line) => line.startsWith('turn,root#3,')))
+    assert.equal(value(lines[1], 'successRate'), '0.25')
+    assert.equal(value(lines[1], 'streamSpanSamples'), '3')
+    const outcomeRow = (outcome) => lines.find((line) => line.startsWith(`outcome,${outcome},`))
+    assert.equal(value(outcomeRow('success'), 'samples'), '1')
+    assert.equal(value(outcomeRow('failed'), 'outcome'), 'failed')
+    assert.equal(value(outcomeRow('aborted'), 'samples'), '1')
+    assert.equal(value(outcomeRow('unknown'), 'samples'), '1')
+    const errorRow = lines.find((line) => line.startsWith('error,RATE_LIMITED@429,'))
+    assert.equal(value(errorRow, 'errorCode'), 'RATE_LIMITED')
+    assert.equal(value(errorRow, 'httpStatus'), '429')
+    assert.equal(value(errorRow, 'samples'), '1')
+    const retryRow = lines.find((line) => line.startsWith('retry,session,'))
+    assert.equal(value(retryRow, 'retriesScheduled'), '2')
+    assert.equal(value(retryRow, 'retriesStarted'), '1')
+    assert.equal(value(retryRow, 'retryDelayMs'), '3000')
+    assert.equal(value(retryRow, 'retryWaitMs'), '1600')
+    const retryProviderRow = lines.find((line) => line.startsWith('retry-provider,p,'))
+    assert.equal(value(retryProviderRow, 'provider'), 'p')
+    assert.equal(value(retryProviderRow, 'retriesScheduled'), '2')
+    const retryErrorRow = lines.find((line) => line.startsWith('retry-error,RATE_LIMITED@429,'))
+    assert.equal(value(retryErrorRow, 'samples'), '2')
+    const latencyRow = lines.find((line) => line.startsWith('latency,stream-span,'))
+    assert.equal(value(latencyRow, 'streamSpanSamples'), '3')
+    assert.equal(value(latencyRow, 'streamSpanTotalMs'), '2100')
+    assert.equal(value(latencyRow, 'streamSpanMaxMs'), '600')
+    assert.equal(JSON.stringify(report).includes('SECRET'), false)
     assert.equal(sessionUsageCsv(null), header.join(','))
 
     const unpriced = sessionUsageCsv({
@@ -1154,7 +1194,7 @@ describe('pure helpers and copy', () => {
       pricing: { status: 'unavailable', pricedSamples: 0, unpricedSamples: 1 },
       totals: { ...base, samples: 1, estimatedCostUsd: 0, unpricedSamples: 1 },
       byModel: [{ provider: 'p', model: 'm,quoted', ...base, samples: 1, estimatedCostUsd: 0, unpricedSamples: 1 }],
-      byDay: [], byTurn: [], periods: {}, byKind: [], branches: [],
+      byDay: [], byTurn: [], periods: {}, byKind: [], branches: [], analytics: undefined,
     }).trim().split('\n')
     assert.equal(value(unpriced[1], 'estimatedCostUsd'), '')
     assert.equal(value(unpriced[1], 'costKind'), 'unknown')

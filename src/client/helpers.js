@@ -180,7 +180,9 @@
       const columns = ['scope', 'key', 'date', 'session', 'turn', 'role', 'provider', 'model', 'kind',
         'samples', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
         'totalTokens', 'estimatedCostUsd', 'costKind', 'unpricedSamples', 'share', 'pricingStatus',
-        'coverageComplete', 'generatedAt']
+        'coverageComplete', 'generatedAt', 'outcome', 'errorCode', 'httpStatus', 'retriesScheduled',
+        'retriesStarted', 'retryDelayMs', 'retryWaitMs', 'streamSpanSamples', 'streamSpanTotalMs',
+        'streamSpanMaxMs', 'successRate']
       const cell = (value) => {
         if (value === undefined || value === null) return ''
         const text = String(value)
@@ -194,6 +196,7 @@
       const coverageText = report.coverage !== null && typeof report.coverage === 'object'
         && typeof report.coverage.complete === 'boolean' ? String(report.coverage.complete) : ''
       const generatedAt = Number.isFinite(report.generatedAt) ? new Date(report.generatedAt).toISOString() : ''
+      const analytics = report.analytics !== null && typeof report.analytics === 'object' ? report.analytics : undefined
       const tokenFields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens', 'totalTokens']
       const rows = []
       const row = (scope, key, fields = {}) => {
@@ -201,7 +204,9 @@
           fields.samples]
         for (const field of tokenFields) line.push(fields[field])
         line.push(fields.cost, fields.costKind ?? 'unknown', fields.unpricedSamples, fields.share, priceStatus,
-          fields.coverage, generatedAt)
+          fields.coverage, generatedAt, fields.outcome, fields.errorCode, fields.httpStatus,
+          fields.retriesScheduled, fields.retriesStarted, fields.retryDelayMs, fields.retryWaitMs,
+          fields.streamSpanSamples, fields.streamSpanTotalMs, fields.streamSpanMaxMs, fields.successRate)
         rows.push(line.map(cell).join(','))
       }
       const copyTokens = (target, entry) => {
@@ -227,6 +232,14 @@
       if (pricedCount !== undefined && pricedCount > 0 && Number.isFinite(report.totals?.estimatedCostUsd)) {
         totalFields.cost = report.totals.estimatedCostUsd
         totalFields.costKind = unpricedCount !== undefined && unpricedCount > 0 ? 'estimated-partial' : 'estimated'
+      }
+      if (analytics !== undefined) {
+        if (Number.isFinite(analytics.outcomes?.successRate)) totalFields.successRate = analytics.outcomes.successRate
+        if (Number.isFinite(analytics.streamSpan?.samples) && analytics.streamSpan.samples > 0) {
+          totalFields.streamSpanSamples = analytics.streamSpan.samples
+          totalFields.streamSpanTotalMs = analytics.streamSpan.totalMs
+          totalFields.streamSpanMaxMs = analytics.streamSpan.maxMs
+        }
       }
       row('total', 'all', totalFields)
       for (const days of [7, 30, 90]) {
@@ -256,6 +269,45 @@
         row('turn', `${entry.branchId}#${entry.turn}`, groupFields(entry, {
           session: entry.branchId, turn: entry.turn, role: entry.role,
         }))
+      }
+      if (analytics !== undefined) {
+        const outcomes = analytics.outcomes !== null && typeof analytics.outcomes === 'object' ? analytics.outcomes : {}
+        for (const outcome of ['success', 'failed', 'aborted', 'unknown']) {
+          if (Number.isFinite(outcomes[outcome])) row('outcome', outcome, { samples: outcomes[outcome], outcome })
+        }
+        for (const entry of Array.isArray(analytics.errors) ? analytics.errors : []) {
+          row('error', `${entry.code}${entry.status === undefined ? '' : `@${entry.status}`}`, {
+            samples: entry.samples, errorCode: entry.code, httpStatus: entry.status,
+          })
+        }
+        const retries = analytics.retries !== null && typeof analytics.retries === 'object' ? analytics.retries : {}
+        if (Number.isFinite(retries.scheduled) || Number.isFinite(retries.started)) {
+          row('retry', 'session', {
+            samples: retries.scheduled, retriesScheduled: retries.scheduled, retriesStarted: retries.started,
+            retryDelayMs: retries.delaySamples > 0 ? retries.totalScheduledDelayMs : undefined,
+            retryWaitMs: retries.actualWaitSamples > 0 ? retries.totalActualWaitMs : undefined,
+          })
+        }
+        for (const entry of Array.isArray(retries.byProvider) ? retries.byProvider : []) {
+          row('retry-provider', entry.provider, {
+            provider: entry.provider, samples: entry.scheduled, retriesScheduled: entry.scheduled,
+            retriesStarted: entry.started,
+            retryDelayMs: entry.delaySamples > 0 ? entry.totalScheduledDelayMs : undefined,
+            retryWaitMs: entry.actualWaitSamples > 0 ? entry.totalActualWaitMs : undefined,
+          })
+        }
+        for (const entry of Array.isArray(retries.byFailure) ? retries.byFailure : []) {
+          row('retry-error', `${entry.code}${entry.status === undefined ? '' : `@${entry.status}`}`, {
+            samples: entry.samples, errorCode: entry.code, httpStatus: entry.status,
+          })
+        }
+        const span = analytics.streamSpan !== null && typeof analytics.streamSpan === 'object' ? analytics.streamSpan : {}
+        if (Number.isFinite(span.samples)) {
+          row('latency', 'stream-span', {
+            samples: span.samples, streamSpanSamples: span.samples, streamSpanTotalMs: span.totalMs,
+            streamSpanMaxMs: span.maxMs,
+          })
+        }
       }
       return `${columns.join(',')}\n${rows.join('\n')}${rows.length > 0 ? '\n' : ''}`
     }

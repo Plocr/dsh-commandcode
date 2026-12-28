@@ -14,6 +14,22 @@ no conversation text is read into the report or exported.
     counts, estimated USD and total token share;
   - expands `privacy.fields` to include `turn`. Message content, prompts,
     tool output and stream text are still never retained.
+  - adds `analytics.outcomes` from durable `assistant/message` and
+    `assistant/attempt` events: success, failed, aborted and unknown counts,
+    plus success rate when there is at least one terminal outcome;
+  - records terminal failure classes only as sanitized `code` and optional
+    HTTP `status` (raw failure messages, request ids and policy keys are
+    discarded);
+  - reads `llm/retry` (provider, scheduled delay, failure code/status) and
+    `llm/retry-started`, matching by retry key to report scheduled/started
+    counts, scheduled delay totals, observed wait totals and per-provider
+    breakdowns;
+  - adds `analytics.streamSpan` from the earliest persisted stream-record
+    timestamp to the terminal event time. This is explicitly a lower-bound
+    observed span, not full request latency or time-to-first-token;
+  - expands the privacy field list with outcome, failure code, HTTP status,
+    retry delay and stream timing. No error message, stream chunk content or
+    prompt/tool text is retained.
 - Session usage panel
   - shows up to the latest 14 UTC date aggregates and first 16 session-turn
     aggregates inside the existing details disclosure;
@@ -21,11 +37,15 @@ no conversation text is read into the report or exported.
     `commandcode-session-usage-<sessionId>.csv`.
 - `sessionUsageCsv(report)` (client helper)
   - exports total, 7/30/90-day periods, by-model, by-kind, by-session,
-    by-date and by-turn rows;
+    by-date, by-turn, by-outcome, by-error, retry, retry-provider,
+    retry-error and stream-span-latency rows;
   - columns include token buckets, samples, cost, unpriced samples, share,
     pricing status, coverage and generated time;
   - missing/unpriced cost is empty with `costKind=unknown` (or
     `estimated-partial` when some samples are priced), never a fabricated `0`;
+  - adds columns for outcome, error code, HTTP status, scheduled/started
+    retries, scheduled/observed wait, stream-span samples/total/max and
+    success rate; absent values remain empty;
   - RFC-4180 quotes cells containing commas/quotes/newlines and prepends a
     UTF-8 BOM in the downloaded file.
 
@@ -34,20 +54,25 @@ no conversation text is read into the report or exported.
 - **Account dimension**: session events carry provider/model but no account
   label or credential reference; adding it needs the multi-account routing
   layer to record a serving-account id on durable events.
-- **Latency, failure and retry rates**: the current fold can count usage
-  attempts and unreported calls, but reliable wall-clock durations and
-  success/retry status require reading additional host attempt metadata and a
-  documented contract; these columns are not invented.
+- **True request latency / TTFB**: DSH persists stream record timestamps but
+  not the request start timestamp in the terminal event. `streamSpan` starts
+  at the earliest persisted stream record, so time-to-first-byte and full
+  request duration are still unknown; do not present it as request latency.
+- **Complete failure taxonomy**: failed attempts are classified from the
+  terminal finish failure code/status; an attempt with no finish record is
+  `unknown` rather than guessed. Retry-started events have no provider field,
+  so their attribution relies on matching a preceding scheduled retry; an
+  unmatched start counts only in the global total.
 - **Real vendor-billed cost**: only estimates from the captured model catalog
   are available. There is no actual-charge source.
 - **Time-range UI beyond 7/30/90 days** and arbitrary date filtering: not built.
-- **Price snapshot maintenance**: the report does not currently carry a
-  reliable catalog capture timestamp for CSV; a freshness indicator and
-  automatic check still belong to the separate pricing task.
+- **Price snapshot in the cost CSV**: the model page now has a 14-day
+  freshness warning, but the session-usage report/CSV does not yet include a
+  catalog capture timestamp or freshness status.
 
 ## Future data model
 
-To add account/serving-reason/latency without collecting content, extend the
+To add account/serving-reason/full latency without collecting content, extend the
 durable attempt event with a small safe record:
 
 `{ accountId, credentialRef?, model, provider, startedAt, finishedAt, outcome,
