@@ -28,8 +28,13 @@ prompt/tool-stream content is returned as telemetry or stored by this helper.
     is redacted before it crosses the bridge.
 - `lib/bridge.js`
   - an unexpected handler exception has its message passed through the
-    shared redactor before the browser sees it (token-shaped values and
-    secret-bearing query parameters are masked without knowing the key).
+  shared redactor before the browser sees it (token-shaped values and
+  secret-bearing query parameters are masked without knowing the key).
+- `lib/index.js`
+  - host warning logs, sync diagnostics, session-usage gap messages,
+    `readCatalog` failure messages and the thrown session-usage errors that
+    interpolate raw exception text now pass through the same redactor;
+  - no other module emits host logger warnings directly.
 - Tests
   - `tests/redaction.test.mjs`: exact/encoded secret, token-shape matrix,
     sensitive header extraction (including cookie values), short-secret
@@ -57,9 +62,9 @@ prompt/tool-stream content is returned as telemetry or stored by this helper.
   shape) are not guaranteed to be redacted in bridge-level errors, because
   the bridge has no credential context. Diagnostics/probes do receive the
   exact apiKey and sensitive header values.
-- Host logger calls in `lib/index.js` that interpolate raw error messages
-  are not yet centrally routed through the redactor; token-shaped values
-  should be reviewed there in a follow-up.
+- A non-sensitive header name whose value happens to be a secret with no
+  recognizable token shape is unknown to the redactor; diagnostics/probes
+  only know values from the configured sensitive header names and apiKey.
 - Redaction reduces accidental disclosure; it does not prove an arbitrary
   upstream body contains no proprietary text. Diagnostic detail is still
   bounded to 300 characters per answer/error.

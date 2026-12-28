@@ -1779,6 +1779,23 @@ describe('readCatalog', () => {
       },
     )
   })
+
+  it('redacts token-shaped text and URL query secrets from catalog failure messages', async () => {
+    const source = 'https://mirror.example/catalog?token=query-secret'
+    await assert.rejects(
+      () => withFetch(async () => {
+        throw new Error('fetch failed Authorization: Bearer secret-token-123456 at https://user:pass@mirror.example/ '
+          + 'sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+      }, () => readCatalog({ catalogURL: source, plan: 'max' })),
+      (error) => {
+        for (const leaked of ['query-secret', 'secret-token-123456', 'user:pass', 'sk-live-ABCDEFGH']) {
+          assert.equal(error.message.includes(leaked), false, leaked)
+        }
+        assert.match(error.message, /\[redacted\]/)
+        return true
+      },
+    )
+  })
 })
 
 describe('the usage tool', () => {
