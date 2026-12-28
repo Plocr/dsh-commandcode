@@ -1,5 +1,15 @@
 # 多账号凭据池设计（P1）：现状边界、已实现模块与接线方案
 
+> **Post-0.15 main 更新**：新增 [`lib/multi-account-router.js`](../../lib/multi-account-router.js)
+> 隔离组合流式适配器原型——在每次上游 attempt 前调用 `account-pool.select()`，
+> 只解析被选账号的凭据，并仅在**尚未产生可见输出**且为显式账号拒绝
+> （RATE_LIMIT / QUOTA / AUTH）时在同一个 router 流内切换下一账号；
+> 已输出内容后只报告失败并转发脱敏错误，不静默重放；usage 在失败切换时丢弃、
+> 成功时按原顺序输出；组合路由声明宿主零重试（`MULTI_ACCOUNT_RETRY_POLICY`）。
+> 由 `tests/multi-account-router.test.mjs` 的 9 项假流/并发测试覆盖。它**仍未在
+> `lib/index.js` 注册到 host LLM 服务、没有 UI、没有真实 429/quota 上游验收**。
+> 以下原始状态块保留为 0.15.0 时点记录；第 9 节记录本次原型细节。
+
 > 状态：**纯逻辑模块与测试已落地，尚未接入运行时**。本次只编写/维护：
 > [lib/account-pool.js](../../lib/account-pool.js)、
 > [tests/account-pool.test.mjs](../../tests/account-pool.test.mjs) 与本文件。
@@ -442,3 +452,41 @@ node --test --test-timeout=60000 tests/account-pool.test.mjs
 - 没有把账户池接入官方 `llm-pi-ai` 或自建 LLM provider/adapter。
 - 没有修改 DSH 宿主包，也未验证未发布的宿主扩展点。
 - 没有在真实 Command Code 账号上验证 429/quota/401/403 的网关行为；模块只处理调用方显式传入的分类，按 DSH 当前 stable failure code 语义设计映射。
+
+## 9. Post-0.15 进展：隔离复合适配器原型
+
+`lib/multi-account-router.js` exports `createMultiAccountRouter`, `MULTI_ACCOUNT_ROUTE_ID = 'commandcode-pool'` and `MULTI_ACCOUNT_RETRY_POLICY` (`maxRetries: 0`, no RATE_LIMIT/QUOTA/AUTH in retryable codes; the host retry coordinator is never asked to replay this composite route).
+
+### 9.1 行为边界
+
+- **每次 attempt**：`requestId = <instanceId>-<counter>` → `pool.select({model, requestId})`（同步，发起任何异步等待或上游调用之前）→ 只对选中账号调用 `resolveApiKey(credentialRef)` → 传给 `streamUpstream({request, account, apiKey, requestId, attempt, signal})`。调用方提供上游流实现；本模块自身不 fetch、不把 key 持久化或写日志。
+- **按模型/优先级**：专用路由完全依赖 pool 的 `priority` + `modelRules` 精确过滤；多个匹配账号仍按 priority 固定顺序选择，不是抢占式。
+- **首包前账号拒绝才换号**：仅当本次 attempt 尚未输出任何非 `usage`/非 `finish` chunk，且上游 `finish.reason.kind === 'error'` 的 failure（或抛出异常）经 pool 分类为 `RATE_LIMIT`/`QUOTA`/`AUTH` 时，`reportFailure(requestId, …)` 标记冷却/未授权并继续下一 attempt；最多 `min(input.maxAttempts ?? accountCount, accountCount)` 次。失败 attempt 缓冲的 `usage` 不发给下游；只有成功/最终 attempt 的 usage 在 finish 之前输出。
+- **已输出后不重放**：一旦输出过 `block-start`/文本/reasoning/tool-call delta/block-end 等任一非 usage 块，账号拒绝只记录失败并转发脱敏后的错误 finish，绝不调用第二个账号，避免重复输出/重复计费风险。
+- **非账号失败不误判**：SERVER/INVALID_REQUEST/timeout 等 `reportFailure` 抛出 unsupported-failure，不改变账号状态、不换号，错误 finish 原样（脱敏后）交给上层；显式 `signal` aborted 返回 aborted finish，不换号。
+- **凭据缺失**：选中账号的 reference 解析抛错/空值/控制字符时立即返回 `MISSING_CREDENTIAL`（消息只含账号 label 和 reference 名，不包含任何 key），不调用上游、不静默切换到另一账号、不改变账号池状态。
+- **全部耗尽**：边界次数用尽后若有后续调用，`pool.select()` 抛出 `all-unauthorized`/`all-exhausted` 等，router 输出显式错误码（`ALL_ACCOUNTS_UNAUTHORIZED` / `ALL_ACCOUNTS_EXHAUSTED` / `NO_ELIGIBLE_ACCOUNT` 等），不再次访问上游。
+- **并发冻结**：两路并发流在同一账号仍 ready 时都会选中同一账号并各自持有该 attempt 的 key；一路失败冷却并换到 backup，不影响另一路已冻结在 primary key 的流（测试覆盖）。
+- **脱敏**：上游错误/异常消息中的当前 apiKey 经 shared redactor 处理后才可出现在 finish failure；safeFailure 只保留 message/code/status，不转发额外字段；失败消息长度限制 300。
+- **路由 id/模型校验**：错误 provider 返回 `UNSUPPORTED_PROVIDER`；空 model 返回 `INVALID_REQUEST`；禁用池返回 `NO_ELIGIBLE_ACCOUNT`，均在解析凭据/上游前。
+
+### 9.2 测试
+
+`tests/multi-account-router.test.mjs`（9 项）覆盖：
+
+1. 零宿主重试策略 + 专用模型按 priority/modelRules 固定路由；
+2. 首包前 RATE_LIMIT → 换号成功，失败 attempt usage 丢弃、请求 id 不同、key 不串；
+3. QUOTA 长冷却与 AUTH 未授权，未授权拒绝自动恢复，显式 `reset` 后重试；
+4. 已输出部分文本后失败 → 不换号、记录冷却、错误脱敏，下一次才走备份；
+5. SERVER 失败/抛出异常 → 不误判、不换号、账号仍 ready、错误脱敏；
+6. 全部 AUTH → 边界耗尽后继续调用直接得到 `ALL_ACCOUNTS_UNAUTHORIZED` 且不再发上游；
+7. 凭据缺失/解析抛错 → `MISSING_CREDENTIAL`、零上游调用、不回落、不改变池状态；
+8. 并发两流冻结各自 attempt key，一路冷却换号不影响另一路；
+9. 错 provider、空 model、全禁用池在凭据/上游之前拒绝。
+
+### 9.3 仍未完成
+
+- **未注册到 `lib/index.js` / host `llm.registerAdapter`**：没有可用 provider route、没有管理面/UI、没有配置持久化或 `accountPool` 设置项。
+- **未接现有 `llm-pi-ai` upstream**：调用方必须提供 `streamUpstream`；没有把手写 provider 的流式协议或 pi-ai 适配器接入真实 Command Code 网关，也没有真实账号的 RATE_LIMIT/QUOTA/AUTH 验收。
+- **未做 host `llm/stream` 范围控制/注销生命周期/诊断/用量聚合**；现有 usage 读取、通知、probe 仍按单 `targetApiKeyEnv`。
+- **没有真实模型的专用路由 UI**（模型列表不能标出账号/冷却状态），也没有流内取消后 key 清零之外的更细粒度审计。
