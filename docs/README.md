@@ -23,7 +23,7 @@
 - [Go provider 原型与运行时](design/go-provider.md)、[provider 集成调查](design/provider-integration.md)：适配器/生命周期/设置页显式同意与 kill switch 已有假流与 DOM 测试；用量/账户与密钥保存/清除会触发运行时刷新，密钥缺失时注销路由且不撤销同意；仍没有经验证的 Go 模型目录、没有真实 Go 账户验收，设置页启用按钮仍被目录门禁禁用。
 - [跨协议 Vision / 图片预算审计](design/vision-audit.md)：确认 DSH 归一化附件与 pi-ai 图片预算契约；三协议 vision 能力测试、Go 图片输入提前显式拒绝（不取密钥/不联网）、内联图片 MIME/严格 base64 校验已补；真实图片端到端与 Go CLI 图片路径仍未验收。
 - [诊断与探测隐私审计](design/diagnostic-privacy.md)：统一脱敏器覆盖精确/URL 编码密钥、Cookie 值、Bearer、常见令牌形态、URL 凭据/查询参数与私钥块；diagnostics、probe、桥接异常、宿主日志/同步诊断/session 用量错误与 readCatalog 失败均已接入并有测试；真实上游错误目视检查仍缺。
-- [独立终端用量看板（TUI）](design/tui.md)：`commandcode-tui` / `node lib/tui.js` 只读账户用量看板，支持环境变量取 Key、`--once`、交互 `r/q`、自动刷新、额度条与重置倒计时、`--snapshot` 离线回放；不读取 DSH session/模型目录、无 PTY 交互自动化测试，也未嵌入宿主面板。
+- [独立终端用量看板（TUI）](design/tui.md)：`commandcode-tui` / `node lib/tui.js` 只读账户用量看板，支持环境变量取 Key、`--once`、交互 `r/q`/Ctrl-C、自动刷新、额度条与重置倒计时、`--snapshot` 离线回放；模拟 raw-TTY 交互测试已覆盖重读快照、退出与 raw mode/监听清理；未用真实 OS 伪终端验证 resize，不读取 DSH session/模型目录，也未嵌入宿主面板。
 - [无障碍审计](design/accessibility.md)：基于 dom-accessibility-api 的 accessible name 审计覆盖 5 个管理视图与 4 步引导弹窗（当前零违规），并固化主要控件 `:focus-visible` 与 reduced-motion CSS 断言；对比度、真实读屏、缩放重排与完整 WCAG 扫描仍缺。
 - [客户端包体、懒加载与耗电审计](design/performance.md)：记录浏览器包/CSS 原始与 gzip 大小并固化回归预算（当前 633,745 bytes / gzip 144,501；CSS 146,317 bytes / gzip 20,934）、服务端专用模块不进浏览器包、已有可见性轮询/`unref`/reduced-motion 测试；未做 minify/代码分割、真实浏览器 TTI/INP/LCP 或设备耗电测量。
 - [多账号凭据池与复合适配器原型](design/multi-account.md)：`lib/account-pool.js` 纯池逻辑 + `lib/multi-account-router.js` 隔离组合流式路由器；9 项假流测试覆盖专用模型路由、首包前 429/quota/AUTH 换号、已输出后不重放、SERVER 不误判、显式 reset、凭据缺失不回落和并发 key 冻结；仍未注册 host adapter、无 UI、无真实网关验收。

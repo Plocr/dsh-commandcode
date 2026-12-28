@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -175,5 +176,74 @@ describe('TUI CLI entry', () => {
     assert.equal(await runCli(['--sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ'], { env: {}, stdout: badOut, stderr: badErr }), 1)
     assert.equal(badErr.text().includes('sk-live-ABCDEFGHIJKLMNOPQRSTUVWXYZ'), false)
     assert.match(badErr.text(), /未知选项: --\[redacted\]/)
+  })
+
+  it('handles raw-TTY interactive refresh and quit keys, reloads snapshots, and restores terminal state', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'commandcode-tui-interactive-'))
+    const waitUntil = async (check, message) => {
+      for (let attempt = 0; attempt < 500; attempt += 1) {
+        if (check()) return
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      assert.fail(message)
+    }
+    try {
+      const file = join(folder, 'usage.json')
+      await writeFile(file, JSON.stringify(REPORT))
+      const stdout = { ...memoryStream(), isTTY: true, columns: 90 }
+      const stderr = memoryStream()
+      const stdin = new EventEmitter()
+      Object.assign(stdin, {
+        isTTY: true, isRaw: false, rawModes: [], resumed: false, paused: false, encoding: null,
+        setRawMode(value) { this.isRaw = value; this.rawModes.push(value); return this },
+        resume() { this.resumed = true }, pause() { this.paused = true }, setEncoding(value) { this.encoding = value },
+      })
+      const processEvents = []
+      const fakeProcess = {
+        once(event, listener) { processEvents.push(['once', event, listener]) },
+        removeListener(event, listener) { processEvents.push(['remove', event, listener]) },
+      }
+      const promise = runCli(['--snapshot', file, '--no-color', '--interval', '15'],
+        { env: {}, stdout, stderr, stdin, process: fakeProcess })
+      await waitUntil(() => stdout.text().includes('COMMAND CODE // TERMINAL USAGE')
+        && stdin.isRaw === true && processEvents.some(([kind, event]) => kind === 'once' && event === 'SIGINT'),
+      'first frame or raw-TTY setup did not complete')
+      assert.equal(stdout.text().match(/COMMAND CODE \/\/ TERMINAL USAGE/g).length, 1, 'no clear-screen prefix in no-color mode')
+      assert.equal(stdin.isRaw, true)
+      assert.equal(stdin.resumed, true)
+      assert.equal(stdin.encoding, 'utf8')
+      assert.equal(processEvents.filter(([kind, event]) => kind === 'once' && event === 'SIGINT').length, 1)
+
+      await writeFile(file, JSON.stringify({ ...REPORT, plan: { ...REPORT.plan, name: 'PRO' } }))
+      stdin.emit('data', 'r')
+      await waitUntil(() => stdout.text().includes('档位  PRO')
+        && stdout.text().match(/COMMAND CODE \/\/ TERMINAL USAGE/g).length >= 2, 'refresh did not reload and redraw')
+      stdin.emit('data', 'q')
+      assert.equal(await promise, 0)
+      assert.equal(stdin.isRaw, false)
+      assert.deepEqual(stdin.rawModes, [true, false])
+      assert.equal(stdin.paused, true)
+      assert.equal(stdin.listenerCount('data'), 0)
+      assert.equal(processEvents.filter(([kind, event]) => kind === 'remove' && event === 'SIGINT').length, 1)
+      assert.equal(stderr.text(), '')
+
+      const stdout2 = { ...memoryStream(), isTTY: true, columns: 90 }
+      const stdin2 = new EventEmitter()
+      Object.assign(stdin2, {
+        isTTY: true, isRaw: false, rawModes: [],
+        setRawMode(value) { this.isRaw = value; this.rawModes.push(value); return this },
+        resume() {}, pause() {}, setEncoding() {},
+      })
+      const promise2 = runCli(['--snapshot', file, '--no-color'],
+        { env: {}, stdout: stdout2, stderr: memoryStream(), stdin: stdin2, process: fakeProcess })
+      await waitUntil(() => stdout2.text().includes('COMMAND CODE // TERMINAL USAGE'), 'second interactive frame did not render')
+      assert.equal(stdin2.rawModes.includes(true), true)
+      stdin2.emit('data', '\u0003')
+      assert.equal(await promise2, 0)
+      assert.equal(stdin2.isRaw, false)
+      assert.deepEqual(stdin2.rawModes, [true, false])
+    } finally {
+      await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
   })
 })

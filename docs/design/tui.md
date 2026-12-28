@@ -81,12 +81,17 @@ invented as zero.
   refresh-error redaction;
 - `runCli` help/version, non-interactive `--snapshot --once`, missing key, and
   redacted CLI parse errors (using in-memory non-TTY output streams).
+- simulated raw-TTY interactive path with injected stdin/stdout/process event
+  sources: `r` re-reads a modified snapshot and redraws, `q` and Ctrl-C exit
+  cleanly, `setRawMode(true/false)` is restored, stdin pauses and its data
+  listener is removed, and the SIGINT listener is registered then removed.
 
 ## Still missing
 
-- No automated PTY end-to-end test of raw-mode key handling (`q`/`r`) or
-  resize; the interactive path is implemented and manually smoke-tested via
-  `--help`/snapshot CLI, but not under an automated pseudo-terminal.
+- Automated raw-TTY behavior is tested with injected TTY-like streams, but not
+  through an actual OS pseudo-terminal (`node-pty`/ConPTY/POSIX PTY); real
+  terminal resize/width-change events and terminal-driver quirks remain
+  unverified.
 - It shows account usage only; it does not read DSH session/task usage, model
   catalog/sync, model preferences, diagnostics or Go runtime state, and is not
   embedded in DSH Desktop or the native dsh-go panel.
