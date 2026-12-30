@@ -3180,7 +3180,7 @@
       const zdrPolicy = state?.status?.zdr
       const zdrException = zdrPolicy?.exceptions?.[`${providerId}/${model.id}`] ?? zdrPolicy?.exceptions?.[model.id]
       const zdrOn = zdrException === 'on' || (zdrPolicy?.enabled === true && zdrException !== 'off')
-      if (!/^commandcode-(goat|pro|max)-/.test(providerId)) return h('span', { className: 'ccg-pickerPlain' }, model.name ?? model.id ?? '')
+      if (!/^commandcode-(?:go|goat|pro|max)(?:-|$)/.test(providerId)) return h('span', { className: 'ccg-pickerPlain' }, model.name ?? model.id ?? '')
       const rawName = typeof model.name === 'string' && model.name !== '' ? model.name : model.id
       const free = / · Free$/.test(rawName)
       const baseName = free ? rawName.replace(/ · Free$/, '') : rawName

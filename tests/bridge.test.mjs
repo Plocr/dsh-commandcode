@@ -206,7 +206,7 @@ describe('makeBridgeRoutes', () => {
     assert.equal(res.statusCode, 200)
     const value = res.json.value
     assert.equal(value.plan, 'goat')
-    assert.deepEqual(value.plans, ['goat', 'pro', 'max'])
+    assert.deepEqual(value.plans, ['go', 'goat', 'pro', 'max'])
     assert.equal(value.hasKey, true)
     assert.equal(value.writable, true)
     assert.deepEqual(value.targets.openai, {
@@ -233,12 +233,12 @@ describe('makeBridgeRoutes', () => {
     assert.equal(value.search.registered, true)
   })
 
-  it('lists all three selectable tiers with their quota, their page and their state', async () => {
+  it('lists all four selectable tiers with their quota, their page and their state', async () => {
     const routes = makeBridgeRoutes(deps())
     const res = await call(routes, '/describe', request())
     const value = res.json.value
-    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['goat', 'pro', 'max'])
-    assert.deepEqual(value.tiers.map((tier) => tier.title), ['GOAT', 'Pro', 'Max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['go', 'goat', 'pro', 'max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.title), ['Go', 'GOAT', 'Pro', 'Max'])
     const goat = value.tiers.find((tier) => tier.plan === 'goat')
     assert.equal(goat.provider, 'Command | goat')
     assert.equal(goat.docURL, 'https://commandcode.ai/docs/plans/goat')
@@ -268,11 +268,44 @@ describe('makeBridgeRoutes', () => {
     assert.equal(max.source, null)
   })
 
-  it('surfaces a leftover Go route as stale without offering Go as a tier', async () => {
+  it('offers Go as an experimental tier and still surfaces a leftover Go route as stale', async () => {
     const routes = makeBridgeRoutes({ ...deps(), stale: () => [{ key: 'commandcode-go-autosync', plan: 'go', slot: 'openai', models: 69 }] })
     const value = (await call(routes, '/describe', request())).json.value
-    assert.equal(value.tiers.some((tier) => tier.plan === 'go'), false)
+    const go = value.tiers.find((tier) => tier.plan === 'go')
+    assert.ok(go, 'Go is selectable through the experimental compatibility provider')
+    assert.equal(go.title, 'Go')
+    assert.equal(go.docURL, 'https://commandcode.ai/docs/plans/go')
+    assert.deepEqual(go.variants, [], 'no price or quota is invented for Go')
+    assert.equal(go.selected, false)
     assert.deepEqual(value.stale, [{ key: 'commandcode-go-autosync', plan: 'go', slot: 'openai', models: 69 }])
+  })
+
+  it('describes the selected Go tier through its experimental provider target', async () => {
+    const routes = makeBridgeRoutes({
+      ...deps(),
+      config: () => ({ plan: 'go', targetApiKeyEnv: 'COMMANDCODE_API_KEY', usageBaseURL: 'https://api.commandcode.ai' }),
+      targetKeys: () => ({ openai: 'commandcode-go-autosync', anthropic: 'commandcode-go-anthropic', responses: 'commandcode-go-responses' }),
+      tiers: async () => [{ plan: 'go', provider: 'Command Code Go (Experimental)', models: 70, live: 70, free: null }],
+      goTier: () => ({ providerName: 'Command Code Go (Experimental)', registered: true, models: 70 }),
+    })
+    const value = (await call(routes, '/describe', request())).json.value
+    assert.equal(value.plan, 'go')
+    assert.deepEqual(value.targets, {
+      go: {
+        key: 'commandcode-go',
+        slot: 'go',
+        channel: 'Command Code Go (Experimental)',
+        api: 'experimental',
+        created: true,
+        models: 70,
+        displayName: 'Command Code Go (Experimental)',
+      },
+    })
+    const go = value.tiers.find((tier) => tier.plan === 'go')
+    assert.equal(go.provider, 'Command Code Go (Experimental)')
+    assert.equal(go.models, 70)
+    assert.equal(go.live, 70)
+    assert.equal(go.selected, true)
   })
 
   it('reports the tiers of other plans that still have routes, so nothing is a ghost', async () => {

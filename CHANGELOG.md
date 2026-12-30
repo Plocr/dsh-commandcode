@@ -2,16 +2,18 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
-## 未发布 · post-0.16（当前工作树）
+## 0.16.1 · DSH 0.4.0-rc.2 / 0.4.1-alpha.1 适配、Go 档选择与客户端注册修复（2026-12-30）
 
-- **客户端模块激活修复（0.16.0 scoped 包名回归）**：`scripts/build-client.mjs` 从 `package.json` 的 `name` 生成 `window.__ModuleLoader__.load({ id })`（`@plocr/dsh-commandcode`），修复与 DSH 启动入口 id 不一致导致的 `duplicate factory registration`、侧栏入口/设置面板不激活；profile `cordis.patch.yml` 的 `commandcode` 行 name 同步 scoped 名；`tests/client.test.mjs` 同步断言。
+- **DSH 0.4.0-rc.2 与 0.4.1-alpha.1 适配**：`engines.dsh` 继续覆盖 `^0.3.0-rc.2 || >=0.4.0-alpha.1 <0.5.0-0`；CI 矩阵新增 `0.4.0-rc.2` 与 `0.4.1-alpha.1`（Node 24.22.3）。两版在隔离 profile 中用 Node 24.22.3 分别通过 `--no-ui` 宿主 smoke（各 21 项）与真实 Chrome UI 完整 `verify-host`（各 58 项，0 未捕获错误）；`0.4.1-alpha.1` 的 Cordis 生命周期/设置导航变更下插件加载、桥接、同步、凭据、额度、禁用/重启用均正常。
+- **设置/概览可选 Go 档（实验兼容）**：`SELECTABLE_PLANS` 与客户端档位选择器加入 `Go`（顺序 Go、GOAT、Pro、Max）；`individual-go` / `individual-go-v1` 账户映射到 `go` 档。`plan: 'go'` 的同步不再请求官方 Provider API 或写入 `commandcode-go-*` 路由，而是刷新并报告 `commandcode-go` 实验适配器的 70 个已验证 Go 模型；`describe` 以实验通道 target 呈现该 provider。仍需确认的 Go 账户 + 设置页显式同意 + 非 kill switch；不编造 Go 价格/额度。
+- **客户端模块激活修复（0.16.0 scoped 包名回归）**：`scripts/build-client.mjs` 从 `package.json` 的 `name` 生成 `window.__ModuleLoader__.load({ id })`（`@plocr/dsh-commandcode`），修复与 DSH 启动入口 id 不一致导致的 `duplicate factory registration`、侧栏入口/设置面板不激活；`src/client/bootstrap.js` 的 `PACKAGE_NAME` 同步为 `@plocr/dsh-commandcode`（`ROW_CONFIG_KEY` 随之使用 scoped 包名），且 `scripts/build-client.mjs` 校验该常量必须等于 `package.json` 的 `name`；profile `cordis.patch.yml` 的 `commandcode` 行 name 同步 scoped 名；`scripts/ci/smoke-install.mjs` 从已安装包名推导期望的客户端模块 id；`tests/client.test.mjs` 同步断言模块 id、`PACKAGE_NAME` 与 `ROW_CONFIG_KEY`。
 - **成本/模型分析接线**：`lib/index.js` `readSessionUsage` 接请求级 `includeMinuteBuckets` opt-in，bridge `/session-usage` 仅转发显式 `true`，客户端任务用量面板主动请求；`byMinute` 上限 `MAX_MINUTE_BUCKETS`（1440）并返回 `minuteBuckets{limit,total,omitted}`。新增 opt-in `pricingRefreshEnabled`（默认 `false`）后台价格快照刷新循环（`createPricingRefreshLoop`，14 天新鲜度/6 小时冷却，仅读公共目录、不改写生成路由；`refreshPricingSnapshot`）。
 - **Go 边界测试与分类**：`lib/go-provider.js` 边界加固（纯文本流、usage 缺失/不完整、`pause_turn`/空 stop fail-closed、长输出 max-tokens、tool-call 校验、401/402/403/429/quota 分类与密钥脱敏、超时/取消清理、断连 TRANSPORT、abort 收敛、多轮 tool-result、unsupported content 预检）；`lib/go-compatibility.js` 错误分类细化（402/403/429 配额识别）；`tests/go-provider.test.mjs` 21 项。
 - **多账号宿主模块**：`lib/multi-account-host.js`/`lib/multi-account-router.js` 支持可选多协议 `getSourceProfiles()` 与 `skipMissingCredentials` opt-in（均在模块内默认关闭、尚未由 `lib/index.js` 传入）、源 profile 字面凭据 fail-closed、dispose 期间 sync 不注册路由；router/host 测试 14+14 项。
 - **无障碍 best-practice 修复**：工作区卡片/分区标题按宿主层级使用 h3/h4；配额瓦片改为 `div[role="group"]`；真实宿主 axe-core 4.14.1 五视图 dark/light 重扫 **0 违规**（通过节点 1643/主题），归档 JSON 已更新。
 - **Web 宿主走查视频**：新增 `scripts/record-web-video.mjs`（隔离 DSH_HOME + loopback fixture + headless Chrome + ffmpeg），归档 `assets/workspace-0.16-web-video/web-host-management-walkthrough.mp4`（37.333s，2,007,201 bytes，1440×900 H.264）与 `observations.json`。
 - **真实 Go 网关边界验收（2026-12-29）**：用真实 Go 账户（`individual-go-v1`，密钥仅经环境变量传入 scratch 运行器）实测 7 项全部通过：纯文本流（15 in / 2 out）、长输出（104 个 text-delta / 630 字符 / 396 out tokens）、多轮 tool-result 回传（输入 331 tokens 被接受）、调用方取消（1.3s 内 ABORTED）、坏 key 401（AUTH，密钥不回显）、图片 fail-closed（0 fetch / 0 key resolution）、1ms 超时（TIMEOUT，单次 fetch 中止）。未实测 402/403 `upgrade_required`/429/quota 实网错误体与真实宿主 retry 演练。
-- **验证**：离线 932 tests / 129 suites / 932 pass；`verify:client` 656,258 bytes；真实宿主 `verify-host` dark/light 各 65 项通过（含 axe-core 0 违规）；Web 宿主视频脚本 0 runtime exception/0 console error。
+- **验证**：离线 934 tests / 129 suites / 934 pass；`verify:client` 656,546 bytes；DSH 0.4.0-rc.2 与 0.4.1-alpha.1 完整宿主 `verify-host`（含真实 Chrome UI）各 58 项通过；此前真实宿主 dark/light 各 65 项（含 axe-core 0 违规）与 Web 宿主视频脚本 0 runtime exception/0 console error 记录保留。
 
 ## 0.16.0 · scoped npm 分发；Go 真实目录与请求、多账号、分析/可靠性与无障碍
 

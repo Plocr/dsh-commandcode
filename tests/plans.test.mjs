@@ -59,6 +59,8 @@ describe('isGeneratedDisplayName', () => {
 
 describe('planTierOf', () => {
   it('maps the ids the billing API states to this build’s tiers', () => {
+    assert.equal(planTierOf('individual-go'), 'go')
+    assert.equal(planTierOf('individual-go-v1'), 'go')
     assert.equal(planTierOf('individual-goat'), 'goat')
     assert.equal(planTierOf('individual-pro'), 'pro')
     assert.equal(planTierOf('individual-pro-v1'), 'pro')
@@ -70,8 +72,6 @@ describe('planTierOf', () => {
   })
 
   it('answers nothing for a plan whose models this build cannot name', () => {
-    assert.equal(planTierOf('individual-go'), undefined)
-    assert.equal(planTierOf('individual-go-v1'), undefined)
     assert.equal(planTierOf('individual-provider'), undefined)
     assert.equal(planTierOf('teams-pro'), undefined)
     assert.equal(planTierOf('individual-ultra'), undefined)
@@ -100,9 +100,9 @@ describe('planVariants', () => {
     assert.deepEqual(planVariants('ultra'), [])
   })
 
-  it('offers no price or quota for the retired Go tier', () => {
+  it('offers no invented price or quota for the Go tier, but links its own page', () => {
     assert.deepEqual(planVariants('go'), [])
-    assert.equal('go' in PLAN_DOC_URLS, false)
+    assert.equal(PLAN_DOC_URLS.go, 'https://commandcode.ai/docs/plans/go')
   })
 })
 
@@ -113,13 +113,13 @@ describe('catalogPageCandidates', () => {
     // difference between an enriched sync and a silently degraded one.
     assert.deepEqual(catalogPageCandidates('max'), [PLAN_DOC_URLS.max, PLAN_DOC_URLS.goat])
     assert.deepEqual(catalogPageCandidates('goat'), [PLAN_DOC_URLS.goat])
-    // A retired tier has no page of its own to follow; the GOAT page remains
-    // the shared catalog source.
-    assert.deepEqual(catalogPageCandidates('go'), [PLAN_DOC_URLS.goat])
+    // Go follows its own page first and falls back to the GOAT page for the
+    // shared capability catalog.
+    assert.deepEqual(catalogPageCandidates('go'), [PLAN_DOC_URLS.go, PLAN_DOC_URLS.goat])
   })
 
   it('does not repeat a candidate', () => {
-    for (const plan of ['goat', 'pro', 'max']) {
+    for (const plan of ['go', 'goat', 'pro', 'max']) {
       const candidates = catalogPageCandidates(plan)
       assert.equal(new Set(candidates).size, candidates.length)
     }

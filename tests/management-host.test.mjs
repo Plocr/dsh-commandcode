@@ -163,6 +163,50 @@ describe('0.8 management host actions', () => {
     }, { subscription: () => planId })
   })
 
+  it('switches to the Go tier, registers the experimental provider on consent, and reports its models without standard provider writes', async () => {
+    const registrations = []
+    const llm = {
+      registerAdapter(providers, adapter) {
+        const record = { providers: [...providers], adapter, disposed: 0 }
+        registrations.push(record)
+        return () => { record.disposed += 1 }
+      },
+    }
+    const host = mount({ plan: 'go', autoSync: false }, undefined, { llm })
+    await upstream(async () => {
+      const preview = await host.call('/sync', { dryRun: true })
+      assert.equal(preview.ok, true)
+      assert.equal(preview.value.plan, 'go')
+      assert.equal(preview.value.inventory.length, 70)
+      assert.equal(preview.value.inventory.every((model) => model.route === 'go' && model.published === false), true)
+      assert.equal(registrations.length, 0, 'no Go provider is registered before explicit consent')
+      assert.deepEqual(host.providers, {}, 'the standard Provider API routes are never generated for Go')
+
+      const status = await host.call('/manage', { action: 'go-compat', op: 'status' })
+      assert.equal(status.value.go.visible, true)
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.value.go.registered, true)
+      assert.equal(registrations.length, 1)
+
+      const applied = await host.call('/sync', { previewToken: 'go-runtime' })
+      assert.equal(applied.ok, true)
+      assert.equal(applied.value.inventory.every((model) => model.published === true), true)
+      assert.deepEqual(host.providers, {}, 'Go sync does not write commandcode-go-* routes into llm-pi-ai')
+
+      const state = (await host.call('/manage', { action: 'state' })).value
+      assert.equal(state.plan, 'go')
+      assert.equal(state.models.length, 70)
+      assert.equal(state.models.every((model) => model.route === 'go' && model.published === true), true)
+
+      const described = (await host.call('/describe')).value
+      assert.equal(described.plan, 'go')
+      assert.ok(described.tiers.some((tier) => tier.plan === 'go' && tier.models === 70 && tier.live === 70))
+      assert.equal(described.targets.go.created, true)
+      assert.equal(described.targets.go.models, 70)
+      assert.equal(described.targets.openai, undefined)
+    }, { subscription: () => 'individual-go' })
+  })
+
   it('aggregates task usage through public sessionQuery while skipping side-chat subtrees and never returning prompt content', async () => {
     const read = []
     let activeReads = 0

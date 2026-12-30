@@ -1,6 +1,6 @@
 # 实验特性说明 · Experimental features
 
-**当前状态（0.16.0 发布包）**：0.16.0 已纳入此前 post-0.15 main 的 Go provider、多账号、成本分析、价格快照、TUI、Vision 审计与无障碍验证成果。**ZDR 自 0.15.0 起是默认关闭的正式功能**。**Go 档位实验兼容**与**多账号**仍是默认关闭的 opt-in 原型：Go 已有 70 模型快照、runtime/adapter/UI 和 2 次真实 `/v1/generate` 最小验收，但完整验收矩阵仍缺；多账号无 UI、未做双真实账号验收。剩余边界见下表与 [roadmap](roadmap.md)。正式功能见 [DETAIL](DETAIL.md)。
+**当前状态（0.16.1 发布包）**：0.16.1 修复客户端 scoped 模块注册、适配 DSH 0.4.0-rc.2 / 0.4.1-alpha.1，并让概览/设置的 Go 档可选（仍为默认关闭的实验兼容，走 `commandcode-go` 适配器）。0.16.0 已纳入此前 post-0.15 main 的 Go provider、多账号、成本分析、价格快照、TUI、Vision 审计与无障碍验证成果。**ZDR 自 0.15.0 起是默认关闭的正式功能**。**Go 档位实验兼容**与**多账号**仍是默认关闭的 opt-in 原型：Go 已有 70 模型快照、runtime/adapter/UI 和 2 次真实 `/v1/generate` 最小验收，但完整验收矩阵仍缺；多账号无 UI、未做双真实账号验收。剩余边界见下表与 [roadmap](roadmap.md)。正式功能见 [DETAIL](DETAIL.md)。
 
 | 特性 | 0.15.0 历史状态 | 默认 | 运行时可用 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 
 ## Go 档位实验兼容（默认关闭原型已接真实目录与真实请求验收，完整矩阵仍缺）
 
-- 这里说的是 Command Code 的 **Go 订阅档位**，与社区 Android 客户端 **dsh-go** 不是一回事。当前 `goat` / `pro` / `max` 之外不提供 Go 档位支持；0.15.0 中请使用受支持的 `GOAT`、`Pro`、`Max` 路径。
+- 这里说的是 Command Code 的 **Go 订阅档位**，与社区 Android 客户端 **dsh-go** 不是一回事。0.16.1 起概览/设置的档位选择器包含 Go；选择 Go 后同步走实验 `commandcode-go` 适配器并返回 70 个已验证 Go 模型，不生成官方 Provider API 路由（Go 在官方 API 上会返回 `403 upgrade_required`）。该档仍默认关闭，只对确认的 Go 账户显示同意区，须显式同意并受 kill switch 控制；0.15.0 及更早版本不支持 Go 档，请使用受支持的 `GOAT`、`Pro`、`Max` 路径。
 - 已实现且可核对的是 `lib/go-compatibility.js` 与 20 项单测：基于官方 `command-code@1.100.3` 包静态核实，覆盖 `/v1/generate`、**NDJSON 而非 SSE**、`x-cli-surface` 等 CLI 头、`individual-go-v1` 等 Go 计划识别，以及默认关闭、未预勾选的显式同意、版本/请求头指纹变化需重确认、撤销和 kill switch。模块不联网、不保存密钥。
 - **Post-0.15 main 状态**：`lib/go-provider.js` 适配器、`lib/go-runtime.js` 注册/注销生命周期、`lib/go-models.js` 与 `lib/index.js` 的 manage/kill switch/设置页同意 UI 已接线；官方匿名 `GET /provider/v1/models?view=client` 返回 144 个模型，按官方 CLI 1.100.3 Go 计划规则筛出 70 个 Go 模型并冻结，`models:()=>goProviderModels()` / `modelCatalogReady:true`；真实 Go 账户（`planId=individual-go-v1`）只读分类 `kind:'go', isGo:true`，经适配器 2 次最小 `/v1/generate`（reasoning/max-tokens 与 tool-call/ping）均 HTTP 200，验证真实 NDJSON 事件、usage、finish 与 StreamChunk。仍默认关闭/需要显式同意；未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（显式 `UNSUPPORTED_CONTENT` fail-closed）、长输出/pause-turn、多轮 tool-result、真实宿主 retry-coordinator；70 模型快照绑定 `catalogVersion` 需人工随目录更新；旧 GOAT 账户判非 Go。形成的上游事实是：官方文档将 Go 限定在 Command Code 官方客户端，并说明 Go 不在 Provider API 内、第三方 harness 不在允许范围；该方向属于**非官方**实验，可能违反上游条款。
 - 如果将来推进集成，约束是：默认关闭、需用户逐次明确同意、仅对确认的 Go 账户可见、独立于默认档位与默认路由、显式撤销与全局 kill switch、版本/请求头变化强制重确认，且不把用户同意说成上游授权。详见 [Go 兼容设计说明](design/go-compat.md)。

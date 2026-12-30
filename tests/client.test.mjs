@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib'
 import React from 'react'
 
 const CLIENT_PATH = new URL('../lib/client.js', import.meta.url)
+const MANIFEST_PATH = new URL('../package.json', import.meta.url)
 const NS = 'commandcode'
 const originalFetch = globalThis.fetch
 const originalDocument = globalThis.document
@@ -208,7 +209,11 @@ describe('bundle shape and stylesheet', () => {
   it('registers five public seats including the mini composer dock and no removed slots', async () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     const { entry, exports } = await loadBundle()
-    assert.equal(entry.id, '@plocr/dsh-commandcode')
+    const { name: packageName } = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'))
+    assert.equal(entry.id, packageName, 'the client module id must match the npm package name the host loads')
+    const source = await clientSource()
+    assert.ok(source.includes(`const PACKAGE_NAME = '${packageName}'`), 'PACKAGE_NAME must match the npm package name')
+    assert.ok(source.includes('const ROW_CONFIG_KEY = `${PACKAGE_NAME}#${NS}`'), 'the row config key must derive from the scoped package name')
     assert.deepEqual(exports.inject, ['slots', 'locale', 'configForms'])
     const context = browserContext()
     exports.apply(context.ctx)
@@ -270,6 +275,7 @@ describe('bundle shape and stylesheet', () => {
 
   it('runs the whole bundle in one IIFE so a second execution in the same realm still registers', async () => {
     const source = await clientSource()
+    const { name: packageName } = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'))
     const registered = []
     const context = vm.createContext({
       window: { __ModuleLoader__: { load(entry) { registered.push(entry) } } },
@@ -278,7 +284,7 @@ describe('bundle shape and stylesheet', () => {
     vm.runInContext(source, context)
     assert.equal(registered.length, 2, 'both executions reached the loader')
     for (const entry of registered) {
-      assert.equal(entry.id, '@plocr/dsh-commandcode')
+      assert.equal(entry.id, packageName)
       assert.equal(typeof entry.factory, 'function')
       const meta = entry.meta()
       assert.equal(typeof meta.stylesheets['client.css'].text, 'function')
@@ -1609,9 +1615,9 @@ describe('pure helpers and copy', () => {
     assert.deepEqual(providerTabs(undefined).map((tab) => tab.slot), ['openai', 'anthropic', 'responses'])
     assert.equal(providerName({ targets: { openai: { displayName: 'Command | goat · Claude' } } }, 'goat'), 'Command | goat · Claude')
     assert.equal(planTitle('does-not-exist'), 'does-not-exist')
-    // A stale host may still mention Go, but the client offers only GOAT, Pro
-    // and Max, in that order.
-    assert.deepEqual(tierList({ plans: ['go', 'goat', 'pro', 'max'] }).map((tier) => tier.title), ['GOAT', 'Pro', 'Max'])
+    // Go is selectable again as the experimental compatibility tier, first in
+    // the cheapest-first order, followed by GOAT, Pro and Max.
+    assert.deepEqual(tierList({ plans: ['go', 'goat', 'pro', 'max'] }).map((tier) => tier.title), ['Go', 'GOAT', 'Pro', 'Max'])
     assert.deepEqual(tierQuotaRows({ price: 10, weekly: 35, monthly: 'x' }), [{ key: 'price', value: 10 }, { key: 'weekly', value: 35 }])
     assert.equal(staleRoutes([{ key: 'old', plan: 'pro', models: 2 }, { key: '' }])[0].title, 'Pro')
     assert.equal(statusVersion({ version: 'unknown' }), undefined)
@@ -1646,6 +1652,7 @@ describe('pure helpers and copy', () => {
     assert.match(zh.unreadNotifications(2), /2 条未读通知/)
     assert.match(en.unreadNotifications(1), /1 unread notification$/)
     assert.deepEqual(exports.__internals.PLANS, [
+      { value: 'go', title: 'Go' },
       { value: 'goat', title: 'GOAT' },
       { value: 'pro', title: 'Pro' },
       { value: 'max', title: 'Max' },

@@ -425,10 +425,11 @@ describe('normalizeConfig', () => {
     assert.equal(normalizeConfig({ autoSync: false }).autoSync, false)
   })
 
-  it('falls back for an unknown plain value but rejects the retired Go tier at the schema', () => {
+  it('falls back for an unknown plain value and accepts the Go tier at the schema', () => {
     assert.equal(normalizeConfig({ plan: 'ultra' }).plan, 'goat')
-    assert.equal(normalizeConfig({ plan: 'go' }).plan, 'goat')
-    assert.throws(() => Config({ plan: 'go' }), /expected "goat" \| "pro" \| "max" but got "go"/)
+    assert.equal(normalizeConfig({ plan: 'go' }).plan, 'go')
+    assert.equal(normalizeConfig(Config({ plan: 'go' })).plan, 'go')
+    assert.throws(() => Config({ plan: 'ultra' }), /expected "go" \| "goat" \| "pro" \| "max" but got "ultra"/)
   })
 })
 
@@ -1612,9 +1613,9 @@ describe('the sync the bridge drives', () => {
     // state the tier cards have to render without inventing a number.
     const payload = await withFetch(async () => { throw new TypeError('offline') }, () => drive(describeRoute))
     const value = payload.value
-    assert.deepEqual(value.plans, ['goat', 'pro', 'max'])
-    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['goat', 'pro', 'max'])
-    assert.deepEqual(value.tiers.map((tier) => tier.models), [null, null, null])
+    assert.deepEqual(value.plans, ['go', 'goat', 'pro', 'max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.plan), ['go', 'goat', 'pro', 'max'])
+    assert.deepEqual(value.tiers.map((tier) => tier.models), [null, null, null, null])
     const goat = value.tiers.find((tier) => tier.plan === 'goat')
     assert.deepEqual(goat.routes, ['openai'])
     assert.equal(goat.selected, true)
@@ -1651,8 +1652,8 @@ describe('the sync the bridge drives', () => {
     const tiers = payload.value.tiers
     // The fixture catalog holds one Go-floor model and one Pro model, and the live
     // list serves both.
-    assert.deepEqual(tiers.map((tier) => tier.models), [1, 2, 2])
-    assert.deepEqual(tiers.map((tier) => tier.live), [1, 2, 2])
+    assert.deepEqual(tiers.map((tier) => tier.models), [null, 1, 2, 2])
+    assert.deepEqual(tiers.map((tier) => tier.live), [null, 1, 2, 2])
   })
 
   it('reads the catalog for a status call that arrives before any sync', async () => {
@@ -1669,10 +1670,10 @@ describe('the sync the bridge drives', () => {
     }, () => drive(route('/describe')))
 
     assert.deepEqual(urls.filter((url) => url.includes('/docs/plans/')), ['https://commandcode.ai/docs/plans/goat'])
-    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [1, 2, 2])
+    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [null, 1, 2, 2])
     // Only the catalog was read, so the live count stays honestly unknown
     // rather than being reported as zero.
-    assert.deepEqual(payload.value.tiers.map((tier) => tier.live), [null, null, null])
+    assert.deepEqual(payload.value.tiers.map((tier) => tier.live), [null, null, null, null])
   })
 
   it('refetches the warmed catalog when the plan changes, and drops a late warmup from the old plan', async () => {
@@ -1688,11 +1689,11 @@ describe('the sync the bridge drives', () => {
       return { ok: true, status: 200, text: async () => goatPage(page) }
     }, async () => {
       const goat = await drive(cached.route('/describe'))
-      assert.deepEqual(goat.value.tiers.map((tier) => tier.models), [1, 1, 1])
+      assert.deepEqual(goat.value.tiers.map((tier) => tier.models), [null, 1, 1, 1])
       cached.config.plan = 'pro'
       cached.ctx.emit('loader/volatile-update')
       const pro = await drive(cached.route('/describe'))
-      assert.deepEqual(pro.value.tiers.map((tier) => tier.models), [1, 2, 2])
+      assert.deepEqual(pro.value.tiers.map((tier) => tier.models), [null, 1, 2, 2])
     })
     assert.deepEqual(urls.filter((url) => url.includes('/docs/plans/')), [
       'https://commandcode.ai/docs/plans/goat',
@@ -1719,11 +1720,11 @@ describe('the sync the bridge drives', () => {
       racing.config.plan = 'pro'
       racing.ctx.emit('loader/volatile-update')
       const switched = await drive(racing.route('/describe'))
-      assert.deepEqual(switched.value.tiers.map((tier) => tier.models), [1, 2, 2])
+      assert.deepEqual(switched.value.tiers.map((tier) => tier.models), [null, 1, 2, 2])
       releaseGoat()
       await oldDescribe
       const later = await drive(racing.route('/describe'))
-      assert.deepEqual(later.value.tiers.map((tier) => tier.models), [1, 2, 2], 'late old-plan warmup must be ignored')
+      assert.deepEqual(later.value.tiers.map((tier) => tier.models), [null, 1, 2, 2], 'late old-plan warmup must be ignored')
     })
   })
 
@@ -1731,7 +1732,7 @@ describe('the sync the bridge drives', () => {
     const { route } = mount({ plan: 'goat' })
     const payload = await withFetch(async () => ({ ok: false, status: 503, statusText: 'Unavailable' }), () => drive(route('/describe')))
     assert.equal(payload.ok, true)
-    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [null, null, null])
+    assert.deepEqual(payload.value.tiers.map((tier) => tier.models), [null, null, null, null])
   })
 })
 

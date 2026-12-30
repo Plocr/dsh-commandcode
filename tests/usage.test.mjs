@@ -227,7 +227,7 @@ describe('fetchUsageReport', () => {
     ])
   })
 
-  it('reports a Go subscription as unsupported instead of pricing it as another tier', async () => {
+  it('maps a Go subscription to the Go tier instead of pricing it as another tier', async () => {
     const stub = stubFetch({
       ...HEALTHY,
       '/alpha/whoami': { user: { id: 'u1', name: 'Ada' } },
@@ -235,12 +235,12 @@ describe('fetchUsageReport', () => {
     })
     try {
       const report = await fetchUsageReport('key', BASE)
-      assert.equal(report.plan.name, 'individual-go')
+      assert.equal(report.plan.name, 'Go')
       assert.equal(report.plan.source, 'personal')
-      assert.equal(report.plan.tier, undefined)
-      assert.equal(report.plan.tierKnown, false)
-      assert.equal(report.subscription.plan, '')
-      assert.equal(report.subscription.tierKnown, false)
+      assert.equal(report.plan.tier, 'go')
+      assert.equal(report.plan.tierKnown, true)
+      assert.equal(report.subscription.plan, 'go')
+      assert.equal(report.subscription.tierKnown, true)
       assert.equal(report.monthly.known, false)
       assert.equal(report.monthly.reason, 'unknown-plan')
       assert.equal(report.subscription.organizationPlanId, '')

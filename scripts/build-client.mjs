@@ -60,6 +60,13 @@ export async function renderClient() {
     if (text.trim() === '') throw new Error(`src/client/${part} is empty`)
     body.push(text)
   }
+  // The client's config-page keys are derived from the npm package name. The
+  // bundle cannot read package.json at runtime, so keep the authored constant
+  // in lockstep with the manifest here instead of letting it drift again.
+  const declaredPackageName = body[0].match(/const PACKAGE_NAME = '([^']*)'/)?.[1]
+  if (declaredPackageName !== packageName) {
+    throw new Error(`src/client/bootstrap.js PACKAGE_NAME (${JSON.stringify(declaredPackageName)}) must equal package.json name (${JSON.stringify(packageName)})`)
+  }
   return [
     '/**',
     ' * dsh-commandcode — browser half.',

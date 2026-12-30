@@ -32,7 +32,7 @@
      * configuration, and a profile that renamed the row only has to be honoured
      * once.
      */
-    const PACKAGE_NAME = 'dsh-commandcode'
+    const PACKAGE_NAME = '@plocr/dsh-commandcode'
     const ROW_CONFIG_KEY = `${PACKAGE_NAME}#${NS}`
     const DEFAULT_SOURCE_URL = 'https://api.commandcode.ai/provider/v1/models'
     const DEFAULT_CATALOG_URL = 'https://commandcode.ai/docs/plans/goat'
@@ -58,6 +58,7 @@
      * and the tier cards cannot disagree about what "next tier up" means.
      */
     const PLANS = [
+      { value: 'go', title: 'Go' },
       { value: 'goat', title: 'GOAT' },
       { value: 'pro', title: 'Pro' },
       { value: 'max', title: 'Max' },

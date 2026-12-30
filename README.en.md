@@ -92,24 +92,24 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.16.0**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.16.1**, adapted and verified against **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
 
 Install from npm:
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 ```
 
 Or install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.1
 ```
 
-Or download `plocr-dsh-commandcode-0.16.0.tgz` from the release and install it locally:
+Or download `plocr-dsh-commandcode-0.16.1.tgz` from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.0.tgz
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.1.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -119,15 +119,15 @@ When migrating from the unscoped `dsh-commandcode` package (0.15.0 or earlier), 
 ## Getting started
 
 1. Open **Command Code**: the first-run guide can connect with an API key or browser authorization right inside step 1. Settings can replace, verify, or clear the key later; `COMMANDCODE_API_KEY` works as an environment fallback.
-2. Pick GOAT, Pro, or Max on the Overview tab.
+2. Pick Go, GOAT, Pro, or Max on the Overview tab. Go uses experimental compatibility: the account must be confirmed as Go and you must read the risk notice and explicitly consent under Settings → Go tier experimental compatibility (unofficial). GOAT / Pro / Max keep using the official Provider API.
 3. Auto-sync is enabled by default. In Models, choose the models you want; after changing model selection or reasoning settings, click **Create / Update** to publish them to DSH.
 4. Return to a conversation and pick a Command Code model from the picker. The composer mini and sidebar card use their own visibility settings.
 
 ## Compatibility
 
-This release is tested on **DSH 0.4.0-rc.1** in a disposable profile. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.16.0.md) and [changelog](CHANGELOG.md).
+This release passed full host verification (real Chrome UI, 58 checks each) on **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1** in disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.16.1.md) and [changelog](CHANGELOG.md).
 
-The DSH 0.4.0-rc.1 package declares Node `^24.22.3 || >=26.13.1`. This repository ran its disposable compatibility tests on Node 24.15.0; for production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
+The DSH 0.4.0-rc.2 and 0.4.1-alpha.1 packages declare Node `^24.22.3 || >=26.13.1`; this release's host verification ran on Node **24.22.3**. For production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
 ## Development
 
@@ -148,6 +148,7 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
+- [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md): DSH 0.4.0-rc.2 / 0.4.1-alpha.1 adaptation, Go tier selection, and client registration id fix
 - [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md): scoped npm distribution, Go provider, multi-account, analytics, accessibility, verification, and upgrade notes
 - [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
 - [docs/compatibility.md](docs/compatibility.md): DSH / dsh-go compatibility matrix and verification scope

@@ -12,7 +12,7 @@
 
 ### 3. 「Go 档位」和 dsh-go 是一回事吗？
 
-不是。**dsh-go** 是社区维护的 Android 客户端，本插件为它的本机引擎提供原生状态条与面板；**Go 档位** 是已从发布功能中移除的订阅档位，0.15.0 发布包不支持。Post-0.15 main 已有 `lib/go-compatibility.js` + `lib/go-provider.js` + `lib/go-runtime.js` + `lib/go-models.js` 与 `lib/index.js` 的默认关闭实验接线（显式同意、撤销与 kill switch、基于官方 `command-code@1.100.3` 的 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别）；官方匿名目录端点筛出 70 个 Go 模型快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）经适配器 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均 HTTP 200。仍默认关闭/显式同意，未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（fail-closed）、长输出续跑、多轮 tool-result；该方向非官方，可能违反上游条款（见 [experimental](experimental.md) 与 [设计说明](design/go-compat.md)）。
+不是。**dsh-go** 是社区维护的 Android 客户端，本插件为它的本机引擎提供原生状态条与面板；**Go 档位** 是 Command Code 的订阅档位，0.15.0 发布包不支持；0.16.1 起在概览/设置中可选为实验兼容档位（仅确认 Go 账户可用，默认关闭，须在设置页阅读风险并显式同意，受 kill switch 控制，非官方）。相关实现包括 `lib/go-compatibility.js` + `lib/go-provider.js` + `lib/go-runtime.js` + `lib/go-models.js` 与 `lib/index.js` 的默认关闭实验接线（显式同意、撤销与 kill switch、基于官方 `command-code@1.100.3` 的 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1` 识别）；官方匿名目录端点筛出 70 个 Go 模型快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）经适配器 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均 HTTP 200。仍默认关闭/显式同意，未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（fail-closed）、长输出续跑、多轮 tool-result；该方向非官方，可能违反上游条款（见 [experimental](experimental.md) 与 [设计说明](design/go-compat.md)）。
 
 ### 4. 我的对话内容会被插件作者看到吗？
 
@@ -52,10 +52,10 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 12. 能从 npm 安装吗？包名是什么？
 
-可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.16.0**，安装方式：
+可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.16.1**（已适配 DSH 0.4.0-rc.2 / 0.4.1-alpha.1），安装方式：
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 ```
 
 旧的无 scope 名称 `dsh-commandcode` 仍属于另一位维护者 `code_tin` 的另一个项目（0.3.0），**不要**把它当作本插件。0.15.0 及更早版本只发布过 GitHub Release，没有发布到 npm；从旧 GitHub/tgz 安装迁移到 scoped 包时，先卸载旧的 `dsh-commandcode` bundle，再安装 `@plocr/dsh-commandcode`，不要在同一个 profile 同时启用两者。

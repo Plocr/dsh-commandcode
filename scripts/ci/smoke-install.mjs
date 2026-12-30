@@ -80,8 +80,13 @@ const selfTarget = exportTargets(installedPkg.exports?.['./package.json'])[0]
 if (selfTarget === undefined || !existsSync(join(installedDir, selfTarget))) throw new Error('./package.json export target is missing')
 
 const client = readFileSync(join(installedDir, 'lib', 'client.js'), 'utf8')
-if (!client.includes('window.__ModuleLoader__.load') || !client.includes("id: 'dsh-commandcode'")) {
-  throw new Error('installed lib/client.js does not register the dsh-commandcode module loader bundle')
+const registration = client.match(/window\.__ModuleLoader__\.load\(\{\s*id: (?:'([^']+)'|"([^"]+)")/)
+if (registration === null) {
+  throw new Error('installed lib/client.js does not register a module loader bundle')
+}
+const moduleId = registration[1] ?? registration[2]
+if (moduleId !== installedPkg.name) {
+  throw new Error(`installed lib/client.js registers module id ${JSON.stringify(moduleId)}, expected package name ${JSON.stringify(installedPkg.name)}`)
 }
 
 const probe = [
