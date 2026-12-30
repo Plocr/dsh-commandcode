@@ -751,6 +751,60 @@ describe('multi-account host integration', () => {
   })
 })
 
+describe('multi-account custom account routes', () => {
+  it('registers custom per-account routes without pi-ai providers and fails over before output', async () => {
+    const pool = makePool()
+    const llm = fakeLlm()
+    const calls = []
+    const host = createMultiAccountHost({
+      pool,
+      llm,
+      piAiProviders: undefined,
+      registerAccountRoute(provider, wanted) {
+        calls.push({ provider, ...wanted })
+        return llm.registerAdapter([provider], { providerInfo: () => ({ id: provider, name: 'Command Code Go Custom' }) })
+      },
+      enabled: () => true,
+      resolveApiKey: async (ref) => `sk-${ref}-secret`,
+      getSourceProfile: () => ({ key: 'commandcode-go', profile: { displayName: 'Go source', models: [{ id: 'vendor/a', name: 'Vendor A' }] } }),
+    })
+    const status = await host.sync()
+    assert.equal(status.registered, true)
+    assert.equal(status.reason, 'active')
+    assert.equal(status.internalRoutes.length, 2)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].accountId, 'primary')
+    assert.equal(calls[0].sourceKey, 'commandcode-go')
+    assert.equal(calls[0].profile.apiKeyEnv, 'CC_KEY_PRIMARY')
+    assert.equal(calls[1].profile.apiKeyEnv, 'CC_KEY_BACKUP')
+
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    const backup = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'backup')
+    llm.scripts.set(primary, function* () {
+      yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 1 } }
+      yield failChunk('RATE_LIMIT', 429, 'primary throttled')
+    })
+    llm.scripts.set(backup, function* () {
+      for (const chunk of successChunks('served by custom backup')) yield chunk
+    })
+    const chunks = await collect(host.adapter.stream({
+      provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/a', messages: [],
+    }))
+    assert.equal(chunks[1].text, 'served by custom backup')
+    assert.deepEqual(llm.streamCalls.map((call) => call.provider), [primary, backup])
+    assert.equal(JSON.stringify(chunks).includes('sk-CC_KEY_PRIMARY-secret'), false)
+
+    const backupRegistration = llm.registrations.find((entry) => entry.providers.includes(backup))
+    assert.ok(backupRegistration)
+    pool.setEnabled('backup', false)
+    const disabled = await host.sync()
+    assert.equal(disabled.internalRoutes.length, 1)
+    assert.equal(backupRegistration.disposed, 1)
+    assert.equal(llm.adapters.has(backup), false)
+    host.dispose()
+  })
+})
+
 function mountManagementHost({ providers = {} } = {}) {
   const config = { plan: 'goat', autoSync: false }
   const effects = []

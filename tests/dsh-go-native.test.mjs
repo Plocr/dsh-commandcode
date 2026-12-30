@@ -136,7 +136,7 @@ describe('dsh-go native usage surfaces', () => {
     assert.equal(guide.placement.includes('plugin'), false, 'the tutorial is no longer in plugin details')
     assert.ok(models, 'the tier and model panel is declared')
     assert.ok(models.placement.includes('features'))
-    assert.equal(DSH_GO_PLANS.join(','), 'goat,pro,max')
+    assert.equal(DSH_GO_PLANS.join(','), 'go,goat,pro,max')
     for (const item of [strip, ...manifest.contributes.panels]) {
       assert.match(item.id, /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/)
       assert.match(item.icon, /^[a-z][a-z0-9-]{0,31}$/)
@@ -153,10 +153,12 @@ describe('dsh-go native usage surfaces', () => {
       const view = dshGoPanelView({ sessionId: 's1' }, { locale })
       assert.equal(view.type, 'stack')
       assert.doesNotThrow(() => JSON.stringify(view))
-      const [row, label, details, usage, footer, actions] = view.children
+      const [row, peakText, label, details, usage, footer, actions] = view.children
       assert.equal(row.type, 'row')
       assert.equal(row.children.length, 3)
       assert.ok(row.children.every((metric) => metric.type === 'metric' && typeof metric.value.$ === 'string'))
+      assert.equal(peakText.type, 'text')
+      assert.equal(peakText.text.$, 'data.peakSummary')
       assert.equal(label.type, 'text')
       assert.match(label.text, /额度明细|Quota details/)
       assert.equal(details.type, 'keyValue')
@@ -170,6 +172,7 @@ describe('dsh-go native usage surfaces', () => {
       assert.equal(footer.text.$, 'data.footer')
       assert.deepEqual(actions.items.map((item) => [item.action, item.icon]), [['models', 'robot'], ['refresh', 'refresh']])
       for (const binding of [...row.children.map((metric) => metric.value.$),
+        peakText.text.$,
         ...details.items.map(([, value]) => value.$),
         ...usage.children.flatMap((metric) => [metric.value.$, metric.caption.$]),
         footer.text.$]) {
@@ -178,8 +181,8 @@ describe('dsh-go native usage surfaces', () => {
     }
     assert.equal(dshGoPanelView({}, { locale: 'zh-CN' }).children[0].children[0].label, '5 小时')
     assert.equal(dshGoPanelView({}, { locale: 'en-US' }).children[0].children[0].label, '5 hours')
-    assert.equal(dshGoPanelView({}, { locale: 'zh-CN' }).children[3].children[0].label, '本期调用')
-    assert.equal(dshGoPanelView({}, { locale: 'en-US' }).children[3].children[0].label, 'Requests this period')
+    assert.equal(dshGoPanelView({}, { locale: 'zh-CN' }).children[4].children[0].label, '本期调用')
+    assert.equal(dshGoPanelView({}, { locale: 'en-US' }).children[4].children[0].label, 'Requests this period')
   })
 
   it('builds a native tier panel with plan choices, publish and the dsh-go models page', () => {
@@ -187,13 +190,18 @@ describe('dsh-go native usage surfaces', () => {
       const view = dshGoModelsView({}, { locale })
       assert.equal(view.type, 'stack')
       assert.doesNotThrow(() => JSON.stringify(view))
-      const [current, plans, summary, sync, notice, actions, hint] = view.children
+      const [current, plans, summary, sync, notice, goStatus, goHint, goActions, priceTitle, priceSummary, actions, hint] = view.children
       assert.equal(current.text.$, 'data.current')
-      assert.deepEqual(plans.items.map((item) => item.action), ['planGoat', 'planPro', 'planMax'])
-      assert.deepEqual(plans.items.map((item) => item.label), ['GOAT', 'Pro', 'Max'])
+      assert.deepEqual(plans.items.map((item) => item.action), ['planGo', 'planGoat', 'planPro', 'planMax'])
+      assert.deepEqual(plans.items.map((item) => item.label), ['Go', 'GOAT', 'Pro', 'Max'])
       assert.equal(summary.text.$, 'data.summary')
       assert.equal(sync.text.$, 'data.sync')
       assert.equal(notice.text.$, 'data.notice')
+      assert.equal(goStatus.text.$, 'data.goStatus')
+      assert.equal(goHint.text.$, 'data.goHint')
+      assert.deepEqual(goActions.items.map((item) => item.action), ['enableGo', 'disableGo'])
+      assert.equal(priceTitle.type, 'text')
+      assert.equal(priceSummary.text.$, 'data.priceSummary')
       assert.deepEqual(actions.items.map((item) => [item.action, item.icon]), [['publish', 'refresh'], ['openModels', 'link']])
       assert.equal(hint.type, 'text')
     }
@@ -206,6 +214,7 @@ describe('dsh-go native usage surfaces', () => {
       summary: '已选 6 个 · 已发布 4 个',
       sync: '自动同步已开启。',
       notice: '',
+      goStatus: '', goHint: '', goDetected: false, goEnabled: false, priceSummary: '',
     })
     const empty = buildModelsData({ locale: 'en-US', plan: 'unknown', loading: true, autoSync: false })
     assert.equal(empty.plan, 'goat')
@@ -213,6 +222,11 @@ describe('dsh-go native usage surfaces', () => {
     assert.equal(empty.summary, 'No model inventory yet. Run a sync first.')
     assert.equal(empty.sync, 'Automatic sync is off. You can publish models manually.')
     assert.match(empty.notice, /Reading tier/)
+    const go = buildModelsData({ locale: 'zh-CN', plan: 'go', go: { visible: true, needsConsent: true, allowed: false, registered: false, modelCatalogReady: true } })
+    assert.equal(go.plan, 'go')
+    assert.equal(go.current, '当前档位：GO')
+    assert.match(go.goStatus, /检测到 Go 订阅，需同意后启用/)
+    assert.match(go.goHint, /非官方实验兼容/)
   })
 
   it('publishes from the tier hub, reports sanitized failures and keeps the last readable tier', async () => {
@@ -253,7 +267,7 @@ describe('dsh-go native usage surfaces', () => {
     assert.throws(() => hub.subscribe(() => {}, 'zh-CN'), /disposed/)
   })
 
-  it('builds a localized native form that saves an API key and keeps all four steps inside dsh-go', () => {
+  it('builds a localized native form that saves an API key and keeps all five steps inside dsh-go', () => {
     for (const locale of ['zh-CN', 'en-US']) {
       const view = dshGoGuideView({}, { locale })
       assert.equal(view.v, 2)
@@ -269,7 +283,7 @@ describe('dsh-go native usage surfaces', () => {
       assert.equal(field.maxLength, 2000)
       assert.equal(hint.type, 'text')
       assert.equal(list.type, 'list')
-      assert.equal(list.items.length, 4)
+      assert.equal(list.items.length, 5)
       assert.equal(list.items[0].trailing.$, 'data.step1')
       assert.equal(list.items[1].trailing.$, 'data.plan')
       assert.deepEqual(actions.items.map((item) => [item.action, item.icon]), [['models', 'robot'], ['refresh', 'refresh']])
@@ -277,10 +291,10 @@ describe('dsh-go native usage surfaces', () => {
     assert.match(dshGoGuideView({}, { locale: 'zh-CN' }).children[4].items[0].title, /连接 Command Code 账户/)
     assert.match(dshGoGuideView({}, { locale: 'en-US' }).children[4].items[0].title, /Connect your Command Code account/)
     const zhSteps = dshGoGuideView({}, { locale: 'zh-CN' }).children[4].items
-    assert.match(zhSteps[1].subtitle, /模型与档位/)
+    assert.match(zhSteps[1].subtitle, /Go.*模型与档位/)
     assert.match(zhSteps[2].subtitle, /模型与档位/)
-    assert.match(zhSteps[3].subtitle, /打开模型页/)
-    assert.doesNotMatch(zhSteps.map((item) => item.subtitle).join(' '), /网页版|概览|「模型」里/)
+    assert.match(zhSteps[3].subtitle, /Web\/桌面版设置/)
+    assert.match(zhSteps[4].subtitle, /模型选择器/)
     assert.equal(dshGoGuideView({}, { locale: 'zh-CN' }).children[2].label, 'API 密钥')
     assert.equal(dshGoGuideView({}, { locale: 'en-US' }).children[2].label, 'API key')
   })
@@ -661,5 +675,61 @@ describe('dsh-go native usage surfaces', () => {
     registered.effects.forEach((dispose) => dispose())
     assert.equal(hub.subscriberCount, 0)
     assert.equal(models.subscriberCount, 0)
+  })
+
+  it('surfaces peak/off-peak pricing and local windows in native usage panel and strip', () => {
+    const peak = {
+      isPeak: true, nextPeakChangeAt: NOW + 45 * 60 * 1000,
+      windows: '01–04 & 06–10 UTC, Mon–Fri',
+    }
+    const panel = buildPanelData({ report: sampleReport(), locale: 'zh-CN', now: NOW, peak })
+    assert.match(panel.peakSummary, /^高峰 · 高峰时段：\d{2}:\d{2}–\d{2}:\d{2} & \d{2}:\d{2}–\d{2}:\d{2}/)
+    assert.match(panel.peakSummary, /本地时间/)
+    assert.doesNotMatch(panel.peakSummary, /01–04 & 06–10 UTC/)
+    const strip = buildStripData({ report: sampleReport(), locale: 'zh-CN', peak })
+    assert.equal(strip.text.startsWith('峰 '), true)
+    assert.ok(charCount(strip.text) <= DSH_GO_STRIP_MAX_CHARS)
+    const english = buildPanelData({ report: sampleReport(), locale: 'en-US', now: NOW, peak: { ...peak, isPeak: false } })
+    assert.match(english.peakSummary, /^Off-peak · Peak window: \d{2}:\d{2}/)
+    assert.match(english.peakSummary, /local time/)
+    assert.equal(buildStripData({ report: sampleReport(), locale: 'en-US', peak: { ...peak, isPeak: false } }).text.startsWith('O '), true)
+  })
+
+  it('supports explicit Go consent, model pricing summary and price rows in the native model hub', async () => {
+    let go = { visible: true, allowed: false, registered: false, needsConsent: true, killSwitch: false, modelCatalogReady: true }
+    let enableCalls = 0
+    let disableCalls = 0
+    const hub = createDshGoModelsHub({
+      getModelState: async () => ({
+        plan: 'go', hasInventory: true, selectedCount: 7, publishedCount: 7, autoSync: true, go,
+        priceModels: [{ name: 'DeepSeek V4.1 Flash 1214 (latest)', contextWindow: 1_000_000, intelligenceIndex: 40.6, input: 0.15, output: 0.6, cacheRead: 0.003 }],
+      }),
+      setPlan: async () => {},
+      publishModels: async () => ({ selectedCount: 7, publishedCount: 7 }),
+      enableGo: async (accepted) => {
+        enableCalls += 1
+        assert.equal(accepted, true)
+        go = { ...go, allowed: true, registered: true, needsConsent: false }
+      },
+      disableGo: async () => {
+        disableCalls += 1
+        go = { ...go, allowed: false, registered: false, needsConsent: true }
+      },
+    })
+    const values = []
+    const stop = hub.subscribe((value) => values.push(value), 'zh-CN')
+    await until(() => values.at(-1).current === '当前档位：GO')
+    assert.match(values.at(-1).goStatus, /检测到 Go 订阅，需同意后启用/)
+    assert.match(values.at(-1).goHint, /非官方实验兼容/)
+    assert.match(values.at(-1).priceSummary, /DeepSeek V4\.1 Flash 1214 \(latest\).*1M.*40\.6.*\$0\.15\/\$0\.60\/\$0\.003/)
+    assert.equal(await hub.enableGo('zh-CN'), true)
+    assert.equal(enableCalls, 1)
+    assert.match(values.at(-1).goStatus, /Go 实验适配器已启用/)
+    assert.equal(values.at(-1).goEnabled, true)
+    assert.equal(await hub.disableGo('zh-CN'), true)
+    assert.equal(disableCalls, 1)
+    assert.match(values.at(-1).goStatus, /检测到 Go 订阅，需同意后启用/)
+    stop()
+    hub.dispose()
   })
 })

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 import { apply, Config, PLUGIN_VERSION } from '../lib/index.js'
 import { GO_PROVIDER_ID } from '../lib/go-provider.js'
+import { goProviderModels } from '../lib/go-models.js'
 
 const mounted = []
 const nativeFetch = globalThis.fetch
@@ -12,13 +13,20 @@ afterEach(async () => {
 })
 function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-key' }) }, services = {}) {
   const config = { plan: 'goat', autoSync: false, ...extra }
-  const providers = {}, effects = [], routes = []
+  const webConfig = structuredClone(services.webConfig ?? {})
+  const providers = {}, effects = [], routes = [], listeners = []
   let revision = 0
   const settings = {
-    describe() { return [{ ns: 'commandcode', revision, value: config }, { ns: 'llm-pi-ai', revision, value: { providers } }] },
+    describe() {
+      return [
+        { ns: 'commandcode', revision, value: config },
+        { ns: 'llm-pi-ai', revision, value: { providers } },
+        { ns: 'web', revision, value: webConfig },
+      ]
+    },
     async mutate(ns, ops, expected) {
       assert.equal(expected, revision)
-      const next = structuredClone(ns === 'llm-pi-ai' ? { providers } : config)
+      const next = structuredClone(ns === 'llm-pi-ai' ? { providers } : ns === 'web' ? webConfig : config)
       for (const op of ops) {
         let parent = next
         for (const key of op.path.slice(0, -1)) parent = parent[key] ??= {}
@@ -26,6 +34,7 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
         else parent[op.path.at(-1)] = structuredClone(op.value)
       }
       if (ns === 'llm-pi-ai') { for (const key of Object.keys(providers)) delete providers[key]; Object.assign(providers, next.providers) }
+      else if (ns === 'web') { for (const key of Object.keys(webConfig)) delete webConfig[key]; Object.assign(webConfig, next) }
       else { Config(next); for (const key of Object.keys(config)) delete config[key]; Object.assign(config, next) }
       revision++
     },
@@ -33,12 +42,13 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
   const ctx = { ...services, settings, webServer: { register(route) { routes.push(route); return () => {} } },
     credentials, logger: { info() {}, warn() {} },
     fiber: { entry: { options: { id: 'commandcode' } } },
-    get(name) { return this[name] }, on() {},
+    get(name) { return this[name] },
+    on(name, listener, options) { listeners.push({ name, listener, options }); return () => {} },
     inject(names, fn) { if (names.every((name) => this[name])) fn(this) },
     effect(fn) { const dispose = fn(); effects.push(dispose); return dispose },
   }
   apply(ctx, config)
-  const host = { config, providers, dispose() { for (const fn of [...effects].reverse()) fn?.() },
+  const host = { config, webConfig, providers, listeners, dispose() { for (const fn of [...effects].reverse()) fn?.() },
     async call(path, body = {}) {
       let result
       const route = routes.find((route) => route.path.endsWith(path))
@@ -54,6 +64,17 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
 const models = [{ id: 'vendor/a', context_length: 100000, supported_endpoints: ['/chat/completions'] },
   { id: 'vendor/b', context_length: 200000, supported_endpoints: ['/chat/completions'] }]
 const entries = models.map((model) => ({ slug: model.id.replace('/', '-'), id: model.id, name: model.id, minPlanName: 'GOAT', vision: true, reasoning: true }))
+function fakeSessionAgent({ id = 'session-1', status = 'idle', provider, model = 'deepseek/deepseek-v4.1-flash', reasoningEffort } = {}) {
+  let current = provider ? { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) } : null
+  const selected = []
+  return {
+    id, status, session: { id }, selected,
+    model: {
+      current: () => current === null ? undefined : { ...current },
+      select: (next) => { selected.push({ ...next }); current = { ...next } },
+    },
+  }
+}
 async function upstream(task, { list = () => models, entries: catalogEntries = entries, credits, subscription } = {}) {
   const previous = fetch, calls = []
   globalThis.fetch = async (url, init) => {
@@ -205,6 +226,146 @@ describe('0.8 management host actions', () => {
       assert.equal(described.targets.go.models, 70)
       assert.equal(described.targets.openai, undefined)
     }, { subscription: () => 'individual-go' })
+  })
+
+  it('retargets the default model from a stale standard route to the Go adapter and prunes old routes as soon as enable succeeds', async () => {
+    let planId = 'individual-goat'
+    let selection = { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash' }
+    const savedSelections = []
+    const agentDefaultModel = {
+      currentSelection: () => selection,
+      saveSelection: async (next) => { selection = next; savedSelections.push(next) },
+    }
+    const llm = { registerAdapter() { return () => {} } }
+    const host = mount({ plan: 'goat', autoSync: false, pruneOtherPlans: true }, undefined, { llm, agentDefaultModel })
+    await upstream(async () => {
+      const seeded = await host.call('/sync')
+      assert.equal(seeded.ok, true)
+      assert.ok(host.providers['commandcode-goat-autosync'], 'seed a stale GOAT route before switching to Go')
+      planId = 'individual-go'
+      host.config.plan = 'go'
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.ok, true)
+      assert.equal(enabled.value.go.registered, true)
+      assert.equal(savedSelections.length, 1)
+      assert.equal(savedSelections[0].provider, GO_PROVIDER_ID)
+      assert.ok(goProviderModels().some((model) => model.id === savedSelections[0].model))
+      assert.equal(host.providers['commandcode-goat-autosync'], undefined, 'stale official route is removed as soon as Go is enabled')
+
+      const synced = await host.call('/sync')
+      assert.equal(synced.ok, true)
+      assert.equal(host.providers['commandcode-goat-autosync'], undefined, 'stale official route is removed for the Go tier')
+    }, { subscription: () => planId })
+  })
+
+  it('migrates live sessions from stale generated routes to the Go provider when Go is enabled', async () => {
+    const llm = { registerAdapter() { return () => {} } }
+    const stale = fakeSessionAgent({ id: 'stale', provider: 'commandcode-goat-autosync' })
+    const unrelated = fakeSessionAgent({ id: 'unrelated', provider: 'deepseek', model: 'deepseek-chat' })
+    const running = fakeSessionAgent({ id: 'running', status: 'running', provider: 'commandcode-goat-autosync' })
+    const alreadyGo = fakeSessionAgent({ id: 'already-go', provider: GO_PROVIDER_ID })
+    const agents = { list: () => [stale, unrelated, running, alreadyGo] }
+    const agentDefaultModel = {
+      currentSelection: () => ({ provider: GO_PROVIDER_ID, model: 'deepseek/deepseek-v4.1-flash' }),
+      saveSelection: async () => {},
+    }
+    const host = mount({ plan: 'go', autoSync: false }, undefined, { llm, agents, agentDefaultModel })
+    await upstream(async () => {
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.ok, true)
+      assert.equal(enabled.value.go.registered, true)
+    }, { subscription: () => 'individual-go' })
+
+    assert.equal(stale.model.current().provider, GO_PROVIDER_ID)
+    assert.equal(stale.model.current().model, 'deepseek/deepseek-v4.1-flash')
+    assert.deepEqual(stale.selected, [{ provider: GO_PROVIDER_ID, model: 'deepseek/deepseek-v4.1-flash' }])
+    assert.equal(unrelated.model.current().provider, 'deepseek', 'an unrelated user provider is never touched')
+    assert.equal(unrelated.selected.length, 0)
+    assert.equal(running.model.current().provider, 'commandcode-goat-autosync', 'a running turn is not modified mid-flight')
+    assert.equal(running.selected.length, 0)
+    assert.equal(alreadyGo.selected.length, 0)
+  })
+
+  it('migrates resumed sessions and running sessions on idle through the global agent events, gated by Go opt-in', async () => {
+    const llm = { registerAdapter() { return () => {} } }
+    const agents = { list: () => [] }
+    const agentDefaultModel = {
+      currentSelection: () => ({ provider: GO_PROVIDER_ID, model: 'deepseek/deepseek-v4.1-flash' }),
+      saveSelection: async () => {},
+    }
+    const host = mount({ plan: 'go', autoSync: false }, undefined, { llm, agents, agentDefaultModel })
+    const created = host.listeners.find((entry) => entry.name === 'agent/created')
+    const status = host.listeners.find((entry) => entry.name === 'agent/status' && entry.options?.global === true)
+    assert.ok(created && status, 'the plugin listens for agent lifecycle events')
+    assert.equal(created.options?.global, true)
+    assert.equal(status.options?.global, true)
+
+    const beforeConsent = fakeSessionAgent({ id: 'before-consent', provider: 'commandcode-goat-autosync' })
+    await created.listener({ agent: beforeConsent })
+    assert.equal(beforeConsent.model.current().provider, 'commandcode-goat-autosync', 'no migration before Go consent is enabled')
+
+    await upstream(async () => {
+      await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+    }, { subscription: () => 'individual-go' })
+
+    const resumed = fakeSessionAgent({ id: 'resumed', provider: 'commandcode-goat-autosync' })
+    await created.listener({ agent: resumed })
+    assert.equal(resumed.model.current().provider, GO_PROVIDER_ID)
+    assert.equal(resumed.selected.length, 1)
+
+    const running = fakeSessionAgent({ id: 'running', status: 'running', provider: 'commandcode-goat-autosync' })
+    status.listener({ agent: running, status: 'idle' })
+    assert.equal(running.model.current().provider, 'commandcode-goat-autosync')
+    running.status = 'idle'
+    status.listener({ agent: running, status: 'idle' })
+    for (let tick = 0; tick < 4; tick++) await new Promise(setImmediate)
+    assert.equal(running.model.current().provider, GO_PROVIDER_ID)
+    assert.equal(running.selected.length, 1)
+  })
+
+  it('stores a pool account API key through the bridge without echoing the secret', async () => {
+    const writes = []
+    const credentials = {
+      resolve: async () => ({ value: 'sk-main' }),
+      describe: async () => ({ writable: true }),
+      set: async (ref, value) => { writes.push({ ref, value }) },
+      unset: async () => {},
+    }
+    const llm = { registerAdapter() { return () => {} }, stream() { throw new Error('not used') } }
+    const host = mount({ plan: 'goat', autoSync: false }, credentials, { llm, credentials })
+    const saved = await host.call('/manage', {
+      action: 'account-pool', op: 'save-credential', credentialRef: 'CC_KEY_EXTRA', apiKey: 'sk-extra-secret',
+    })
+    assert.equal(saved.ok, true)
+    assert.deepEqual(writes, [{ ref: 'CC_KEY_EXTRA', value: 'sk-extra-secret' }])
+    assert.equal(JSON.stringify(saved).includes('sk-extra-secret'), false)
+    assert.equal(saved.value.multiAccount.enabled, false)
+
+    const invalid = await host.call('/manage', {
+      action: 'account-pool', op: 'save-credential', credentialRef: 'not a ref', apiKey: 'sk-other',
+    })
+    assert.equal(invalid.ok, false)
+    assert.equal(invalid.code, 'credentials-invalid-ref')
+  })
+
+  it('automatically aligns the configured tier with a confirmed account subscription and ignores unconfirmed ones', async () => {
+    let planId = 'individual-pro'
+    const host = mount({ plan: 'goat', autoSync: false })
+    await upstream(async () => {
+      const first = await host.call('/usage')
+      assert.equal(first.ok, true)
+      assert.equal(host.config.plan, 'pro', 'a Pro subscription switches the configured plan away from the default GOAT')
+      assert.equal((await host.call('/describe')).value.plan, 'pro')
+
+      planId = 'individual-go'
+      await host.call('/usage')
+      assert.equal(host.config.plan, 'go', 'a Go subscription selects the experimental Go tier automatically')
+      assert.equal((await host.call('/describe')).value.plan, 'go')
+
+      planId = ''
+      await host.call('/usage')
+      assert.equal(host.config.plan, 'go', 'an unconfirmed subscription never overwrites the last confirmed tier')
+    }, { subscription: () => planId })
   })
 
   it('aggregates task usage through public sessionQuery while skipping side-chat subtrees and never returning prompt content', async () => {
@@ -758,36 +919,106 @@ describe('API key configuration through the host bridge', () => {
     })
   })
 
-  it('checks the official GitHub release through the authenticated management action without changing configuration', async () => {
-    const host = mount({ autoSync: false, plan: 'goat' })
-    const before = globalThis.fetch
-    const calls = []
-    const releaseUrl = 'https://github.com/Plocr/dsh-commandcode/releases/tag/v99.0.0'
-    globalThis.fetch = async (url, init) => {
-      calls.push({ url: String(url), init })
-      return {
-        ok: true, status: 200,
-        json: async () => ({
-          tag_name: 'v99.0.0', name: 'Future release', html_url: releaseUrl,
-          published_at: '2026-12-27T13:00:00Z', prerelease: false, body: 'NOT FOR THE UI',
-          assets: [{ browser_download_url: 'https://github.com/Plocr/dsh-commandcode/releases/download/v99.0.0/dsh-commandcode-99.0.0.tgz' }],
-        }),
+  it('detects the account tier from a newly saved key before auto-syncing', async () => {
+    const store = credentialStore(undefined)
+    const host = mount({ targetApiKeyEnv: ENV, autoSync: true, plan: 'goat' }, store)
+    await upstream(async () => {
+      const saved = await host.call('/manage', { action: 'api-key', op: 'save', apiKey: 'sk-pro-key-2468' })
+      assert.equal(saved.ok, true)
+      for (let turn = 0; turn < 100 && host.providers['commandcode-pro-autosync'] === undefined; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5))
       }
-    }
-    try {
-      const answer = await host.call('/manage', { action: 'check-update' })
-      assert.equal(answer.ok, true)
-      assert.equal(answer.value.status, 'update-available')
-      assert.equal(answer.value.currentVersion, PLUGIN_VERSION)
-      assert.equal(answer.value.latestVersion, '99.0.0')
-      assert.equal(answer.value.releaseUrl, releaseUrl)
-      assert.equal(JSON.stringify(answer).includes('NOT FOR THE UI'), false)
-      assert.equal(calls.length, 1)
-      assert.equal(calls[0].url, 'https://api.github.com/repos/Plocr/dsh-commandcode/releases/latest')
-      assert.equal(calls[0].init.method, 'GET')
-      assert.equal(calls[0].init.headers.Authorization, undefined)
-    } finally {
-      globalThis.fetch = before
-    }
+      assert.equal(host.config.plan, 'pro', 'the saved key identified the Pro plan before syncing')
+      assert.ok(host.providers['commandcode-pro-autosync'], 'the Pro route was published without a manual tier switch')
+      assert.equal(host.providers['commandcode-goat-autosync'], undefined, 'the pre-detection default GOAT route was not written')
+    }, { subscription: () => 'individual-pro' })
   })
+
+  it('clears an orphaned commandcode search selection on Go and lets the user enable and switch providers', async () => {
+    const web = fakeSearchWeb({
+      'deepseek-search-api': { available: () => true },
+      'deepseek-official': { available: () => true },
+    })
+    const host = mount({ plan: 'go', autoSync: false, webSearch: false }, undefined, {
+      web, webConfig: { searchProvider: 'commandcode' },
+    })
+    await waitFor(() => host.webConfig.searchProvider === undefined, 'startup releases the orphaned search selection when webSearch is off')
+    let response = await host.call('/manage', { action: 'web-search', op: 'status' })
+    assert.equal(response.ok, true, JSON.stringify(response))
+    assert.equal(response.value.search.enabled, false)
+    assert.equal(response.value.search.rawWebSearch, false)
+    assert.equal(response.value.search.configured, undefined)
+    assert.equal(response.value.search.providers.find((entry) => entry.id === 'commandcode').available, false)
+
+    response = await host.call('/manage', { action: 'web-search', op: 'set-provider', provider: 'commandcode' })
+    assert.equal(response.ok, true, JSON.stringify(response))
+    assert.equal(host.config.webSearch, true)
+    assert.equal(host.webConfig.searchProvider, 'commandcode')
+    assert.equal(response.value.search.enabled, true)
+    assert.equal(response.value.search.providers.find((entry) => entry.id === 'commandcode').available, true)
+
+    response = await host.call('/manage', { action: 'web-search', op: 'set-provider', provider: 'deepseek-search-api' })
+    assert.equal(response.ok, true, JSON.stringify(response))
+    assert.equal(host.config.webSearch, false)
+    assert.equal(response.value.search.configured, 'deepseek-search-api')
+    assert.equal(response.value.search.enabled, false)
+    assert.equal(host.webConfig.searchProvider, 'deepseek-search-api')
+
+    response = await host.call('/manage', { action: 'web-search', op: 'set-provider', provider: '' })
+    assert.equal(response.value.search.configured, undefined)
+    assert.equal(host.webConfig.searchProvider, undefined)
+  })
+
+  it('enables Command Code search and switches to another provider cleanly', async () => {
+    const web = fakeSearchWeb({
+      'deepseek-search-api': { available: () => true },
+      'deepseek-official': { available: () => true },
+    })
+    const host = mount({ plan: 'goat', autoSync: false, webSearch: false }, undefined, {
+      web, webConfig: { searchProvider: 'commandcode' },
+    })
+    await waitFor(() => host.webConfig.searchProvider === undefined, 'startup clears an orphaned commandcode selection')
+    let response = await host.call('/manage', { action: 'web-search', op: 'set-provider', provider: 'commandcode' })
+    assert.equal(response.ok, true)
+    assert.equal(host.config.webSearch, true)
+    assert.equal(host.webConfig.searchProvider, 'commandcode')
+    assert.equal(response.value.search.enabled, true)
+    assert.equal(response.value.search.providers.find((entry) => entry.id === 'commandcode').available, true)
+
+    response = await host.call('/manage', { action: 'web-search', op: 'set-provider', provider: 'deepseek-official' })
+    assert.equal(response.ok, true)
+    assert.equal(host.config.webSearch, false)
+    assert.equal(host.webConfig.searchProvider, 'deepseek-official')
+    assert.equal(response.value.search.enabled, false)
+    assert.equal(response.value.search.configured, 'deepseek-official')
+  })
+
 })
+
+function fakeSearchWeb(extra = {}) {
+  const searchProviders = new Map(Object.entries(extra))
+  return {
+    searchProviders,
+    registerSearchProvider(provider) {
+      searchProviders.set(provider.id, provider)
+      return () => { searchProviders.delete(provider.id) }
+    },
+    listProviders() {
+      return {
+        search: [...searchProviders.entries()].map(([id, provider]) => ({
+          id,
+          ...(typeof provider.title === 'string' ? { title: provider.title } : {}),
+        })),
+        fetch: [],
+      }
+    },
+  }
+}
+
+async function waitFor(check, message) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (check()) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.fail(message)
+}

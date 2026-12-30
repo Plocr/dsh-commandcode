@@ -62,10 +62,7 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 
 ### 13. 「检查更新」会自动升级吗？
 
-分两条路径：
-
-- **「检查更新」**只读取 `Plocr/dsh-commandcode` 的最新正式 GitHub Release，做 SemVer 比较并展示结果，不下载、不安装、不重写配置、不重启，也不使用 GitHub 凭据。GitHub/tgz 安装仍然靠它检查、再手动替换发行包（它是只读后备）。
-- 设置页另有**「宿主插件管理更新」**：仅对**可写的 npm Registry 安装**可用，向 DSH 宿主的 `pluginManager` 查询可更新版本；你选定版本并点击「通过宿主更新到 v…」后，由宿主替换，失败时恢复旧版本并给出摘要。GitHub、tarball、本地包会显示「不是 npm Registry 安装」，不会假装能一键更新。0.16.0 已具备真实 npm Registry 安装来源，但真实宿主 `updateBundle` 的 npm 端到端验收仍需单独记录。
+设置页的**「插件更新」**只有一个官方路径：点击「检查更新」向 DSH 宿主的 `pluginManager.listVersions` 查询最新版本；发现可更新版本后点击「更新到 vX」，由宿主 `updateBundle` 从 npm 安装并替换，失败时自动恢复旧版本并给出摘要。GitHub/tgz 等非 npm Registry 安装会明确提示不能在此自动更新，请到 DSH 插件管理更新或重新安装 npm 包。0.16.2 起已移除旧的 GitHub Release 只读检查与版本下拉。
 
 ### 14. 需要什么 Node 与 DSH 版本？
 
@@ -83,7 +80,7 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 
 ### 17. 联网搜索默认开启吗？
 
-不默认开启（`webSearch: false`）。开启后 `web_search` 使用同一个 Command Code 账户与 Key，按上游规则计入该账户用量/限额。`commandcode_usage` 工具默认注册（`enableUsageTool: true`），模型调用它只会读取账户汇总，不发送模型请求，但仍以同一凭据访问账户端点。
+不默认开启（`webSearch: false`）。开启后 `web_search` 使用当前 Command Code 账户与 Key，按上游规则计入该账户用量/限额；该设置在各档位行为一致，是否可用以实际调用结果为准。当 `webSearch` 关闭时，profile 中残留的 `web.searchProvider: commandcode` 会在启动/释放时自动清除，避免报 configured provider unavailable；可在新手引导第 4 步或 DSH 搜索设置中替换为其他可用提供方（例如 DeepSeek 服务端搜索或 DeepSeek Search API）或自动选择。若设置了 `DSH_WEB_SEARCH_PROVIDER=commandcode` 环境变量，需要自行移除并重启 DSH。`commandcode_usage` 工具默认注册（`enableUsageTool: true`），模型调用它只会读取账户汇总，不发送模型请求，但仍以同一凭据访问账户端点。
 
 ### 18. 为什么模型数量比官网少？
 
@@ -94,7 +91,7 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 逐项说明：
 
 - **ZDR**：**已接入**，默认关闭，详见下方第 22 问。
-- **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**仍无账号池 UI、仅支持首选协议 profile、未用两个真实账号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
+- **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**设置页账号池 UI 已接入（Go 档每账号独立 commandcode-go adapter，支持只写 API Key）；仍仅支持首选协议 profile、未做双真实账号网关换号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
 - **Go 档位实验兼容**：守门/同意/kill switch、`commandcode-go` runtime/adapter、设置页同意 UI 已接线；官方匿名目录端点筛出 70 个 Go 模型并冻结为快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）只读分类与 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均通过 HTTP 200，NDJSON→StreamChunk/usage/finish 映射已验证。仍默认关闭且需显式同意；未测纯文本 text-delta、取消/超时、错误体、图片、长输出续跑、多轮 tool-result 回传与真实宿主 retry-coordinator；旧 GOAT 账户仍判非 Go（见第 3 问与 [go-provider](design/go-provider.md)）。
 - **成本/模型分析**：0.16.0 已包含 byDay/byTurn/byHour 汇总、显式 opt-in 的 byMinute（post-0.16 工作树已接线 `lib/index.js`/bridge/客户端请求并加 1440 行上限）、UTC 日期范围、范围 CSV 与面板明细、失败/重试/未上报调用事件、价格证据/新鲜度/14 天提示和条件性 `deal.expiresAt`；post-0.16 工作树补上可选后台价格快照刷新（`pricingRefreshEnabled`，默认关）；仍缺账户维度、真实延迟/TTFB、实际账单与节假日/特殊价格规则。
 - **TUI**：0.16.0 包含只读 `commandcode-tui`（env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试通过）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做。

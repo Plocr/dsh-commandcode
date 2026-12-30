@@ -275,7 +275,8 @@ describe('makeBridgeRoutes', () => {
     assert.ok(go, 'Go is selectable through the experimental compatibility provider')
     assert.equal(go.title, 'Go')
     assert.equal(go.docURL, 'https://commandcode.ai/docs/plans/go')
-    assert.deepEqual(go.variants, [], 'no price or quota is invented for Go')
+    assert.deepEqual(go.variants, [{ label: 'Go', fiveHour: 3, weekly: 6, monthly: 10 }],
+      'the live Go quota limits are stated without inventing a price')
     assert.equal(go.selected, false)
     assert.deepEqual(value.stale, [{ key: 'commandcode-go-autosync', plan: 'go', slot: 'openai', models: 69 }])
   })

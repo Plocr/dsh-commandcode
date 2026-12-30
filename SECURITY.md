@@ -15,7 +15,7 @@
 **请通过 GitHub Security Advisory 私下报告**：
 
 - 打开 <https://github.com/Plocr/dsh-commandcode/security/advisories/new>（仓库 **Security → Advisories → Report a vulnerability**），填写复现、影响与受影响版本。
-- 如果无法使用 GitHub，可发送邮件至 **`[SECURITY_EMAIL]`**（维护者在发布前替换为真实私密邮箱；本文不填写虚构地址）。
+- 如果暂时无法使用 GitHub Security Advisory，请先通过仓库 Issue/Discussion 只发送“需要私下安全联系”的说明，不要包含任何漏洞细节、复现步骤或 PoC；维护者会提供私密渠道。无需公开个人邮箱。
 
 请不要先开公开 issue、讨论区或 PR 透露漏洞细节或 PoC。请在修复发布并协调后再公开。
 
@@ -45,6 +45,6 @@
 - **宿主插件管理更新**：仅由用户在设置页触发，经 DSH `pluginManager` 对**可写的 npm Registry 安装**查询/替换；插件不直接安装包，结果只返回脱敏状态/摘要（不返回安装日志、原始诊断、token 或密钥）；GitHub/tgz 安装明确显示不是 npm Registry 安装并继续使用 GitHub Releases 只读检查。详见 [docs/design/host-updates.md](docs/design/host-updates.md)。
 - **隐私**：插件不上传遥测或分析数据给作者；详见 [docs/privacy.md](docs/privacy.md)。
 - **按设计而非漏洞**：插件需要在本地 DSH 进程中使用凭据访问 Command Code；浏览器授权要求同机回环，不支持远程回环；GitHub Releases 检查为只读，不自动下载或执行发布资产；一键替换只发生在用户确认且宿主支持的可写 npm Registry 安装上。公开仓库中的示例 Key 必须为占位符；测试只用合成凭据。
-- **未接线模块**：`lib/account-pool.js` 与 `lib/go-compatibility.js` 是未接入请求路径的基础模块；Go 模块不联网且默认关闭，不构成已发布的 Go 运行时能力；若报告相关问题请说明是模块级还是集成路径。
+- **多账户与 Go 兼容**：多账户与 Go 实验兼容已接入运行时但默认关闭；Go 使用独立 `commandcode-go` 适配器并需显式同意，共享的上下文保护/ZDR 策略已同步到该适配器。若报告相关问题请说明涉及标准 `pi-ai` 路由还是 Go 适配器路径。
 
 相关文档：[docs/privacy.md](docs/privacy.md) · [docs/compatibility.md](docs/compatibility.md) · [CONTRIBUTING.md](CONTRIBUTING.md)

@@ -14,6 +14,7 @@ import {
   clampResults,
   makeSearchProvider,
   makeSelectionController,
+  writeSearchProviderSelection,
   mapSearchPayload,
 } from '../lib/search.js'
 import { COMMAND_CODE_CLI_VERSION } from '../lib/usage.js'
@@ -397,7 +398,7 @@ describe('makeSelectionController', () => {
     assert.equal(settings.value.searchProvider, 'deepseek-official')
   })
 
-  it('is idempotent while it already owns the selection, and never deletes a choice it did not make', async () => {
+  it('is idempotent while it already owns the selection, and clears an orphaned commandcode selection on release', async () => {
     const { settings, state } = webSettings({ searchProvider: SEARCH_PROVIDER_ID })
     const select = makeSelectionController(settings)
     await select(true)
@@ -405,8 +406,31 @@ describe('makeSelectionController', () => {
     assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
     assert.equal(state.mutations.length, 0, 'the deployment had already selected this provider')
     await select(false)
-    assert.equal(settings.value.searchProvider, SEARCH_PROVIDER_ID)
-    assert.equal(state.mutations.length, 0)
+    assert.equal('searchProvider' in settings.value, false,
+      'an unusable commandcode value with no live owner is cleared so DSH can auto-select')
+    assert.equal(state.mutations.length, 1)
+    assert.equal(state.mutations[0].ops[0].op, 'unset')
+  })
+
+  it('clears an orphaned commandcode provider on startup even when search is disabled', async () => {
+    const { settings, state } = webSettings({ searchProvider: SEARCH_PROVIDER_ID })
+    const select = makeSelectionController(settings)
+    await select(false)
+    assert.equal('searchProvider' in settings.value, false)
+    assert.equal(state.mutations.length, 1)
+    assert.deepEqual(state.mutations[0].ops, [{ op: 'unset', path: ['searchProvider'] }])
+  })
+
+  it('writes an explicitly chosen provider and clears it back to automatic selection', async () => {
+    const { settings, state } = webSettings({ searchProvider: SEARCH_PROVIDER_ID })
+    await writeSearchProviderSelection(settings, 'deepseek-search-api')
+    assert.equal(settings.value.searchProvider, 'deepseek-search-api')
+    await writeSearchProviderSelection(settings, 'deepseek-search-api')
+    assert.equal(state.mutations.length, 1, 'writing the same provider is a no-op')
+    await writeSearchProviderSelection(settings, '')
+    assert.equal('searchProvider' in settings.value, false)
+    assert.equal(state.mutations.length, 2)
+    assert.equal(state.mutations[1].ops[0].op, 'unset')
   })
 
   it('does not clobber a selection changed while it held the seat', async () => {

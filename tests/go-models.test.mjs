@@ -5,6 +5,7 @@ import {
   GO_PROVIDER_MODELS,
   GO_MODEL_SNAPSHOT,
   goProviderModels,
+  goProviderModelsWithCap,
   isGoModelCatalogReady,
 } from '../lib/go-models.js'
 import { createGoCompatibilityGuard } from '../lib/go-compatibility.js'
@@ -98,7 +99,7 @@ describe('verified Command Code Go model snapshot', () => {
     assert.equal(listed.length, 70)
     assert.equal(listed.every((model) => model.provider === GO_PROVIDER_ID), true)
     const listedDeepSeek = listed.find((model) => model.id === 'deepseek/deepseek-v4.1-flash')
-    assert.equal(listedDeepSeek.name, 'DeepSeek V4.1 Flash (latest)')
+    assert.equal(listedDeepSeek.name, 'DeepSeek V4.1 Flash 1214 (latest)')
     assert.equal(listedDeepSeek.contextWindow, 1_000_000)
     assert.equal(listedDeepSeek.maxTokens, undefined)
     assert.deepEqual(listedDeepSeek.inputModalities, ['text'])
@@ -149,6 +150,14 @@ describe('verified Command Code Go model snapshot', () => {
     assert.equal(chunks[0].reason.failure.code, 'GO_COMPAT_POLICY_DENIED')
     assert.equal(fetchCalls, 0)
     assert.equal(keyCalls, 0)
+  })
+
+  it('applies a shared context-window cap to a catalog view without changing the frozen snapshot', () => {
+    const capped = goProviderModelsWithCap(64_000)
+    assert.equal(capped.length, 70)
+    assert.equal(capped.every((model) => model.contextWindow <= 64_000), true)
+    assert.equal(goProviderModels()[0].contextWindow > 64_000, true, 'the frozen verified snapshot stays untouched')
+    assert.equal(goProviderModelsWithCap(0), GO_PROVIDER_MODELS, 'zero keeps upstream windows unchanged')
   })
 
   it('registers the Go runtime only after consent when the verified catalog provider is injected', async () => {

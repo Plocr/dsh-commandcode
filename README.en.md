@@ -48,7 +48,8 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 - An API key can come from an environment variable or the DSH credential store. Settings support verifying, replacing, and clearing it, as well as signing in through Command Code Studio in a browser.
 - Step 1 of the first-run Quick start accepts an API key directly or offers browser authorization; a successful save updates connection state and refreshes usage immediately without going to Settings. Reopen the walkthrough any time from Quick start in the header.
 - Browser sign-in obtains a new Command Code API key; it does not log you into DSH. If you already have a working key or environment variable, you do not need it. Choosing **Authorize in browser** creates a one-time callback bound to `127.0.0.1` with a random state value, tries to open your default browser, and keeps an **Open Command Code authorization** button in Settings as the manual fallback. The link stays valid for 15 minutes. Leaving Settings does not cancel it; returning resumes the attempt, and **Cancel sign-in** ends it explicitly.
-- The optional `web_search` and `commandcode_usage` tools share the same credential. Paid model calls are opt-in for diagnostics, and the confirmation text says when a test may consume quota.
+- The optional `web_search` and `commandcode_usage` tools share the same credential. `web_search` is off by default; once enabled it uses the current Command Code account on every tier, with actual availability determined by the call and DSH provider state. While `webSearch` is off, the plugin clears a stale `commandcode` search selection from the profile so DSH does not report an unavailable configured provider. Step 4 of Quick start and Settings let you replace it with another available DSH search provider (or Automatic) and adjust the dashboard style, quota visibility, and feature switches. **Settings switches apply immediately without a Save click.** Paid model calls are opt-in for diagnostics, and the confirmation text says when a test may consume quota.
+- Go uses the independent `commandcode-go` adapter: Settings only shows shared options that affect Go, while standard `pi-ai`-route-only model enablement, retries, reasoning presets, and endpoint fields are hidden; `maxContextWindow`, context protection, and the ZDR policy are synced to the Go adapter.
 
 **Connection recovery**
 
@@ -57,15 +58,15 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 
 **Plugin updates**
 
-- Settings has two update paths: registry-installed copies can ask the DSH host plugin manager for versions and update through the host, which replaces the package and restores the old version if that fails; the plugin may unload or reload during an update. GitHub/tarball installs are clearly reported as not registry-installed instead of pretending one-click update works.
-- **Check for updates** remains as a read-only GitHub Releases fallback: it compares SemVer and reports newer, latest, ahead, or failed outcomes with links to release notes and the package; it never downloads or overwrites anything.
-- Starting with 0.16.0 the npm package is **`@plocr/dsh-commandcode`**, published under the `@plocr` scope owned by Plocr. npm installs can use host plugin-manager updates; GitHub/tarball installs keep the read-only check and manual upgrade path.
+- Settings has one **Plugin updates** entry: registry-installed copies use DSH's official `pluginManager` to check and install the latest compatible version; clicking Update delegates replacement to the host and restores the old version on failure. The plugin may unload or reload during the update.
+- There is no separate read-only GitHub Release check or version dropdown; GitHub/tarball and other non-npm installs are told to update from DSH plugin management or reinstall the npm package.
+- Starting with 0.16.0 the npm package is **`@plocr/dsh-commandcode`**, published under the `@plocr` scope owned by Plocr; npm installs can update directly from Settings.
 
 **Mobile (dsh-go)**
 
-- The same package contributes a native status strip, a **Command Code usage** panel, a **Models & tier** panel, and a **Quick start** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client.
+- The same package contributes a native status strip, a **Command Code usage** panel, a **Models & tier** panel, and a **Quick start** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client. The strip and usage panel show peak/off-peak pricing with local windows; Models & tier provides the Go consent/enable flow, an official model-price summary (first 8 models), and a five-step guide.
 - **Plugin details primarily show usage**: the compact usage panel keeps three quota percentages, three quota-detail rows with reset countdowns, three period metrics (calls, tokens, cost/credits), and one footer line with update time and account state. Its only buttons are **Models & tier** and **Refresh usage**. The tutorial no longer occupies plugin details.
-- **Models and tiers work natively**: open **Models & tier** from the usage panel or guide to switch GOAT, Pro, or Max, tap **Sync / publish models** to run the existing sync and publish to DSH, or tap **Open models** to enter dsh-go's models page. None of the four guide steps send you to the web app.
+- **Models and tiers work natively**: open **Models & tier** from the usage panel or guide to choose Go / GOAT / Pro / Max (Go requires explicit consent and enable), tap **Sync / publish models** to run the existing sync and publish to DSH, or tap **Open models** to enter dsh-go's models page. The panel also shows an official price summary for the first 8 models (name, context, intelligence, input/output/cache read). Search, ZDR, multi-account and UI personalization remain managed through Web/Desktop settings.
 - **A saved key is written and cleared automatically**: the native **Quick start** panel is available from **All features** only. Step 1 accepts an API key and **Save key** directly. The host stores it in DSH credentials, clears the field, and refreshes account status and usage; it never echoes the key in panel data, plugin config, or exports. dsh-go native forms have no password field, so typing happens in a normal text field, a view-protocol limitation.
 - The plugin also declares dsh-go's standard `apiKey` (secret) and `targetApiKeyEnv` (credential-ref) configuration fields. The current Android dsh-go 2.3.3 build has a known upstream issue affecting native settings pages for all external plugins ([dsh-go issue #4015](https://github.com/ccch1mneyyy/dsh-Go/issues/4015)), which shows “not supported here”; this release does not depend on that page and accepts the key directly in the native Quick start panel. When the upstream issue is fixed, the plugin's Settings row will also expose the native API key form.
 - The native surfaces reuse the same Command Code account summary. They read only while a strip or panel is open, refresh at most once every 60 seconds, and coalesce requests from those surfaces. A failed read keeps the previous result and marks it stale; removing the API key stops showing old account data. DSH Desktop and Web UI and behavior are unchanged.
@@ -92,24 +93,24 @@ Screenshots of the segmented board, cycle gauges, first-run guide, and light Per
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.16.1**, adapted and verified against **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.16.2**, adapted and verified against **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
 
 Install from npm:
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
+dsh plugin --profile web add @plocr/dsh-commandcode@0.16.2
 ```
 
 Or install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.1
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.2
 ```
 
-Or download `plocr-dsh-commandcode-0.16.1.tgz` from the release and install it locally:
+Or download `plocr-dsh-commandcode-0.16.2.tgz` from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.1.tgz
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.2.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -119,13 +120,13 @@ When migrating from the unscoped `dsh-commandcode` package (0.15.0 or earlier), 
 ## Getting started
 
 1. Open **Command Code**: the first-run guide can connect with an API key or browser authorization right inside step 1. Settings can replace, verify, or clear the key later; `COMMANDCODE_API_KEY` works as an environment fallback.
-2. Pick Go, GOAT, Pro, or Max on the Overview tab. Go uses experimental compatibility: the account must be confirmed as Go and you must read the risk notice and explicitly consent under Settings → Go tier experimental compatibility (unofficial). GOAT / Pro / Max keep using the official Provider API.
+2. Saving and verifying an API key automatically detects the account plan (Go / GOAT / Pro / Max) and selects the matching tier; Overview shows “Detected automatically” and no manual switch is needed. Go uses experimental compatibility: the account must be confirmed as Go and you must read the risk notice and explicitly consent under Settings → Go tier experimental compatibility (unofficial). GOAT / Pro / Max keep using the official Provider API.
 3. Auto-sync is enabled by default. In Models, choose the models you want; after changing model selection or reasoning settings, click **Create / Update** to publish them to DSH.
 4. Return to a conversation and pick a Command Code model from the picker. The composer mini and sidebar card use their own visibility settings.
 
 ## Compatibility
 
-This release passed full host verification (real Chrome UI, 58 checks each) on **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1** in disposable profiles. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.16.1.md) and [changelog](CHANGELOG.md).
+This release is verified on **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1** in disposable profiles with the real Chrome UI. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.16.2.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.2 and 0.4.1-alpha.1 packages declare Node `^24.22.3 || >=26.13.1`; this release's host verification ran on Node **24.22.3**. For production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -148,7 +149,8 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md): DSH 0.4.0-rc.2 / 0.4.1-alpha.1 adaptation, Go tier selection, and client registration id fix
+- [RELEASE_NOTES_0.16.2.md](RELEASE_NOTES_0.16.2.md): automatic Go / GOAT / Pro / Max detection from the API key and tier switching
+- [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md): DSH 0.4.0-rc.2 / 0.4.1-alpha.1 adaptation, Go tier entry, and client registration id fix
 - [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md): scoped npm distribution, Go provider, multi-account, analytics, accessibility, verification, and upgrade notes
 - [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
 - [docs/compatibility.md](docs/compatibility.md): DSH / dsh-go compatibility matrix and verification scope

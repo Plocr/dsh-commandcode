@@ -16,6 +16,14 @@
 - 检查是否有复制空格/换行。插件会修剪首尾空白；含内部空白或不可见 ASCII 以外的字符会被拒绝。
 - 若账户端点不可达（`key-verify-network` / `key-verify-unavailable`），先排查网络/代理，再点「验证」。不要反复保存无效 Key：浏览器授权校验失败时会保留旧凭据。
 
+### Go 订阅对话时报「API 密钥无效或没有权限」（上游 403 `upgrade_required`）
+
+- Go 档位不支持官方 Provider API，旧版本/旧会话可能仍把默认模型指向 `commandcode-goat-autosync` 等标准路由；上游会返回 `403 upgrade_required`，DSH 统一显示成“API 密钥无效或没有权限”。
+- 0.16.2 起检测到 Go 订阅会自动弹出“检测到 Go 订阅”同意框，无需进入 Command Code 工作区或设置页。更新/重启 DSH 后在弹窗中勾选知情同意并点“同意并启用”（或到「设置 → Command Code → Go 档位实验兼容」启用），宿主会把默认模型切到实验 `commandcode-go` 适配器并清理旧档位路由（受 `pruneOtherPlans` 与 kill switch 约束）。
+- 新对话会使用切换后的默认模型；已打开的旧会话和后续恢复的会话也会通过 DSH 的 `agent.model.select` 自动迁移到 `commandcode-go`（新宿主监听 `agent/created` 与空闲事件；运行中的会话在本轮结束后迁移），不需要手动新建或改选模型。若极少数会话已被手动固定到其他 provider，可在模型选择器中选择 `Command Code Go (Experimental)`。仍失败时确认 Go 兼容状态为 `registered: true`，且 `killSwitch` 未开启。
+- Go 启用成功或重启恢复后会按 `pruneOtherPlans` 自动删除旧档位生成的 `commandcode-goat-*` 等路由（仅插件生成且未被保护的路由）；设置页里旧的 `Command | goat` / `… · Claude` / `… · Responses` 自定义 provider 会随之消失，Go 适配器显示为 `Command Code Go (Experimental)`。若旧 provider 仍在设置或模型选择器里，请确认已重启到含本修复的版本，且 `pruneOtherPlans` 未被设为 `false`。
+- Go 套餐有月度限额：当前实时接口为 5 小时上限 3、每周上限 6、月度上限 10 credits。月度余额来自 `credits.monthlyCredits`，使用比例按 live remaining 与 10 credits 计算；官方 Studio 可能按整数四舍五入显示 `0%`，本插件显示约 `0.29%`。若 Go 账户的月度仍显示 `—` 或“无法确认账户套餐档位”，请确认已加载 0.16.2 含 Go variant `{label:'Go', fiveHour:3, weekly:6, monthly:10}` 的构建并重启 DSH。
+
 ### 保存失败：凭据库不可写
 
 - 界面提示「密钥未能保存，请确认 DSH 凭据库可写后重试」，或错误码 `credentials-unavailable` / `credentials-write-failed`。
@@ -69,14 +77,14 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，使用 `dsh plugin --profile web add @plocr/dsh-commandcode@0.16.0` 安装。无 scope 的 `dsh-commandcode` 在 npm 上仍是 **0.3.0**、维护者 **`code_tin`** 的另一项目，不要安装。GitHub Release 安装使用 `plocr-dsh-commandcode-<version>.tgz`，或安装 `github:Plocr/dsh-commandcode#v<version>`。从 0.15.x 的未 scoped 安装迁移时，先卸载旧 bundle，再安装 scoped 包，不要同时启用。详见 [README](../README.md)。
 
-### 宿主插件管理更新不可用 / 显示「不是 npm Registry 安装」
+### 插件更新不可用 / 显示「不是 npm Registry 安装」
 
-- 该区域（「宿主插件管理更新」）只在 **DSH 宿主提供可用 `pluginManager`** 且本插件是**可写的 npm Registry 安装**时可用。GitHub、tarball、本地包会明确显示「不是 npm Registry 安装」；这不是故障，请继续用下方 GitHub Releases 只读检查并手动升级 `.tgz`/GitHub 引用。
+- 设置页「插件更新」只在 **DSH 宿主提供可用 `pluginManager`** 且本插件是**可写的 npm Registry 安装**时可用。GitHub、tarball、本地包会明确提示当前不是 npm Registry 安装，请在 DSH 插件管理中更新或重新安装 npm 包。
 - 宿主版本没有插件管理服务会提示未提供；宿主管理只读时会提示只读。这是宿主能力/权限限制，可升级 DSH 或以宿主管理员方式处理。
-- 无 scope 的 `dsh-commandcode` 属于别的项目（0.3.0 / `code_tin`），不能把它当作本插件的更新。0.16.0 的本插件 npm 包是 `@plocr/dsh-commandcode`，npm 安装后可由宿主插件管理更新；GitHub/tgz 安装仍显示「不是 npm Registry 安装」，只读检查和手动升级。真实宿主对 0.16.0 npm 安装的 `updateBundle` 端到端验收仍需单独记录。
-- 「检查 npm 更新」失败（`network` / `not-found` / `unknown` / `version-list-failed`）时检查宿主到 npm Registry 的网络/代理；插件不直接访问 npm。
+- 无 scope 的 `dsh-commandcode` 属于别的项目（0.3.0 / `code_tin`），不能把它当作本插件的更新。本插件 npm 包是 `@plocr/dsh-commandcode`，npm 安装后可由宿主插件管理更新；旧的 GitHub Release 只读检查与版本下拉已移除。
+- 「检查更新」失败（`network` / `not-found` / `unknown` / `version-list-failed`）时检查宿主到 npm Registry 的网络/代理；插件不直接访问 npm。
 
-### 点击「通过宿主更新到 v…」失败或页面中断
+### 点击「更新到 vX」失败或页面中断
 
 - 版本替换由宿主 `pluginManager` 执行，插件可能被卸载/重载；页面若中断，重新打开 DSH 后查询当前版本，不要重复点击。
 - 宿主返回失败且摘要显示「宿主已恢复旧版本」时，以该摘要为准重新核对版本；仍异常时查看宿主自身日志与错误分类（如 `invalid-version`、`not-newer`、`not-listed`、`incompatible-version`、`busy`、`cancelled`、`update-failed`）。
@@ -157,8 +165,8 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 ### `web_search` 工具不可用或失败
 
-- 默认关闭：在设置中开启 `webSearch` 后重新加载/重启宿主，并确认搜索供应商选择被本插件接管。
-- 失败可能来自 Key 无效、配额限制或网络；`web_search` 使用当前 Command Code 账户，不需要也不接受单独的搜索凭据。
+- 默认关闭：在设置中点击“用本账户密钥联网搜索”开关即可生效（开关点击立即写入，无需再点保存）；若看到 `configured web provider "commandcode" is registered but unavailable` 且该开关实际为关闭状态，请确认插件已更新并重启：选择控制器会在启动/释放时自动 unset 残留的 `web.searchProvider: commandcode`，让 DSH 自动选择可用提供方。若环境变量 `DSH_WEB_SEARCH_PROVIDER` 指定了 `commandcode`，需要自行移除并重启。
+- 失败可能来自 Key 无效、配额限制、网络或当前 provider 未就绪；`web_search` 使用当前 Command Code 账户，不需要也不接受单独的搜索凭据。可切换为其他已注册且可用的搜索提供方（例如 DeepSeek 服务端搜索 / DeepSeek Search API）；切换后本插件会关闭自己的 `webSearch`。
 - 一次搜索返回的结果数量为 1–10，默认 5；工具调用是否计入额度以上游规则为准。
 
 ### 模型看不到 `commandcode_usage` 工具
@@ -169,7 +177,7 @@ dsh-go 原生自定义视图没有密码字段类型，新手引导使用普通�
 
 ### 检查更新失败 / 提示限流
 
-「检查更新」是 GitHub Releases 的只读后备（点击时请求 `api.github.com`）；常见原因是网络/代理、GitHub 未认证 API 限流或响应异常。稍后重试即可；它不下载、不安装、不修改配置。若你使用的是可写的 npm Registry 安装，检查/安装走另一个入口「宿主插件管理更新」，由宿主访问 npm Registry；两者不要混淆。
+设置页「插件更新」通过 DSH 宿主的 `pluginManager` 访问 npm Registry（插件本身不直接请求 npm 或 GitHub）；常见原因是宿主网络/代理无法到达 npm Registry、版本不存在或响应异常。稍后重试即可；检查阶段不会安装或修改配置。
 
 ### 网络或代理问题
 

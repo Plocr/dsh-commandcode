@@ -286,6 +286,45 @@ describe('commandcode-go LlmAdapter prototype', () => {
     assert.equal(JSON.stringify(chunks).includes(SECRET), false)
   })
 
+  it('forwards the shared ZDR decision to Go CLI headers and ignores a broken policy', async () => {
+    const calls = []
+    const seen = []
+    const adapter = adapterFor(async (url, init) => {
+      calls.push({ headers: init.headers })
+      return new Response(streamOf([ndjson([
+        { type: 'text-delta', text: 'ok' },
+        { type: 'finish', finishReason: 'stop', totalUsage: { inputTokens: 1, outputTokens: 1 } },
+      ])]), { status: 200 })
+    }, {
+      zdr: (model, provider) => {
+        seen.push([model, provider])
+        return true
+      },
+    })
+    await collect(adapter.stream(request()))
+    assert.equal(calls[0].headers['x-cmd-zdr'], '1')
+    assert.deepEqual(seen, [[MODEL, GO_PROVIDER_ID]])
+
+    const okPayload = ndjson([
+      { type: 'text-delta', text: 'ok' },
+      { type: 'finish', finishReason: 'stop', totalUsage: { inputTokens: 1, outputTokens: 1 } },
+    ])
+    const off = adapterFor(async (url, init) => {
+      calls.push({ headers: init.headers })
+      return new Response(streamOf([okPayload]), { status: 200 })
+    }, { zdr: () => false })
+    await collect(off.stream(request()))
+    assert.equal(Object.hasOwn(calls[1].headers, 'x-cmd-zdr'), false)
+
+    const broken = adapterFor(async (url, init) => {
+      calls.push({ headers: init.headers })
+      return new Response(streamOf([okPayload]), { status: 200 })
+    }, { zdr: () => { throw new Error('policy unavailable') } })
+    const chunks = await collect(broken.stream(request()))
+    assert.equal(finalChunk(chunks).reason.kind, 'stop')
+    assert.equal(Object.hasOwn(calls[2].headers, 'x-cmd-zdr'), false)
+  })
+
   it('translates split NDJSON reasoning, text, complete tool call, usage and finish into DSH StreamChunks', async () => {
     const wire = ndjson([
       { type: 'reasoning-start' },

@@ -59,6 +59,83 @@
     }
 
     /**
+     * Convert the official `HH–HH UTC, weekdays` windows into the viewer's
+     * current local clock. The official catalog publishes UTC, but showing UTC
+     * to a user in Asia/Shanghai hides the actual working hours. Unrecognised
+     * or date-crossing forms stay verbatim rather than being guessed.
+     */
+    function localPeakSchedule(windows, language = 'zh') {
+      const text = String(windows ?? '').trim()
+      const match = /^(.+?)\s+UTC,\s*(.+)$/i.exec(text)
+      if (!match) return text
+      const intervals = []
+      for (const piece of match[1].split('&')) {
+        const range = /^(\d{1,2})\s*[–—:-]\s*(\d{1,2})$/.exec(piece.trim())
+        if (!range) return text
+        intervals.push([Number(range[1]), Number(range[2])])
+      }
+      const dayIndex = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 }
+      const days = new Set()
+      for (const part of match[2].split(',').map((item) => item.trim()).filter(Boolean)) {
+        const range = /^([A-Za-z]{3})(?:\s*[–-]\s*([A-Za-z]{3}))?$/.exec(part)
+        if (!range) return text
+        const start = dayIndex[range[1].toLowerCase()]
+        const end = range[2] ? dayIndex[range[2].toLowerCase()] : start
+        if (start === undefined || end === undefined) return text
+        for (let day = start; ; day = (day + 1) % 7) {
+          days.add(day)
+          if (day === end) break
+        }
+      }
+      if (days.size === 0) return text
+      const offset = -new Date().getTimezoneOffset()
+      const shifts = new Set()
+      const localIntervals = []
+      for (const [start, end] of intervals) {
+        const startMinute = start * 60 + offset
+        const endMinute = end * 60 + offset
+        const shift = Math.floor(startMinute / 1440)
+        if (endMinute <= shift * 1440 || endMinute > (shift + 1) * 1440) return text
+        const localStart = startMinute - shift * 1440
+        const localEnd = endMinute - shift * 1440
+        if (localStart < 0 || localStart >= 1440 || localEnd <= localStart || localEnd > 1440) return text
+        shifts.add(shift)
+        localIntervals.push([localStart, localEnd])
+      }
+      if (shifts.size !== 1) return text
+      const shift = [...shifts][0]
+      const localDays = new Set([...days].map((day) => ((day + shift) % 7 + 7) % 7))
+      const ordered = [1, 2, 3, 4, 5, 6, 0]
+      const names = language === 'en'
+        ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        : ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+      const runs = []
+      for (const day of ordered) {
+        if (!localDays.has(day)) continue
+        const last = runs.at(-1)
+        if (last && ordered.indexOf(last.end) + 1 === ordered.indexOf(day)) last.end = day
+        else runs.push({ start: day, end: day })
+      }
+      const label = (day) => names[ordered.indexOf(day)]
+      const dayText = runs.map((run) => run.start === run.end
+        ? label(run.start) : `${label(run.start)}${language === 'en' ? '–' : '至'}${label(run.end)}`).join(language === 'en' ? ', ' : '、')
+      const minutes = (value) => {
+        const hour = Math.floor(value / 60)
+        const minute = value % 60
+        return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+      }
+      const timeText = localIntervals.map(([start, end]) => `${minutes(start)}–${minutes(end)}`).join(' & ')
+      let zone
+      try {
+        zone = new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'zh-CN', { timeZoneName: 'short' })
+          .formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value
+      } catch { /* the offset-formatted times still beat UTC for display */ }
+      const zoneLabel = language === 'en'
+        ? `local time${zone ? ` (${zone})` : ''}` : `本地时间${zone ? `（${zone}）` : ''}`
+      return language === 'en' ? `${timeText} ${dayText}, ${zoneLabel}` : `${timeText} ${dayText}，${zoneLabel}`
+    }
+
+    /**
      * One quota line: its label, the share consumed, a bar, and — for a rolling
      * window — when it resets.
      *
@@ -561,7 +638,7 @@
             ? h(Button, { variant: 'outline', size: 'sm', disabled: auth.phase === 'completing', onClick: () => { void cancel() } }, t.browserLoginCancel)
             : h(Button, { variant: 'outline', size: 'sm', disabled: props.disabled === true || auth.phase === 'starting', 'aria-busy': auth.phase === 'starting' ? 'true' : undefined, onClick: () => { void begin() } },
               auth.phase === 'starting' ? t.browserLoginStarting : t.browserLoginStart)),
-        h('p', { className: 'ccg-hint' }, t.browserLoginHint),
+        props.compact === true ? null : h('p', { className: 'ccg-hint' }, t.browserLoginHint),
         auth.phase === 'waiting'
           ? h('div', { className: 'ccg-row' },
             auth.url === null ? null : h('a', { className: 'ccg-authLink', href: auth.url, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-browser-open': true }, t.browserLoginOpen),
@@ -598,7 +675,7 @@
       const envName = knownStatus && typeof status.apiKeyEnv === 'string' && status.apiKeyEnv !== ''
         ? status.apiKeyEnv : 'COMMANDCODE_API_KEY'
       const submit = async () => {
-        if (busy || value === '' || !writable || typeof actions.saveKey !== 'function') return
+        if (busy || value === '' || !writable || typeof actions.saveKey !== 'function') return false
         const saved = await actions.saveKey(draft)
         if (saved === true && alive.current) {
           setDraft('')
@@ -606,12 +683,26 @@
           setEditing(false)
           if (typeof actions.refreshUsage === 'function') void actions.refreshUsage({ ifFresh: true })
         }
+        return saved === true
       }
+      const submitRef = React.useRef(null)
+      submitRef.current = submit
+      React.useEffect(() => {
+        if (typeof props.registerSubmit !== 'function') return undefined
+        props.registerSubmit(async () => {
+          // Clicking Next with a typed key saves it first; an empty draft or
+          // an already-configured key advances without an extra save click.
+          if (value === '' || !showInput) return true
+          return await submitRef.current()
+        })
+        return () => props.registerSubmit(null)
+      }, [value, showInput, props.registerSubmit])
       const resetFeedback = () => {
         if (typeof actions.clearKeyFeedback === 'function') actions.clearKeyFeedback()
       }
       const error = keyState.error
       const notice = keyState.notice
+      const compact = props.compact === true
       return h('div', { className: 'ccg-onboardingConnect', 'data-ccg-onboarding-connect': true },
         h('div', { className: 'ccg-row ccg-onboardingConnectHead' },
           h('strong', null, t.apiKey),
@@ -623,8 +714,8 @@
             : null),
         knownStatus
           ? h(React.Fragment, null,
-            h('p', { className: 'ccg-hint' }, t.apiKeyHint(envName)),
-            envKey ? h('p', { className: 'ccg-hint' }, t.apiKeyEnvironmentActive(envName)) : null,
+            compact ? null : h('p', { className: 'ccg-hint' }, t.apiKeyHint(envName)),
+            envKey && !compact ? h('p', { className: 'ccg-hint' }, t.apiKeyEnvironmentActive(envName)) : null,
             hasKey && status.keySource !== 'environment' && typeof status.keyMasked === 'string' && status.keyMasked !== ''
               ? h('div', { className: 'ccg-row ccg-apiKeyRow' },
                 h('span', { className: 'ccg-muted' }, t.apiKeyStoredPreview),
@@ -714,7 +805,7 @@
           : h('p', { className: 'ccg-hint' }, props.statusError ?? t.apiKeyLoading),
         writable
           ? h(BrowserAuthControl, {
-            t, disabled: busy,
+            t, disabled: busy, compact,
             onAuthorized: async () => {
               if (typeof actions.refreshStatus === 'function') await actions.refreshStatus()
               if (typeof actions.refreshUsage === 'function') await actions.refreshUsage({ ifFresh: true })
@@ -837,6 +928,11 @@
        * geometry as the shell's segmented controls without importing them.
        */
       const planPicker = () => {
+        if (detectedPlan !== null) {
+          return h('div', { className: 'ccg-row ccg-planAuto', 'data-ccg-plan-auto': detectedPlan },
+            h(Tag, { tone: 'info' }, t.planAutoDetected(planTitle(detectedPlan))),
+            h('span', { className: 'ccg-muted' }, t.planAutoHint))
+        }
         const movePlan = (event, index) => {
           let next
           switch (event.key) {
@@ -877,7 +973,9 @@
       const toggle = (key) => {
         const copy = BOOL_COPY[key] ?? key
         const hintId = `${uid}-hint-${key}`
-        const hint = t[`${copy}Hint`]
+        const hint = key === 'autoSync' && fields.plan === 'go' && typeof t.autoSyncHintGo === 'string'
+          ? t.autoSyncHintGo
+          : t[`${copy}Hint`]
         const hasHint = typeof hint === 'string' && hint.trim() !== ''
         return h('div', { className: 'ccg-switch', key },
           h('div', { className: 'ccg-switchText' },
@@ -888,7 +986,7 @@
             label: t[copy],
             describedBy: hasHint ? hintId : undefined,
             disabled: locked,
-            onChange: (next) => actions.edit(key, next),
+            onChange: (next) => { void actions.setBooleanOption?.(key, next) },
           }))
       }
 
@@ -1151,6 +1249,7 @@
        * subscription, installed the plugin, and the card says the account is on
        * GOAT while the plugin writes Pro. Naming both here is the whole fix.
        */
+      const detectedPlan = subscriptionPlan(subscription)
       const subscribedPlan = subscriptionMismatch(subscription, fields.plan)
       const subscribedTier = subscribedPlan === null ? undefined : tierList(status).find((tier) => tier.plan === subscribedPlan)
 
@@ -1453,6 +1552,25 @@
               style: dashboardStyle,
               onRetry: () => { if (typeof actions.refreshUsage === 'function') void actions.refreshUsage() },
             }),
+            (() => {
+              const models = Array.isArray(managementState?.data?.models) ? managementState.data.models : []
+              const model = models.find((entry) => entry?.peak?.peakSchedule !== undefined)
+              if (model === undefined) return null
+              const peak = model.peak
+              const windows = model.pricing?.peak?.windows
+              const target = Number.isFinite(peak.nextPeakChangeAt) ? peak.nextPeakChangeAt : undefined
+              return h('div', {
+                className: 'ccg-peakStrip',
+                'data-ccg-peak-status': peak.isPeak === true ? 'peak' : 'off-peak',
+              },
+                h('strong', { className: 'ccg-peakTitle' }, t.modelPeakTitle),
+                h(Tag, { tone: peak.isPeak === true ? 'warning' : 'success' },
+                  peak.isPeak === true ? t.modelPeakActive : t.modelPeakOffPeak),
+                h('span', { className: 'ccg-muted' }, t.modelPeakSchedule(localPeakSchedule(windows ?? '', t.lang === 'en' ? 'en' : 'zh'))),
+                target === undefined ? null : h(PeakCountdown, {
+                  target, isPeak: peak.isPeak === true, modelId: 'dashboard', t,
+                }))
+            })(),
             props.workspace || state.usage.error === undefined || state.usage.error === null ? null
               : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${state.usage.error}`),
             h('div', { className: 'ccg-dashboardActions' },
@@ -1626,8 +1744,8 @@
           h('div', { className: 'ccg-cardBody' },
             toggle('webSearch'),
             toggle('autoSync'),
-            toggle('autoEnableNewModels'),
-            toggle('resilientModelRetries'),
+            fields.plan === 'go' ? null : toggle('autoEnableNewModels'),
+            fields.plan === 'go' ? null : toggle('resilientModelRetries'),
             fields.autoSync === true
               ? h(Row, {
                 id: fieldId('autoSyncIntervalMs'),
@@ -1644,7 +1762,7 @@
                 onChange: (event) => actions.edit('autoSyncIntervalMs', Number(event.target.value)),
               }, intervalChoices(fields.autoSyncIntervalMs)))
               : null,
-            h(Row, {
+            fields.plan === 'go' ? null : h(Row, {
               id: fieldId('defaultReasoningEffort'),
               label: t.defaultReasoningEffort,
               hint: t.defaultReasoningEffortHint,
@@ -1661,14 +1779,16 @@
             }, ...[['auto', t.effortAuto], ['off', t.effortOff], ['low', t.effortLow], ['medium', t.effortMedium], ['high', t.effortHigh], ['max', t.effortMax]]
               .map(([value, label]) => h('option', { key: value, value }, label)))),
             h('details', { className: 'ccg-fold' }, h('summary', null, t.lang === 'en' ? 'More options' : '更多选项'),
-              h('div', { className: 'ccg-cardBody' }, toggle('pruneOtherPlans'), toggle('includeReasoningEfforts'), toggle('enableUsageTool')))))),
+              h('div', { className: 'ccg-cardBody' }, toggle('pruneOtherPlans'),
+                fields.plan === 'go' ? null : toggle('includeReasoningEfforts'),
+                toggle('enableUsageTool')))))),
 
         surface('settings', h(Disclosure, { title: t.advanced, open: advanced, onToggle: () => setAdvanced(!advanced) },
           h('div', { className: 'ccg-card' },
             h('div', { className: 'ccg-cardBody' },
               // Provider routes and deployment-only URLs live together behind
               // one disclosure instead of competing with everyday settings.
-              h('details', { className: 'ccg-fold', 'data-ccg-provider-details': true },
+              fields.plan === 'go' ? null : h('details', { className: 'ccg-fold', 'data-ccg-provider-details': true },
                 h('summary', null, t.targets),
                 h('div', { className: 'ccg-cardBody' },
                   status === undefined || status === null
@@ -1677,7 +1797,10 @@
                   status === undefined || status === null ? null : providerCard())),
               h('details', { className: 'ccg-fold' },
                 h('summary', null, t.lang === 'en' ? 'Deployment endpoints' : '部署与接口'),
-                h('div', { className: 'ccg-cardBody' }, h('div', { className: 'ccg-fields' }, TEXT_FIELDS.map(textRow)))),
+                h('div', { className: 'ccg-cardBody' }, h('div', { className: 'ccg-fields' },
+                  TEXT_FIELDS
+                    .filter((spec) => fields.plan !== 'go' || !['sourceURL', 'targetBaseURL', 'extraIds'].includes(spec.key))
+                    .map(textRow)))),
               h('p', { className: 'ccg-muted' }, `dsh-commandcode v${version ?? '?'}`))))),
 
         state.dirty === true
@@ -2039,6 +2162,62 @@
      * real composer dock and the settings-page preview cards. Keeping one
      * renderer prevents a preview from promising a look the dock cannot make.
      */
+    const noopStoreSubscribe = () => () => {}
+    const noopStoreSnapshot = () => null
+
+    function managementPeak(managementState) {
+      const models = managementState?.data?.models
+      if (!Array.isArray(models)) return undefined
+      const candidates = models.filter((model) => model?.peak?.peakSchedule !== undefined && model?.pricing?.peak?.windows)
+      const chosen = candidates.find((model) => Number.isFinite(model.peak.nextPeakChangeAt)) ?? candidates[0]
+      return chosen === undefined ? undefined : {
+        isPeak: chosen.peak.isPeak === true,
+        nextPeakChangeAt: chosen.peak.nextPeakChangeAt,
+        windows: chosen.pricing.peak.windows,
+      }
+    }
+
+    /** Subscribe to the workspace mirror and load it once for global widgets. */
+    function useManagementPeak(management) {
+      const managementState = React.useSyncExternalStore(
+        management?.store?.subscribe ?? noopStoreSubscribe,
+        management?.store?.getSnapshot ?? noopStoreSnapshot,
+      )
+      React.useEffect(() => {
+        if (typeof management?.actions?.refresh === 'function') void management.actions.refresh()
+      }, [management])
+      return managementPeak(managementState)
+    }
+
+    /** Tiny peak/off-peak badge for the sidebar card and composer mini pill. */
+    function WidgetPeakBadge(props) {
+      const { peak, t, variant } = props
+      const [now, setNow] = React.useState(() => Date.now())
+      React.useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 30000)
+        timer?.unref?.()
+        return () => clearInterval(timer)
+      }, [])
+      const target = Number.isFinite(peak?.nextPeakChangeAt) ? peak.nextPeakChangeAt : undefined
+      let isPeak = peak?.isPeak === true
+      if (target !== undefined && now >= target) isPeak = !isPeak
+      const schedule = localPeakSchedule(peak?.windows, t.lang === 'en' ? 'en' : 'zh')
+      const remaining = target !== undefined && now < target ? secondsUntil(target) : undefined
+      const title = [
+        `${t.modelPeakTitle} · ${isPeak ? t.modelPeakActive : t.modelPeakOffPeak}`,
+        schedule ? t.modelPeakSchedule(schedule) : undefined,
+        remaining === undefined ? undefined : t.modelPeakCountdown(formatDuration(remaining), isPeak, false),
+      ].filter(Boolean).join(' · ')
+      const label = variant === 'mini'
+        ? (isPeak ? t.peakShort : t.offPeakShort)
+        : (isPeak ? t.peakBadge : t.offPeakBadge)
+      return h('span', {
+        className: `ccg-widgetPeak ccg-widgetPeak--${variant}${isPeak ? ' is-peak' : ' is-off'}`,
+        title, 'aria-label': title, 'data-ccg-widget-peak': variant,
+        'data-peak': isPeak ? 'peak' : 'off-peak',
+      }, label)
+    }
+
     function ComposerQuotaReading(props) {
       const t = props.t
       const style = resolveComposerQuotaStyle(props.style)
@@ -2404,44 +2583,211 @@
      * not a marketing carousel: every step points to an actual host surface or
      * action. The header's Quick start button can reopen it at any time.
      */
+    /**
+     * Personalization and feature choices embedded directly in the guide.
+     * Appearance toggles save through the main controller; search provider
+     * changes go through the management bridge so Command Code can release or
+     * take the shared `web.searchProvider` setting safely. Go routes never
+     * permit Command Code search, and unavailable providers stay disabled.
+     */
+    function OnboardingPreferences(props) {
+      const t = props.t
+      const actions = props.actions
+      const management = props.management
+      const fields = props.fields ?? {}
+      const [searchState, setSearchState] = React.useState({ phase: 'loading', data: null, error: null })
+      const [pending, setPending] = React.useState(false)
+      const [notice, setNotice] = React.useState(null)
+      const alive = React.useRef(true)
+      const searchFailure = (failure) => {
+        const raw = failure instanceof Error ? failure.message : String(failure)
+        return /unknown management action/i.test(raw) ? t.onboardingPrefSearchHostOutdated : raw
+      }
+      React.useEffect(() => () => { alive.current = false }, [])
+      const loadSearch = React.useCallback(async () => {
+        if (typeof management?.actions?.searchProviderStatus !== 'function') {
+          setSearchState({ phase: 'error', data: null, error: t.onboardingPrefSearchUnavailable })
+          return
+        }
+        setSearchState((previous) => ({ phase: 'loading', data: previous.data, error: null }))
+        try {
+          const data = await management.actions.searchProviderStatus()
+          if (alive.current) setSearchState({ phase: 'ready', data: data !== null && typeof data === 'object' ? data : null, error: null })
+        } catch (failure) {
+          if (alive.current) {
+            setSearchState((previous) => ({
+              phase: 'error', data: previous.data,
+              error: searchFailure(failure),
+            }))
+          }
+        }
+      }, [management, t])
+      React.useEffect(() => { void loadSearch() }, [loadSearch])
+      const data = searchState.data
+      const providers = Array.isArray(data?.providers) ? data.providers : []
+      const configured = data?.configured
+      const selected = typeof configured === 'string' ? configured : ''
+      const chooseSearch = async (event) => {
+        const provider = typeof event.target.value === 'string' ? event.target.value : ''
+        if (pending || typeof management?.actions?.searchProviderSet !== 'function') return
+        setPending(true)
+        setNotice(null)
+        try {
+          const next = await management.actions.searchProviderSet(provider)
+          if (alive.current) {
+            setSearchState({ phase: 'ready', data: next !== null && typeof next === 'object' ? next : null, error: null })
+            setNotice(t.onboardingPrefSearchSaved)
+          }
+        } catch (failure) {
+          if (alive.current) {
+            setSearchState((previous) => ({
+              phase: 'error', data: previous.data,
+              error: searchFailure(failure),
+            }))
+          }
+        } finally {
+          if (alive.current) setPending(false)
+        }
+      }
+      const providerName = (entry) => {
+        if (entry?.id === 'commandcode') return t.searchProviderCommandCode
+        if (entry?.id === 'deepseek-search-api') return t.searchProviderDeepseekApi
+        if (entry?.id === 'deepseek-official') return t.searchProviderDeepseekOfficial
+        return typeof entry?.title === 'string' && entry.title.trim() !== '' ? entry.title : String(entry?.id ?? '')
+      }
+      const searchHint = searchState.error !== null
+        ? searchState.error
+        : notice !== null
+          ? notice
+          : t.onboardingPrefSearchHint
+      const needsMissing = typeof selected === 'string' && selected !== ''
+        && !providers.some((entry) => entry?.id === selected)
+      return h('div', { className: 'ccg-onboardingPrefs', 'data-ccg-onboarding-preferences': true },
+        h('div', { className: 'ccg-onboardingPrefBlock', 'data-ccg-onboarding-search': true },
+          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefSearch),
+          h('select', {
+            className: 'ccg-onboardingSelect', 'aria-label': t.onboardingPrefSearch,
+            'data-ccg-onboarding-search-select': true,
+            value: selected, disabled: pending || searchState.phase === 'loading',
+            onChange: (event) => { void chooseSearch(event) },
+          },
+          h('option', { value: '' }, t.searchProviderAuto),
+          needsMissing ? h('option', { value: selected }, selected) : null,
+          ...providers.map((entry) => {
+            const unavailable = entry?.id !== 'commandcode' && entry?.available === false
+            const suffix = unavailable ? ` · ${t.searchProviderUnavailable}` : ''
+            return h('option', {
+              key: entry?.id ?? '', value: entry?.id ?? '',
+              disabled: unavailable,
+            }, `${providerName(entry)}${suffix}`)
+          })),
+          h('p', {
+            className: searchState.error !== null ? 'ccg-error' : 'ccg-hint',
+            role: searchState.error !== null ? 'alert' : undefined,
+            'data-ccg-onboarding-search-hint': true,
+          }, searchState.phase === 'loading' ? t.onboardingPrefSearchLoading : searchHint)),
+        h('div', { className: 'ccg-onboardingPrefBlock' },
+          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefAppearance),
+          h(DashboardStyleChooser, {
+            t, value: resolveDashboardStyle(fields.dashboardStyle),
+            onSelect: actions?.setDashboardStyle,
+            disabled: props.appearanceDisabled === true,
+          })),
+        h('div', { className: 'ccg-onboardingPrefBlock' },
+          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefQuota),
+          h(SidebarQuotaPreference, {
+            t, value: fields.showSidebarQuota !== false,
+            onChange: actions?.setSidebarQuotaVisible,
+            disabled: props.appearanceDisabled === true,
+          }),
+          h(ComposerQuotaPreference, {
+            t, value: fields.showComposerQuota !== false,
+            onChange: actions?.setComposerQuotaVisible,
+            disabled: props.appearanceDisabled === true,
+          })),
+        h('div', { className: 'ccg-onboardingPrefBlock' },
+          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefFeatures),
+          h('div', { className: 'ccg-onboardingPrefChecks' },
+            h('label', { className: 'ccg-check' },
+              h('input', {
+                className: 'ccg-checkbox', type: 'checkbox',
+                checked: fields.autoSync === true, disabled: props.appearanceDisabled === true,
+                'data-ccg-onboarding-autosync': true,
+                onChange: (event) => { void actions?.setAutoSync?.(event.target.checked) },
+              }),
+              h('span', null, t.autoSync)),
+            h('label', { className: 'ccg-check' },
+              h('input', {
+                className: 'ccg-checkbox', type: 'checkbox',
+                checked: fields.enableUsageTool === true, disabled: props.appearanceDisabled === true,
+                'data-ccg-onboarding-usage-tool': true,
+                onChange: (event) => { void actions?.setEnableUsageTool?.(event.target.checked) },
+              }),
+              h('span', null, t.usageTool)))))
+    }
+
     function OnboardingGuide(props) {
       const t = props.t
       const [step, setStep] = React.useState(0)
       const dialogRef = React.useRef(null)
       const titleId = `${domUid(React.useId())}-onboarding-title`
       React.useEffect(() => { dialogRef.current?.focus?.() }, [])
-      const plan = typeof props.plan === 'string' && props.plan !== '' ? props.plan.toUpperCase() : 'GOAT'
+      const planInfo = PLANS.find((entry) => entry.value === props.plan)
+      const plan = planInfo?.title ?? (typeof props.plan === 'string' && props.plan !== '' ? props.plan : 'GOAT')
       const models = Number.isFinite(props.modelsFound) ? props.modelsFound : 0
       const steps = [
         {
           title: t.onboardingStep1Title, body: t.onboardingStep1Body,
           tip: props.hasKey === true ? t.onboardingStep1Ready : t.onboardingStep1Todo,
           tone: props.hasKey === true ? 'ready' : 'info',
+          short: t.onboardingStep1Short,
         },
         {
           title: t.onboardingStep2Title, body: t.onboardingStep2Body,
-          tip: t.onboardingStep2Tip(plan), tone: 'info',
+          tip: props.hasKey === true ? t.onboardingStep2Tip(plan) : t.onboardingStep2Pending,
+          tone: props.hasKey === true ? 'ready' : 'info',
+          short: t.onboardingStep2Short,
         },
         {
           title: t.onboardingStep3Title, body: t.onboardingStep3Body,
           tip: models > 0 ? t.onboardingStep3Ready(models) : t.onboardingStep3Todo,
           tone: models > 0 ? 'ready' : 'info',
+          short: t.onboardingStep3Short,
         },
         {
           title: t.onboardingStep4Title, body: t.onboardingStep4Body,
           tip: t.onboardingStep4Tip, tone: 'info',
+          short: t.onboardingStep4Short,
+        },
+        {
+          title: t.onboardingStep5Title, body: t.onboardingStep5Body,
+          tip: t.onboardingStep5Tip, tone: 'info',
+          short: t.onboardingStep5Short,
         },
       ]
+      const [advancing, setAdvancing] = React.useState(false)
+      const connectSubmitRef = React.useRef(null)
+      const registerConnectSubmit = React.useCallback((fn) => { connectSubmitRef.current = fn }, [])
       const current = steps[step]
       const last = step === steps.length - 1
       const finish = () => { if (typeof props.onFinish === 'function') props.onFinish() }
+      const goNext = async () => {
+        if (advancing || last) return
+        if (step === 0 && typeof connectSubmitRef.current === 'function') {
+          setAdvancing(true)
+          let saved = true
+          try { saved = (await connectSubmitRef.current()) !== false } catch { saved = false } finally { setAdvancing(false) }
+          if (!saved) return
+        }
+        setStep((value) => Math.min(steps.length - 1, value + 1))
+      }
       const onKeyDown = (event) => {
         if (event.key === 'Escape') { event.preventDefault(); finish(); return }
         const target = event.target
         const tag = typeof target?.tagName === 'string' ? target.tagName.toLowerCase() : ''
         if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
-        if (event.key === 'ArrowRight' && !last) { event.preventDefault(); setStep((value) => value + 1); return }
-        if (event.key === 'ArrowLeft' && step > 0) { event.preventDefault(); setStep((value) => value - 1) }
+        if (event.key === 'ArrowRight' && !last) { event.preventDefault(); void goNext(); return }
+        if (event.key === 'ArrowLeft' && step > 0 && !advancing) { event.preventDefault(); setStep((value) => value - 1) }
       }
       return h('div', { className: 'ccg-onboardingBackdrop', 'data-ccg-onboarding': true, 'data-ccg-onboarding-step': step },
         h('section', {
@@ -2462,6 +2808,11 @@
             key: index, 'aria-hidden': 'true',
             className: `ccg-onboardingPip${index === step ? ' ccg-onboardingPipActive' : ''}${index < step ? ' ccg-onboardingPipDone' : ''}`,
           }))),
+          h('ol', { className: 'ccg-onboardingRail', 'aria-hidden': 'true' },
+            ...steps.map((entry, index) => h('li', {
+              key: entry.short ?? index,
+              className: `ccg-onboardingRailStep${index === step ? ' ccg-onboardingRailStepActive' : ''}${index < step ? ' ccg-onboardingRailStepDone' : ''}`,
+            }, h('span', { className: 'ccg-onboardingRailNum' }, String(index + 1)), h('span', { className: 'ccg-onboardingRailLabel' }, entry.short ?? '')))),
           h('div', { className: 'ccg-onboardingStep', key: step },
             h('span', { className: 'ccg-onboardingCount' }, t.onboardingProgress(step + 1, steps.length)),
             h('h3', { className: 'ccg-onboardingStepTitle' }, current.title),
@@ -2470,6 +2821,22 @@
               ? h(OnboardingAccountConnect, {
                 t, actions: props.actions, status: props.status, statusError: props.statusError,
                 keyState: props.keyState, saving: props.saving === true,
+                registerSubmit: registerConnectSubmit, compact: true,
+              })
+              : null,
+            step === 2 && props.hasKey === true && models === 0 && typeof props.actions?.sync === 'function'
+              ? h('div', { className: 'ccg-onboardingAction' },
+                h(Button, {
+                  variant: 'outline', size: 'sm',
+                  disabled: props.syncing === true,
+                  'aria-busy': props.syncing === true ? 'true' : undefined,
+                  onClick: () => { void props.actions.sync() },
+                }, props.syncing === true ? t.onboardingStep3Syncing : t.onboardingStep3SyncNow))
+              : null,
+            step === 3
+              ? h(OnboardingPreferences, {
+                t, fields: props.fields, actions: props.actions, management: props.management,
+                appearanceDisabled: props.appearanceDisabled === true,
               })
               : null,
             h('p', { className: `ccg-onboardingTip ccg-onboardingTip-${current.tone}`, role: 'status' },
@@ -2481,7 +2848,11 @@
             h('span', { className: 'ccg-spacer' }),
             last
               ? h(Button, { variant: 'primary', autoFocus: true, onClick: finish }, t.onboardingDone)
-              : h(Button, { variant: 'primary', onClick: () => setStep((value) => Math.min(steps.length - 1, value + 1)) }, t.onboardingNext))))
+              : h(Button, {
+                variant: 'primary', disabled: advancing,
+                'aria-busy': advancing ? 'true' : undefined,
+                onClick: () => { void goNext() },
+              }, t.onboardingNext))))
     }
 
     /**
@@ -2505,6 +2876,7 @@
       const status = state.status
       const actions = props.actions
       const visible = state.fields?.showComposerQuota !== false
+      const peak = useManagementPeak(props.management)
       const [open, setOpen] = React.useState(false)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
@@ -2689,7 +3061,8 @@
           'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': open ? panelId : undefined,
           onClick: () => { setOpen((value) => !value) },
           onKeyDown: onTriggerKeyDown,
-        }, ...ComposerQuotaReading({ t, style, five, week, month })),
+        }, ...ComposerQuotaReading({ t, style, five, week, month }),
+        peak === undefined ? null : h(WidgetPeakBadge, { peak, t, variant: 'mini' })),
         open ? h('div', {
           ref: panelRef, id: panelId, role: 'dialog', 'aria-labelledby': titleId, tabIndex: -1,
           className: 'ccg-dockQuotaDetails', popover: 'auto', 'data-open': 'true', 'data-ccg-composer-quota-details': true,
@@ -2719,6 +3092,7 @@
       const status = state.status
       const actions = props.actions
       const visible = state.fields?.showSidebarQuota !== false
+      const peak = useManagementPeak(props.management)
       React.useEffect(() => {
         if (visible && typeof actions.refreshStatus === 'function') void actions.refreshStatus()
       }, [visible, actions])
@@ -2728,11 +3102,19 @@
       const report = state.usage.report !== undefined && state.usage.report !== null && typeof state.usage.report === 'object' ? state.usage.report : undefined
       const busy = state.usage.phase === 'loading'
       const delayed = useDelayedBusy(props.wide === true && busy && report === undefined, 400)
-      if (!visible) return null
+      // The Go-subscription consent host lives beside the quota card rather
+      // than in a management tab, so detection can prompt from any surface.
+      // It renders its own fixed overlay and returns null when no consent is
+      // needed; hiding the quota card or collapsing the sidebar must not
+      // suppress the prompt.
+      const prompt = h(GoCompatPromptHost, { t, actions, management: props.management, store: props.store })
+      if (!visible) return prompt
       if (props.wide !== true) {
-        return h('span', { className: 'ccg-sideQuotaMini', 'data-ccg-sidebar-quota': 'mini', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: props.size ?? 18 }))
+        return h(React.Fragment, null,
+          prompt,
+          h('span', { className: 'ccg-sideQuotaMini', 'data-ccg-sidebar-quota': 'mini', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: props.size ?? 18 })))
       }
-      if (status === undefined || status === null || status.hasKey !== true) return null
+      if (status === undefined || status === null || status.hasKey !== true) return prompt
       const credits = report?.credits !== null && typeof report?.credits === 'object' ? report.credits : undefined
       const monthly = report?.monthly !== null && typeof report?.monthly === 'object' ? report.monthly : undefined
       const percentText = (percent) => Number.isFinite(percent) ? formatPercent(percent) : '—'
@@ -2803,14 +3185,15 @@
             row('weekly', t.sidebarWeekly, t.usageWeekly, percentOf(credits?.weekly), rowDetail(credits?.weekly)),
             row('monthly', t.sidebarMonthly, t.usageCreditsMonthly, monthlyPercent,
               monthly?.known === true && Number.isFinite(monthly.remaining) ? t.usageMonthlyDetail(t.credits(formatCredits(monthly.remaining)), t.credits(formatCredits(monthly.used))) : undefined))
-      return h('section', {
+      return h(React.Fragment, null, prompt, h('section', {
         className: `ccg-sideQuota ccg-sideQuotaStyled-${style}`, 'data-ccg-sidebar-quota': 'full',
         'data-ccg-sidebar-quota-style': style, 'aria-label': t.quotaGlanceTitle,
         'aria-busy': busy ? 'true' : undefined,
       },
         h('header', { className: 'ccg-sideQuotaHead' },
           h('span', { className: 'ccg-sideQuotaBrand' }, h(CommandCodeMark, { size: 17 }), h('strong', null, 'Command Code')),
-          plan === '' ? null : h('span', { className: 'ccg-sideQuotaPlan' }, plan)),
+          plan === '' ? null : h('span', { className: 'ccg-sideQuotaPlan' }, plan),
+          peak === undefined ? null : h(WidgetPeakBadge, { peak, t, variant: 'sidebar' })),
         report === undefined
           ? (busy
             ? (delayed
@@ -2818,7 +3201,7 @@
               : null)
             : h(QuotaEmptyState, { t, onRetry: () => { void actions.refreshUsage() } }))
           : body,
-        state.usage.error === undefined || state.usage.error === null ? null : h('p', { className: 'ccg-sideQuotaError', role: 'alert', title: state.usage.error }, t.usageFailed))
+        state.usage.error === undefined || state.usage.error === null ? null : h('p', { className: 'ccg-sideQuotaError', role: 'alert', title: state.usage.error }, t.usageFailed)))
     }
 
     /** Entry appended to the composer model menu; opens the quota pane above. */

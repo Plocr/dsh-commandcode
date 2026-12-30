@@ -499,26 +499,28 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
       const updateCard = await evaluate(`(() => {
         const section = document.querySelector('[data-ccg-section="update"]')
         if (!section) return null
-        const button = section.querySelector('[data-ccg-update-check] button')
-        const status = section.querySelector('[data-ccg-update-state]')
-        const hint = button ? document.getElementById(button.getAttribute('aria-describedby')) : null
+        const root = section.querySelector('[data-ccg-host-update]')
+        const button = root ? root.querySelector('[data-ccg-host-update-check]') : null
+        const status = root ? root.querySelector('[data-ccg-host-update-status]') : null
+        const hint = section.querySelector('.ccg-updateHint')
         return {
           sectionHidden: section.hidden, title: section.querySelector('.ccg-cardTitle')?.innerText?.trim() || '',
           version: section.querySelector('.ccg-updateVersion')?.innerText?.trim() || '',
-          status: status?.getAttribute('data-ccg-update-state') || '', live: status?.getAttribute('aria-live') || '',
+          status: root?.getAttribute('data-ccg-host-update-state') || '', live: status?.getAttribute('aria-live') || '',
           statusText: status?.innerText?.trim() || '', alert: !!section.querySelector('[role="alert"]'),
           hint: hint?.innerText?.trim() || '', hintMatchesButton: hint?.id === button?.getAttribute('aria-describedby'),
           buttonTag: button?.tagName.toLowerCase() || '', buttonText: button?.innerText?.replace(/\\s+/g, ' ').trim() || '',
           buttonBusy: button?.getAttribute('aria-busy') ?? null, buttonDisabled: button?.disabled === true,
           releaseLinks: section.querySelectorAll('[data-ccg-update-release],[data-ccg-update-download]').length,
+          selects: section.querySelectorAll('select').length,
         }
       })()`)
       console.log('plugin update card:', JSON.stringify(updateCard))
-      check('settings exposes a read-only plugin update checker with the loaded version and idle live status',
+      check('settings exposes the official host plugin update with the loaded version and one clear action',
         Boolean(updateCard) && updateCard.sectionHidden === false && updateCard.title === '插件更新'
           && updateCard.version === 'v' + expectedPluginVersion && updateCard.status === 'idle' && updateCard.live === 'polite'
-          && updateCard.statusText === '' && updateCard.alert === false && updateCard.releaseLinks === 0
-          && updateCard.hint === '从 GitHub Releases 查询最新正式版。只读取版本信息，不会自动安装、覆盖或重启插件。'
+          && updateCard.statusText === '' && updateCard.alert === false && updateCard.releaseLinks === 0 && updateCard.selects === 0
+          && updateCard.hint === '通过 DSH 官方插件管理从 npm 检查并安装最新兼容版本；更新失败会自动恢复旧版本。'
           && updateCard.hintMatchesButton && updateCard.buttonTag === 'button' && updateCard.buttonText === '检查更新'
           && updateCard.buttonBusy === null && updateCard.buttonDisabled === false,
         JSON.stringify({ expectedPluginVersion, updateCard }))
@@ -1017,7 +1019,7 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
       ['开关说明', '.ccg-root .ccg-switch .ccg-hint'],
       ['下拉框', '.ccg-root .ccg-select'], ['危险文字', '.ccg-root .ccg-error, .ccg-root .ccg-fbBtnDanger'],
       ['插件更新标题', '.ccg-root [data-ccg-section="update"] .ccg-cardTitle'], ['插件更新版本', '.ccg-root .ccg-updateVersion'],
-      ['插件更新按钮', '.ccg-root [data-ccg-update-check] .ccg-fbBtn'], ['插件更新说明', '.ccg-root .ccg-updateHint'],
+      ['插件更新按钮', '.ccg-root [data-ccg-host-update-check]'], ['插件更新说明', '.ccg-root .ccg-updateHint'],
     ])
     allContrast.appearance = await contrastAudit('appearance', [
       ['外观提示', '.ccg-root .ccg-appearanceHint'], ['示意图说明', '.ccg-root .ccg-appearanceNote'],

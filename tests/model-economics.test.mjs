@@ -7,7 +7,7 @@ import {
 import { modelPlanValue } from '../lib/dollar-equivalents.js'
 
 const entry = {
-  name: 'DeepSeek V4.1 Flash 1214 (latest)',
+  name: 'DeepSeek V4.1 Flash 1214 (latest)', intelligenceIndex: 40.6,
   inputCost: 0.15, outputCost: 0.6, cacheReadCost: 0.003, cacheWriteCost: null,
   tiers: [{ rates: { input: 0.15, output: 0.6, cacheRead: 0.003 } }],
   timeOfDay: {
@@ -27,7 +27,14 @@ describe('Command Code model economics', () => {
     assert.equal(pricing.base.input, 0.15)
     assert.equal(pricing.base.cacheWrite, 0.15, 'unstated cache write falls back to input, never zero')
     assert.equal(pricing.free, false)
+    assert.equal(pricing.intelligenceIndex, 40.6)
     assert.equal(ratesAt(pricing, { at: MONDAY_PEAK }).isPeak, true)
+    const persisted = JSON.parse(JSON.stringify(pricing))
+    assert.equal(Array.isArray(persisted.peak.schedule.days), true, 'persisted schedules keep weekdays as JSON data')
+    assert.equal(ratesAt(persisted, { at: MONDAY_PEAK }).isPeak, true, 'persisted schedules survive a JSON reload')
+    const legacy = structuredClone(pricing)
+    legacy.peak.schedule.days = {}
+    assert.equal(ratesAt(legacy, { at: MONDAY_PEAK }).isPeak, true, 'older snapshots with serialized Set objects reparse windows')
     assert.equal(ratesAt(pricing, { at: MONDAY_OFFPEAK }).isPeak, false)
     assert.equal(ratesAt(pricing, { at: SATURDAY }).isPeak, false)
     assert.equal(ratesAt(pricing, { at: Date.UTC(2026, 7, 1) }).peakSchedule, undefined, 'before effective date the base schedule applies')

@@ -100,8 +100,8 @@ describe('planVariants', () => {
     assert.deepEqual(planVariants('ultra'), [])
   })
 
-  it('offers no invented price or quota for the Go tier, but links its own page', () => {
-    assert.deepEqual(planVariants('go'), [])
+  it('states the live Go tier quota limits without inventing a price, and links its own page', () => {
+    assert.deepEqual(planVariants('go'), [{ label: 'Go', fiveHour: 3, weekly: 6, monthly: 10 }])
     assert.equal(PLAN_DOC_URLS.go, 'https://commandcode.ai/docs/plans/go')
   })
 })

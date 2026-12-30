@@ -227,11 +227,34 @@ describe('fetchUsageReport', () => {
     ])
   })
 
-  it('maps a Go subscription to the Go tier instead of pricing it as another tier', async () => {
+  it('maps a Go subscription to the Go tier and computes its 10-credit monthly quota', async () => {
+    const remaining = 9.971004452
+    const used = 0.028995548
     const stub = stubFetch({
       ...HEALTHY,
       '/alpha/whoami': { user: { id: 'u1', name: 'Ada' } },
-      '/alpha/billing/subscriptions': { data: { planId: 'individual-go', status: 'active' } },
+      '/alpha/usage/summary': {
+        totalCount: 8, completedCount: 8, failedCount: 0, successRate: 1, totalCost: used,
+        totalTokens: 70849, totalTokensIn: 70262, totalTokensOut: 587, totalCredits: used,
+        totalMonthlyCredits: used, totalPurchasedCredits: 0, totalFreeCredits: 0, periodBasis: 'billing-period',
+      },
+      '/alpha/billing/credits': {
+        credits: {
+          monthlyCredits: remaining, purchasedCredits: 0, freeCredits: 0, planId: 'individual-go-v1',
+          creditThreshold: 0, belowThreshold: false,
+        },
+        windowLimits: {
+          limited: true, exceeded: null,
+          fiveHour: { used: 0.0206984093, cap: 3, exceeded: false, resetAt: 1798629719682 },
+          weekly: { used, cap: 6, exceeded: false, resetAt: 1799077584733 },
+        },
+      },
+      '/alpha/billing/subscriptions': {
+        data: {
+          planId: 'individual-go-v1', status: 'active',
+          currentPeriodStart: '2026-12-28T15:28:51.000Z', currentPeriodEnd: '2027-01-28T15:28:51.000Z',
+        },
+      },
     })
     try {
       const report = await fetchUsageReport('key', BASE)
@@ -241,10 +264,19 @@ describe('fetchUsageReport', () => {
       assert.equal(report.plan.tierKnown, true)
       assert.equal(report.subscription.plan, 'go')
       assert.equal(report.subscription.tierKnown, true)
-      assert.equal(report.monthly.known, false)
-      assert.equal(report.monthly.reason, 'unknown-plan')
+      assert.equal(report.monthly.known, true)
+      assert.equal(report.monthly.tier, 'go')
+      assert.equal(report.monthly.variant, 'Go')
+      assert.equal(report.monthly.cap, 10)
+      assert.equal(report.monthly.capSource, 'plan')
+      assert.equal(report.monthly.usedSource, 'live')
+      assert.ok(Math.abs(report.monthly.remaining - remaining) < 1e-9)
+      assert.ok(Math.abs(report.monthly.used - used) < 1e-9)
+      assert.ok(Math.abs(report.monthly.usedPercent - used * 10) < 1e-9)
+      assert.equal(report.credits.fiveHour.cap, 3)
+      assert.equal(report.credits.weekly.cap, 6)
       assert.equal(report.subscription.organizationPlanId, '')
-      assert.equal(report.subscription.personalPlanId, 'individual-go')
+      assert.equal(report.subscription.personalPlanId, 'individual-go-v1')
     } finally {
       stub.restore()
     }

@@ -256,8 +256,8 @@ describe('bundle shape and stylesheet', () => {
     const css = entry.meta().stylesheets['client.css'].text({ asset: () => '' })
     const bundleBytes = Buffer.byteLength(source)
     const cssBytes = Buffer.byteLength(css)
-    assert.ok(bundleBytes <= 665_000, `client bundle grew past budget: ${bundleBytes} bytes`)
-    assert.ok(gzipSync(Buffer.from(source)).length <= 152_000, 'client bundle gzip grew past budget')
+    assert.ok(bundleBytes <= 720_000, `client bundle grew past budget: ${bundleBytes} bytes`)
+    assert.ok(gzipSync(Buffer.from(source)).length <= 165_000, 'client bundle gzip grew past budget')
     assert.ok(cssBytes <= 155_000, `generated CSS grew past budget: ${cssBytes} bytes`)
     assert.ok(gzipSync(Buffer.from(css)).length <= 23_000, 'generated CSS gzip grew past budget')
     for (const serverOnly of [

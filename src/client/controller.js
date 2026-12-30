@@ -670,6 +670,35 @@
         }
       }
 
+      /**
+       * Apply a boolean feature preference immediately. A switch is the user's
+       * decision, so off really means off and on really means on without a
+       * second Save click. Other staged draft fields stay untouched and remain
+       * savable; a refused write rolls only this switch back.
+       */
+      const setBooleanOption = async (key, value) => {
+        if (!BOOL_FIELDS.includes(key)) return false
+        const next = value === true
+        const previous = store.getSnapshot().fields[key] === true
+        if (next === previous) return true
+        store.update({ fields: { ...store.getSnapshot().fields, [key]: next }, error: null })
+        try {
+          if (!scope) throw new Error(dictionary().settingsUnavailable)
+          if (scope.getSnapshot?.()?.writable === false) throw new Error(dictionary().settingsReadOnly)
+          await write('set', key, next)
+          dirtyKeys.delete(key)
+          const fields = { ...store.getSnapshot().fields, [key]: next }
+          store.update({ fields, dirty: dirtyKeys.size > 0, phase: 'idle', error: null })
+          invalidateSyncPreview?.()
+          invalidateConfigPreviews?.()
+          return true
+        } catch (error) {
+          const current = store.getSnapshot().fields
+          store.update({ fields: { ...current, [key]: previous }, error: error instanceof Error ? error.message : String(error) })
+          return false
+        }
+      }
+
       const setSidebarQuotaStyle = async (style) => {
         const next = resolveSidebarQuotaStyle(style)
         const previous = resolveSidebarQuotaStyle(store.getSnapshot().fields.sidebarQuotaStyle)
@@ -737,6 +766,9 @@
           setSidebarQuotaVisible,
           setComposerQuotaVisible,
           setComposerQuotaStyle,
+          setBooleanOption,
+          setAutoSync: (value) => setBooleanOption('autoSync', value),
+          setEnableUsageTool: (value) => setBooleanOption('enableUsageTool', value),
           completeOnboarding,
           setSidebarQuotaStyle,
           saveKey, clearKey, verifyKey, clearKeyFeedback,
@@ -1031,9 +1063,6 @@
           update({ importPreview: null, preview: null })
           await Promise.all([refreshAfter(), main.actions.reload()])
         }),
-        // Read-only network discovery; unlike package mutations it does not
-        // take the shared write lock and does not touch configuration.
-        checkUpdate: () => request('check-update'),
         hostUpdateState: () => request('host-update-state'),
         hostUpdateApply: async (version) => {
           const result = await request('host-update-apply', { version })
@@ -1054,6 +1083,46 @@
         goCompatKillSwitch: async (enabled) => {
           const result = await request('go-compat', { op: 'kill-switch', enabled: enabled === true })
           return result?.go ?? result
+        },
+        accountPoolStatus: async () => {
+          const result = await request('account-pool', { op: 'status' })
+          return result?.multiAccount ?? result
+        },
+        accountPoolSetEnabled: async (enabled) => {
+          const result = await request('account-pool', { op: 'set-enabled', enabled: enabled === true })
+          return result?.multiAccount ?? result
+        },
+        accountPoolAdd: async (account) => {
+          const result = await request('account-pool', { op: 'add', account })
+          return result?.multiAccount ?? result
+        },
+        accountPoolRemove: async (id) => {
+          const result = await request('account-pool', { op: 'remove', id })
+          return result?.multiAccount ?? result
+        },
+        accountPoolReset: async (id) => {
+          const result = await request('account-pool', { op: 'reset', id })
+          return result?.multiAccount ?? result
+        },
+        accountPoolSetAccountEnabled: async (id, enabled) => {
+          const result = await request('account-pool', { op: 'set-account-enabled', id, enabled: enabled === true })
+          return result?.multiAccount ?? result
+        },
+        accountPoolReorder: async (ids) => {
+          const result = await request('account-pool', { op: 'reorder', ids })
+          return result?.multiAccount ?? result
+        },
+        accountPoolSaveCredential: async (credentialRef, apiKey) => {
+          const result = await request('account-pool', { op: 'save-credential', credentialRef, apiKey })
+          return result?.multiAccount ?? result
+        },
+        searchProviderStatus: async () => {
+          const result = await request('web-search', { op: 'status' })
+          return result?.search ?? result
+        },
+        searchProviderSet: async (provider) => {
+          const result = await request('web-search', { op: 'set-provider', provider: typeof provider === 'string' ? provider : '' })
+          return result?.search ?? result
         },
         error: (error) => update({ error: error?.message ?? String(error) }),
       }
@@ -1212,6 +1281,31 @@
       const actions = controller.actions
       const view = props.pageView ?? 'overview'
       const data = state.data ?? {}
+      const goPlan = data.plan === 'go'
+      const compactContext = (value) => {
+        if (!Number.isFinite(value) || value <= 0) return '—'
+        if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M`
+        if (value >= 1_000) return `${Math.round(value / 1_000)}K`
+        return String(Math.round(value))
+      }
+      const formatRate = (value) => {
+        if (!Number.isFinite(value)) return '—'
+        const amount = Math.abs(value)
+        if (amount === 0) return '$0'
+        const raw = amount < 0.01 ? amount.toFixed(5) : amount < 1 ? amount.toFixed(4) : amount.toFixed(2)
+        let text = raw.replace(/0+$/, '').replace(/\.$/, '')
+        if (text.includes('.')) {
+          const [whole, fraction] = text.split('.')
+          text = `${whole}.${fraction.padEnd(2, '0')}`
+        } else text = `${text}.00`
+        return `$${text}`
+      }
+      const modelPrice = (model, rate) => {
+        if (free(model) || model.pricing?.free === true) return words('免费', 'Free')
+        return formatRate(model.pricing?.base?.[rate])
+      }
+      const intelligenceOf = (model) => Number.isFinite(model.pricing?.intelligenceIndex)
+        ? model.pricing.intelligenceIndex : undefined
       const pricingContext = data.pricingContext !== null && typeof data.pricingContext === 'object'
         ? data.pricingContext : {}
       const busy = state.busy === true
@@ -1225,9 +1319,7 @@
       const [confirmClear, setConfirmClear] = React.useState(false)
       const [drafts, setDrafts] = React.useState({})
       const [sortBy, setSortBy] = React.useState('default')
-      const [updateCheck, setUpdateCheck] = React.useState({ phase: 'idle', result: null, error: null })
-      const updatePending = React.useRef(false)
-      const [hostUpdateCheck, setHostUpdateCheck] = React.useState({ phase: 'idle', result: null, error: null, selected: '' })
+      const [hostUpdateCheck, setHostUpdateCheck] = React.useState({ phase: 'idle', result: null, error: null })
       const [hostUpdateApply, setHostUpdateApply] = React.useState({ phase: 'idle', version: null, result: null, error: null })
       const hostUpdatePending = React.useRef(false)
       const hostApplyPending = React.useRef(false)
@@ -1429,8 +1521,8 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
       // embedded seats titled with an h3 keep section cards at h4.
       const sectionHeading = props.workspace === true ? 'h3' : 'h4'
       const section = (id, title, ...children) => {
-        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', zdr: 'account', goCompat: 'settings', transfer: 'settings', context: 'settings', update: 'settings' })[id]
-        const folded = ['diagnostic', 'transfer', 'context'].includes(id)
+        const targetView = ({ sidebarQuota: 'appearance', composerQuota: 'appearance', appearance: 'appearance', models: 'models', diagnostic: 'models', alerts: 'account', zdr: 'account', goCompat: 'settings', accountPool: 'settings', transfer: 'settings', context: 'settings', update: 'settings' })[id]
+        const folded = ['diagnostic', 'transfer', 'context', 'accountPool', 'zdr'].includes(id)
         const headingId = `${uid}-section-${id}`
         return h('section', {
           className: 'ccg-card',
@@ -1508,50 +1600,29 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
         state.lastUpdated === null ? null : h('span', { className: 'ccg-muted' }, t.mgmtLastUpdated(formatClockTime(state.lastUpdated, english))),
         state.refreshing === true ? h('span', { className: 'ccg-muted', role: 'status' }, t.refreshing) : null)
       const currentVersion = typeof props.pluginVersion === 'string' && props.pluginVersion !== '' ? props.pluginVersion : 'unknown'
-      const checkForUpdates = async () => {
-        if (updatePending.current || typeof actions.checkUpdate !== 'function') return
-        updatePending.current = true
-        setUpdateCheck({ phase: 'loading', result: null, error: null })
-        try {
-          const result = await actions.checkUpdate()
-          if (result === null || typeof result !== 'object') {
-            setUpdateCheck({ phase: 'error', result: null, error: 'invalid-response' })
-          } else if (result.status === 'error') {
-            setUpdateCheck({ phase: 'error', result, error: result.code ?? 'bridge' })
-          } else {
-            setUpdateCheck({ phase: 'ready', result, error: null })
-          }
-        } catch (error) {
-          setUpdateCheck({ phase: 'error', result: null, error: typeof error?.code === 'string' ? error.code : 'bridge' })
-        } finally {
-          updatePending.current = false
-        }
-      }
       const checkHostUpdates = async () => {
         if (hostUpdatePending.current || typeof actions.hostUpdateState !== 'function') return
         hostUpdatePending.current = true
-        setHostUpdateCheck({ phase: 'loading', result: null, error: null, selected: '' })
+        setHostUpdateCheck({ phase: 'loading', result: null, error: null })
         setHostUpdateApply({ phase: 'idle', version: null, result: null, error: null })
         try {
           const result = await actions.hostUpdateState()
           if (result === null || typeof result !== 'object' || Array.isArray(result)) {
-            setHostUpdateCheck({ phase: 'error', result: null, error: 'invalid-response', selected: '' })
+            setHostUpdateCheck({ phase: 'error', result: null, error: 'invalid-response' })
           } else {
-            const first = result.available === true && Array.isArray(result.versions) ? result.versions[0]?.version : undefined
-            setHostUpdateCheck({ phase: 'ready', result, error: null, selected: typeof first === 'string' ? first : '' })
+            setHostUpdateCheck({ phase: 'ready', result, error: null })
           }
         } catch (error) {
           setHostUpdateCheck({
-            phase: 'error', result: null, selected: '',
+            phase: 'error', result: null,
             error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
           })
         } finally {
           hostUpdatePending.current = false
         }
       }
-      const applyHostUpdate = async () => {
-        const version = hostUpdateCheck.selected
-        if (hostApplyPending.current || version === '' || typeof actions.hostUpdateApply !== 'function') return
+      const applyHostUpdate = async (version) => {
+        if (hostApplyPending.current || typeof version !== 'string' || version === '' || typeof actions.hostUpdateApply !== 'function') return
         hostApplyPending.current = true
         setHostUpdateApply({ phase: 'applying', version, result: null, error: null })
         try {
@@ -1604,36 +1675,24 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
           goPending.current = false
         }
       }
-      const updateMessage = (error) => {
-        const status = updateCheck.result?.httpStatus
-        return error === 'network' ? t.updateNetworkFailed
-          : error === 'rate-limited' ? t.updateRateLimited
-            : error === 'http-error' ? t.updateHttpFailed(status ?? '?')
-              : error === 'invalid-response' ? t.updateInvalidResponse
-                : error === 'invalid-release' ? t.updateInvalidResponse
-                  : error === 'invalid-current' ? t.updateInvalidCurrent
-                    : t.updateBridgeFailed
-      }
-      const updateChecked = (result) => {
-        const checked = Date.parse(result.checkedAt)
-        return Number.isFinite(checked) ? t.updateCheckedAt(formatClockTime(checked, english)) : null
-      }
+      const updateHintId = `${uid}-update-hint`
       const hostUpdateReason = (reason) => reason === 'plugin-manager-unavailable' ? t.hostUpdateUnavailable
-        : reason === 'not-registry-install' || reason === 'not-installed' ? t.hostUpdateManualOnly
-          : reason === 'read-only' ? t.hostUpdateReadOnly
-            : reason === 'incompatible-version' ? t.hostUpdateIncompatible
-              : ['network', 'not-found', 'unknown', 'version-list-failed'].includes(reason) ? t.hostUpdateCheckFailed
-                : t.hostUpdateFailed
+        : reason === 'not-installed' ? t.hostUpdateNotInstalled
+          : reason === 'not-registry-install' || reason === 'not-updatable' ? t.hostUpdateManualOnly
+            : reason === 'read-only' ? t.hostUpdateReadOnly
+              : reason === 'incompatible-version' ? t.hostUpdateIncompatible
+                : ['network', 'not-found', 'unknown', 'version-list-failed', 'state-read-failed'].includes(reason) ? t.hostUpdateCheckFailed
+                  : t.hostUpdateFailed
       const renderHostUpdate = () => {
         const check = hostUpdateCheck
         const apply = hostUpdateApply
         const result = check.result
         const versions = result?.available === true && Array.isArray(result.versions) ? result.versions : []
-        const selectedMeta = versions.find((entry) => entry.version === check.selected)
+        const target = versions.find((entry) => entry.compatible !== false && entry.deprecated === undefined) ?? versions[0]
         const applying = apply.phase === 'applying'
         const applyStatus = () => {
           if (apply.phase === 'applying') {
-            return h('p', { className: 'ccg-hint ccg-updateMessage', role: 'status' }, t.hostUpdateApplying(apply.version))
+            return h('p', { className: 'ccg-hint ccg-updateMessage', role: 'status', 'aria-live': 'polite' }, t.hostUpdateApplying(apply.version))
           }
           if (apply.phase === 'error') {
             return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateBridgeFailed)
@@ -1655,57 +1714,51 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
         if (check.phase === 'error') {
           body = h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateBridgeFailed)
         } else if (check.phase === 'loading') {
-          body = h('p', { className: 'ccg-hint ccg-updateMessage' }, t.hostUpdateChecking)
+          body = h('p', { className: 'ccg-hint ccg-updateMessage' }, t.updateChecking)
         } else if (check.phase === 'ready' && result !== null && typeof result === 'object') {
           if (result.available !== true) {
             body = h('p', { className: 'ccg-hint ccg-updateMessage' }, hostUpdateReason(result.reason))
-          } else if (versions.length === 0) {
+          } else if (target === undefined) {
             body = h('div', { className: 'ccg-updateResult' },
               h('div', { className: 'ccg-row ccg-updateResultHead' },
                 h(Tag, { tone: 'success' }, t.hostUpdateCurrent(result.installedVersion ?? currentVersion))))
           } else {
+            const unavailable = target.compatible === false || target.incompatible === true || Boolean(target.deprecated)
             body = h('div', { className: 'ccg-updateResult' },
               h('div', { className: 'ccg-row ccg-updateResultHead' },
-                h(Tag, { tone: 'info' }, t.hostUpdateAvailable(versions.length)),
+                h(Tag, { tone: 'info' }, t.hostUpdateAvailable(target.version)),
                 h('span', { className: 'ccg-muted' }, t.hostUpdateInstalled(result.installedVersion ?? currentVersion))),
-              h('label', { className: 'ccg-field' },
-                h('span', { className: 'ccg-fieldLabel' }, t.hostUpdateSelect),
-                h('select', {
-                  className: 'ccg-select', value: check.selected, disabled: applying,
-                  'aria-label': t.hostUpdateSelect, 'data-ccg-host-update-version': true,
-                  onChange: (event) => {
-                    const next = event.target.value
-                    setHostUpdateCheck((previous) => ({ ...previous, selected: next }))
-                    setHostUpdateApply({ phase: 'idle', version: null, result: null, error: null })
-                  },
-                }, versions.map((entry) => h('option', {
-                  key: entry.version, value: entry.version, disabled: entry.incompatible === true,
-                }, `v${entry.version}${Array.isArray(entry.tags) && entry.tags.includes('latest') ? ' · latest' : ''}${entry.prerelease === true ? ' · prerelease' : ''}`)))),
-              selectedMeta?.deprecated ? h('p', { className: 'ccg-hint ccg-updateMessage' }, `${t.hostUpdateDeprecated} ${selectedMeta.deprecated}`) : null,
-              selectedMeta?.incompatible === true
-                ? h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateIncompatible) : null,
+              target.deprecated === true || typeof target.deprecated === 'string'
+                ? h('p', { className: 'ccg-hint ccg-updateMessage' }, `${t.hostUpdateDeprecated}${typeof target.deprecated === 'string' && target.deprecated !== '' ? ` ${target.deprecated}` : ''}`)
+                : null,
+              target.compatible === false || target.incompatible === true
+                ? h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert' }, t.hostUpdateIncompatible)
+                : null,
               h('div', { className: 'ccg-row' },
-                button(applying ? t.hostUpdateApplying(check.selected) : t.hostUpdateApply(check.selected),
-                  () => { void applyHostUpdate() }, false,
-                  applying || check.selected === '' || selectedMeta?.incompatible === true || Boolean(selectedMeta?.deprecated),
+                button(applying ? t.hostUpdateApplying(target.version) : t.hostUpdateApply(target.version),
+                  () => { void applyHostUpdate(target.version) }, true,
+                  applying || unavailable,
                   { busy: applying, 'data-ccg-host-update-apply': true })),
               h('p', { className: 'ccg-hint ccg-updateMessage' }, t.hostUpdateUnverifiedNote),
               applyStatus())
           }
         }
+        const stateKey = check.phase === 'ready' && result
+          ? (result.available === true ? (target === undefined ? 'current' : 'available') : 'unavailable')
+          : check.phase
         return h('div', {
           className: 'ccg-updateHost', 'data-ccg-host-update': true,
-          'data-ccg-host-update-state': check.phase === 'ready' && result
-            ? (result.available === true ? (versions.length === 0 ? 'current' : 'available') : 'unavailable') : check.phase,
+          'data-ccg-host-update-state': stateKey,
         },
           h('div', { className: 'ccg-row ccg-updateResultHead' },
-            h('strong', null, t.hostUpdateTitle),
+            h('div', { className: 'ccg-updateCurrent' },
+              h('span', { className: 'ccg-fieldLabel' }, t.updateInstalled),
+              h('span', { className: 'ccg-mono ccg-updateVersion' }, `v${currentVersion}`)),
             h('span', { className: 'ccg-spacer' }),
-            button(check.phase === 'loading' ? t.hostUpdateChecking : t.hostUpdateCheck,
+            button(check.phase === 'loading' ? t.updateChecking : t.updateCheck,
               () => { void checkHostUpdates() }, false, check.phase === 'loading' || applying,
-              { busy: check.phase === 'loading', 'data-ccg-host-update-check': true })),
-          h('p', { className: 'ccg-hint ccg-updateHint' }, t.hostUpdateHint),
-          body)
+              { busy: check.phase === 'loading', 'data-ccg-host-update-check': true, 'aria-describedby': updateHintId })),
+          h('div', { className: 'ccg-updateStatus', role: 'status', 'aria-live': 'polite', 'data-ccg-host-update-status': true }, body))
       }
       const renderGoCompat = () => {
         const status = goCompat.result
@@ -1774,47 +1827,6 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
               t.goCompatVersions(versions.consentVersion ?? '—', versions.implementationVersion ?? '—', versions.headerVersion ?? '—'))),
           ...body,
           goCompat.error === null ? null : h('p', { role: 'alert', className: 'ccg-error ccg-updateMessage' }, t.goCompatBridgeFailed))
-      }
-      const renderUpdateResult = () => {
-        if (updateCheck.phase === 'error') {
-          const code = updateCheck.error ?? 'bridge'
-          return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert', 'data-ccg-update-error': code }, updateMessage(code))
-        }
-        if (updateCheck.phase === 'ready') {
-          const result = updateCheck.result
-          const checked = updateChecked(result)
-          if (result.status === 'update-available') {
-            return h('div', { className: 'ccg-updateResult' },
-              h('div', { className: 'ccg-row ccg-updateResultHead' },
-                h(Tag, { tone: 'info' }, t.updateAvailable(result.latestVersion)),
-                checked === null ? null : h('span', { className: 'ccg-muted' }, checked)),
-              h('p', { className: 'ccg-updateMessage' }, t.updateAvailableDetail(result.currentVersion, result.latestVersion)),
-              h('div', { className: 'ccg-row ccg-updateLinks' },
-                h('a', { className: 'ccg-link', href: result.releaseUrl, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-update-release': true }, t.updateViewRelease),
-                typeof result.assetUrl === 'string' && result.assetUrl !== ''
-                  ? h('a', { className: 'ccg-link', href: result.assetUrl, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-update-download': true }, t.updateDownloadPackage)
-                  : null))
-          }
-          if (result.status === 'up-to-date') {
-            return h('div', { className: 'ccg-updateResult' },
-              h('div', { className: 'ccg-row ccg-updateResultHead' },
-                h(Tag, { tone: 'success' }, t.updateCurrent(result.latestVersion)),
-                checked === null ? null : h('span', { className: 'ccg-muted' }, checked)))
-          }
-          if (result.status === 'current-newer') {
-            return h('div', { className: 'ccg-updateResult' },
-              h('div', { className: 'ccg-row ccg-updateResultHead' },
-                h(Tag, { tone: 'neutral' }, t.updateAhead(result.latestVersion)),
-                checked === null ? null : h('span', { className: 'ccg-muted' }, checked)))
-          }
-          if (result.status === 'no-release') {
-            return h('p', { className: 'ccg-hint ccg-updateMessage' }, t.updateNoRelease)
-          }
-          return h('p', { className: 'ccg-error ccg-updateMessage', role: 'alert', 'data-ccg-update-error': 'invalid-response' }, t.updateInvalidResponse)
-        }
-        return updateCheck.phase === 'loading'
-          ? h('p', { className: 'ccg-hint ccg-updateMessage' }, t.updateChecking)
-          : null
       }
       const saveZdrExceptions = async () => {
         setZdrDraftError(null)
@@ -1912,10 +1924,13 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
           button(busy ? t.working : words('确认应用', 'Apply changes'), actions.applyPreview, true, busy, { busy }),
           button(words('取消', 'Cancel'), actions.dismissPreview, false, busy, { variant: 'ghost' }))) : null,
       section('models', words('模型管理', 'Model management'),
-        h('div', { className: 'ccg-row' },
-          button(busy ? t.working : words('刷新模型目录', 'Refresh models'), actions.discover, false, busy, { busy }),
-          button(busy ? t.working : words('预览同步', 'Preview synchronization'), actions.preview, true, busy, { busy }),
-          check(words('仅同步收藏', 'Sync favorites only'), data.onlyFavorites, (value) => actions.options({ onlyFavorites: value }))),
+        goPlan
+          ? hint(words('Go 使用独立适配器与已验证的模型快照；标准路由的目录同步与模型编辑项在此隐藏。',
+            'Go uses an independent adapter and a verified model snapshot; standard-route catalog sync and model editing are hidden here.'))
+          : h('div', { className: 'ccg-row' },
+            button(busy ? t.working : words('刷新模型目录', 'Refresh models'), actions.discover, false, busy, { busy }),
+            button(busy ? t.working : words('预览同步', 'Preview synchronization'), actions.preview, true, busy, { busy }),
+            check(words('仅同步收藏', 'Sync favorites only'), data.onlyFavorites, (value) => actions.options({ onlyFavorites: value }))),
         h('div', { className: 'ccg-row' },
           h(Input, {
             value: String(query ?? ''),
@@ -1933,9 +1948,9 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
             h('option', { value: 'rate' }, words('额度倍率：低 → 高', 'Quota burn rate: low → high')),
             h('option', { value: 'usage' }, words('用量：多 → 少', 'Usage: high → low')),
             h('option', { value: 'cost' }, words('估算费用：高 → 低', 'Estimated cost: high → low')))),
-        hint(words('收藏、隐藏和预设在下一次同步时生效；手动同步先预览再确认。协议推理预设不代表网关已通过真实验证。',
+        goPlan ? null : hint(words('收藏、隐藏和预设在下一次同步时生效；手动同步先预览再确认。协议推理预设不代表网关已通过真实验证。',
           'Favorites, hidden models and presets take effect on the next synchronization. Protocol presets do not imply a verified gateway request.')),
-        hint(t.favoriteHiddenNote),
+        goPlan ? null : hint(t.favoriteHiddenNote),
         hint(t.modelEconomicsHint),
         pricingContext.stale === true
           ? h('p', { className: 'ccg-warnText', role: 'status', 'data-ccg-pricing-stale': true },
@@ -1956,7 +1971,7 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
               () => { void actions.discover() }, busy),
           ]) : null,
         models.length ? h('p', { className: 'ccg-hint', role: 'status' }, `${t.modelsCountSummary(publishedCount, selectedCount, models.length)} · ${words(`显示 ${shown.length} / ${models.length}`, `Showing ${shown.length} / ${models.length}`)}`) : null,
-        data.onlyFavorites === true && models.length > 0 && selectedCount === 0
+        !goPlan && data.onlyFavorites === true && models.length > 0 && selectedCount === 0
           ? h('p', { className: 'ccg-warnText', role: 'status' }, t.nothingWillPublish)
           : null,
         models.length && !shown.length ? emptyPanel('no-match',
@@ -1969,6 +1984,13 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
             }),
           ]) : null,
         h('div', { className: 'ccg-modelList', role: 'region', tabIndex: 0, 'aria-label': words('模型列表', 'Model list') },
+          h('div', { className: 'ccg-modelTableHead', 'aria-hidden': 'true' },
+            h('span', null, words('模型', 'Model')),
+            h('span', { className: 'ccg-modelNum' }, words('上下文', 'Context')),
+            h('span', null, words('智能度', 'Intelligence')),
+            h('span', { className: 'ccg-modelNum' }, words('输入', 'Input')),
+            h('span', { className: 'ccg-modelNum' }, words('输出', 'Output')),
+            h('span', { className: 'ccg-modelNum' }, words('缓存读取', 'Cache read'))),
           orderedShown.map((model) => {
             const storedPref = preferences(model)
             const draft = drafts[model.id]
@@ -1998,61 +2020,75 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
                 : deal.free === true || /^free$/i.test(dealLabel) ? 'FREE' : dealLabel
             const requiredPlan = typeof model.pricing?.requiredPlan === 'string' && model.pricing.requiredPlan !== ''
               ? model.pricing.requiredPlan : undefined
-            const nextPeakChangeAt = Number.isFinite(quota?.nextPeakChangeAt) ? quota.nextPeakChangeAt : undefined
+            const peak = model.peak
+            const nextPeakChangeAt = Number.isFinite(quota?.nextPeakChangeAt) ? quota.nextPeakChangeAt
+              : Number.isFinite(peak?.nextPeakChangeAt) ? peak.nextPeakChangeAt : undefined
+            const peakActive = quota?.isPeak === true || peak?.isPeak === true
             const used = usageById[model.id]
             const quotaText = Number.isFinite(quota?.multiplier) && quota.kind === 'paid' ? formatQuotaMultiplier(quota.multiplier) : null
             const usageText = used === undefined || used.samples === 0 ? null
               : `${t.modelUsageLabel} ${formatCount(used.tokens)}${used.unpricedSamples === 0 ? ` · ≈ ${formatMoney(used.estimatedCostUsd)}` : ''}`
             return h('div', { key: `${model.route}/${model.id}`, className: 'ccg-modelRow', 'data-model-row': true, 'data-model-id': model.id },
               h('div', { className: 'ccg-modelRowHead' },
-                h('div', { className: 'ccg-modelIdentity' },
-                  h('strong', null, modelName),
-                  h('div', { className: 'ccg-hint' }, `${model.id} · ${model.route}`)),
-                h('div', { className: 'ccg-modelBadges' },
-                  h(Tag, { tone: status.tone }, t[status.key]),
-                  quotaText === null ? null : h(Tag, {
-                    tone: quota.isPeak === true ? 'warning' : 'info',
-                    'data-ccg-quota-rate': true,
-                    title: t.modelQuotaRateTooltip(quotaText, formatMoney(quota.monthlyValue), quota.isPeak, quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier)),
-                  }, quotaText),
-                  nextPeakChangeAt === undefined ? null : h(PeakCountdown, {
-                    target: nextPeakChangeAt, isPeak: quota?.isPeak === true, modelId: model.id, t,
-                  }),
-                  usageText === null ? null : h(Tag, {
-                    tone: 'neutral', 'data-ccg-model-usage': true,
-                    title: t.modelUsageTooltip(used.unpricedSamples > 0),
-                  }, usageText),
-                  dirty ? h(Tag, { tone: 'warning' }, words('有未保存修改', 'Unsaved changes')) : null,
-                  model.autoDisabled === true ? h(Tag, { tone: 'outline' }, words('新模型 · 待手动启用', 'New · enable manually')) : null,
-                  dealText === null ? null : h(Tag, {
-                    tone: 'info', 'data-ccg-model-deal': true,
-                    title: t.modelDealTooltip(dealLabel ?? dealText, deal?.term, dealUntil),
-                  }, dealText),
-                  requiredPlan === undefined ? null : h(Tag, {
-                    tone: 'quiet', 'data-ccg-model-plan': requiredPlan,
-                    title: t.modelPlanRequired(requiredPlan, data.plan ?? pricingContext.plan ?? '—'),
-                  }, t.modelPlanRequiredShort(requiredPlan)),
-                  vision(model) ? h(Tag, { tone: 'quiet' }, words('视觉', 'Vision')) : null,
-                  reasoning(model) ? h(Tag, { tone: 'quiet' }, words('推理', 'Reasoning')) : null,
-                  Number.isFinite(model.contextWindow) ? h(Tag, { tone: 'quiet' }, model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 100000) / 10}M` : `${Math.round(model.contextWindow / 1000)}K`) : null,
-                  overrides.length > 0 ? h(Tag, { tone: 'neutral' }, overrides.join(' · ')) : null),
-                h('label', { className: 'ccg-iconToggle ccg-modelToggle' },
-                  h('input', {
-                    className: 'ccg-checkbox', type: 'checkbox', checked: pref.favorite === true, disabled: busy,
-                    'aria-label': `${words('收藏', 'Favorite')} ${modelName} (${model.id})`,
-                    onChange: (event) => actions.preference(model.id, { favorite: event.target.checked }),
-                  }),
-                  h('span', { 'aria-hidden': 'true' }, pref.favorite === true ? '★' : '☆'),
-                  h('span', null, words('收藏', 'Favorite'))),
-                h('label', { className: 'ccg-iconToggle ccg-modelToggle' },
-                  h('input', {
-                    className: 'ccg-checkbox', type: 'checkbox', checked: isHidden, disabled: busy,
-                    'aria-label': `${words('隐藏', 'Hide')} ${modelName} (${model.id})`,
-                    onChange: (event) => actions.preference(model.id, { hidden: event.target.checked }),
-                  }),
-                  h('span', { 'aria-hidden': 'true' }, isHidden ? '◉' : '○'),
-                  h('span', null, words('隐藏', 'Hidden')))),
-              h('details', { className: 'ccg-modelDetails' },
+                h('div', { className: 'ccg-modelPrimary' },
+                  h('div', { className: 'ccg-modelIdentity' },
+                    h('strong', null, modelName),
+                    h('div', { className: 'ccg-hint' }, `${model.id} · ${model.route}`)),
+                  h('div', { className: 'ccg-modelBadges' },
+                    h(Tag, { tone: status.tone }, t[status.key]),
+                    quotaText === null ? null : h(Tag, {
+                      tone: quota.isPeak === true ? 'warning' : 'info',
+                      'data-ccg-quota-rate': true,
+                      title: t.modelQuotaRateTooltip(quotaText, formatMoney(quota.monthlyValue), quota.isPeak, quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier)),
+                    }, quotaText),
+                    nextPeakChangeAt === undefined ? null : h(PeakCountdown, {
+                      target: nextPeakChangeAt, isPeak: peakActive, modelId: model.id, t,
+                    }),
+                    usageText === null ? null : h(Tag, {
+                      tone: 'neutral', 'data-ccg-model-usage': true,
+                      title: t.modelUsageTooltip(used.unpricedSamples > 0),
+                    }, usageText),
+                    dirty ? h(Tag, { tone: 'warning' }, words('有未保存修改', 'Unsaved changes')) : null,
+                    model.autoDisabled === true ? h(Tag, { tone: 'outline' }, words('新模型 · 待手动启用', 'New · enable manually')) : null,
+                    dealText === null ? null : h(Tag, {
+                      tone: 'info', 'data-ccg-model-deal': true,
+                      title: t.modelDealTooltip(dealLabel ?? dealText, deal?.term, dealUntil),
+                    }, dealText),
+                    requiredPlan === undefined ? null : h(Tag, {
+                      tone: 'quiet', 'data-ccg-model-plan': requiredPlan,
+                      title: t.modelPlanRequired(requiredPlan, data.plan ?? pricingContext.plan ?? '—'),
+                    }, t.modelPlanRequiredShort(requiredPlan)),
+                    vision(model) ? h(Tag, { tone: 'quiet' }, words('视觉', 'Vision')) : null,
+                    reasoning(model) ? h(Tag, { tone: 'quiet' }, words('推理', 'Reasoning')) : null,
+                    overrides.length > 0 ? h(Tag, { tone: 'neutral' }, overrides.join(' · ')) : null),
+                  goPlan ? null : h('div', { className: 'ccg-modelActions' },
+                    h('label', { className: 'ccg-iconToggle ccg-modelToggle' },
+                      h('input', {
+                        className: 'ccg-checkbox', type: 'checkbox', checked: pref.favorite === true, disabled: busy,
+                        'aria-label': `${words('收藏', 'Favorite')} ${modelName} (${model.id})`,
+                        onChange: (event) => actions.preference(model.id, { favorite: event.target.checked }),
+                      }),
+                      h('span', { 'aria-hidden': 'true' }, pref.favorite === true ? '★' : '☆'),
+                      h('span', null, words('收藏', 'Favorite'))),
+                    h('label', { className: 'ccg-iconToggle ccg-modelToggle' },
+                      h('input', {
+                        className: 'ccg-checkbox', type: 'checkbox', checked: isHidden, disabled: busy,
+                        'aria-label': `${words('隐藏', 'Hide')} ${modelName} (${model.id})`,
+                        onChange: (event) => actions.preference(model.id, { hidden: event.target.checked }),
+                      }),
+                      h('span', { 'aria-hidden': 'true' }, isHidden ? '◉' : '○'),
+                      h('span', null, words('隐藏', 'Hidden'))))),
+                h('div', { className: 'ccg-modelCell ccg-modelContext', 'data-ccg-model-context': true }, compactContext(model.contextWindow)),
+                h('div', { className: 'ccg-modelCell ccg-modelIntelligence', 'data-ccg-model-intelligence': true },
+                  intelligenceOf(model) === undefined ? '—' : [
+                    h('span', { key: 'bar', className: 'ccg-modelIntelBar', 'aria-hidden': 'true' },
+                      h('span', { className: 'ccg-modelIntelFill', style: { width: `${Math.max(0, Math.min(100, intelligenceOf(model)))}%` } })),
+                    h('span', { key: 'value', className: 'ccg-modelIntelValue' }, intelligenceOf(model).toFixed(1)),
+                  ]),
+                h('div', { className: 'ccg-modelCell ccg-modelPrice', 'data-ccg-model-price': 'input' }, modelPrice(model, 'input')),
+                h('div', { className: 'ccg-modelCell ccg-modelPrice', 'data-ccg-model-price': 'output' }, modelPrice(model, 'output')),
+                h('div', { className: 'ccg-modelCell ccg-modelPrice', 'data-ccg-model-price': 'cacheRead' }, modelPrice(model, 'cacheRead'))),
+              goPlan ? null : h('details', { className: 'ccg-modelDetails' },
                 h('summary', { 'aria-label': `${words('编辑', 'Edit')} ${modelName} (${model.id})` }, words('编辑', 'Edit')),
                 h('div', { className: 'ccg-modelEditor' },
                   h('div', { className: 'ccg-modelEditorGrid' },
@@ -2124,7 +2160,7 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
                   overrides.length === 0 ? h('span', { className: 'ccg-muted' }, t.defaultOverrides) : null)))
           }),
         )),
-      section('diagnostic', words('调用诊断', 'Model diagnostics'),
+      goPlan ? null : section('diagnostic', words('调用诊断', 'Model diagnostics'),
         hint(words('每次诊断发送 1 次真实模型请求，可能消耗额度。工具测试只检查返回的调用，不执行工具。', 'Each diagnostic sends one real model request and may consume quota. Tool calls are inspected, never executed.')),
         publishedCount === 0 ? hint(t.noPublishedModels) : null,
         h('div', { className: 'ccg-row' },
@@ -2259,38 +2295,45 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
       ? `${quotaLabels[event.key] ?? event.key}: ${Number(event.value).toFixed(2)}${event.key === 'balance' ? words(' 积分', ' credits') : '%'} (${event.threshold})`
             : `${changeLabels[event.change] ?? event.change ?? ''} ${event.name ?? event.model ?? ''}`))),
         !events.length ? hint(words('暂无通知。相同阈值状态不会重复提醒。', 'No notifications. Unchanged threshold states are not repeated.')) : null),
+      section('accountPool', t.multiAccountTitle,
+        h(MultiAccountSettings, {
+          t, actions, plan: data.plan, primaryCredentialRef: data.credentialRef,
+          active: props.pageView === undefined || props.pageView === 'settings',
+        })),
       renderGoCompat(),
       section('zdr', t.zdrTitle,
         h('div', { className: 'ccg-row' },
           h(Tag, { tone: zdr.enabled === true ? 'info' : 'neutral', 'data-ccg-zdr-status': true },
-            zdr.enabled === true ? t.zdrOn : t.zdrOff),
-          h('span', { className: 'ccg-muted' }, t.zdrStatusUnknown)),
+            zdr.enabled === true ? t.zdrOn : t.zdrOff)),
         check(t.zdrEnable, zdr.enabled === true, (value) => {
           setZdrSaved(false)
           void actions.options({ zdrEnabled: value })
         }),
-        hint(`${t.zdrHint} ${t.zdrPriceNotice} ${t.zdrNoRetry}`),
-        h('label', { className: 'ccg-field' },
-          h('span', { className: 'ccg-fieldLabel' }, t.zdrExceptionsLabel),
-          h('textarea', {
-            className: 'ccg-textarea', rows: 4, value: zdrDraftText, disabled: busy,
-            placeholder: t.zdrExceptionsPlaceholder,
-            'aria-label': t.zdrExceptionsLabel, 'data-ccg-zdr-exceptions': true,
-            onChange: (event) => {
-              setZdrDraft(event.target.value)
-              setZdrDraftError(null)
-              setZdrSaved(false)
-            },
-          })),
-        zdrDraftError === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, zdrDraftError),
-        zdrSaved === true ? h('p', { className: 'ccg-hint', role: 'status', 'data-ccg-zdr-saved': true }, t.zdrExceptionsSaved) : null,
-        h('div', { className: 'ccg-row' },
-          button(t.zdrExceptionsSave, () => { void saveZdrExceptions() }, false, busy || !zdrDraftDirty, { 'data-ccg-zdr-save': true }),
-          button(t.zdrExceptionsRestore, () => {
-            setZdrDraft(null)
-            setZdrDraftError(null)
-            setZdrSaved(false)
-          }, false, busy || zdrDraft === null, { 'data-ccg-zdr-restore': true }))),
+        hint(t.zdrSimpleHint),
+        h('details', { className: 'ccg-fold', 'data-ccg-zdr-advanced': true },
+          h('summary', null, t.zdrAdvancedTitle),
+          h('div', { className: 'ccg-cardBody' },
+            h('label', { className: 'ccg-field' },
+              h('span', { className: 'ccg-fieldLabel' }, t.zdrExceptionsLabel),
+              h('textarea', {
+                className: 'ccg-textarea', rows: 4, value: zdrDraftText, disabled: busy,
+                placeholder: t.zdrExceptionsPlaceholder,
+                'aria-label': t.zdrExceptionsLabel, 'data-ccg-zdr-exceptions': true,
+                onChange: (event) => {
+                  setZdrDraft(event.target.value)
+                  setZdrDraftError(null)
+                  setZdrSaved(false)
+                },
+              })),
+            zdrDraftError === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, zdrDraftError),
+            zdrSaved === true ? h('p', { className: 'ccg-hint', role: 'status', 'data-ccg-zdr-saved': true }, t.zdrExceptionsSaved) : null,
+            h('div', { className: 'ccg-row' },
+              button(t.zdrExceptionsSave, () => { void saveZdrExceptions() }, false, busy || !zdrDraftDirty, { 'data-ccg-zdr-save': true }),
+              button(t.zdrExceptionsRestore, () => {
+                setZdrDraft(null)
+                setZdrDraftError(null)
+                setZdrSaved(false)
+              }, false, busy || zdrDraft === null, { 'data-ccg-zdr-restore': true }))))),
       section('transfer', words('配置导出与恢复', 'Export and restore preferences'),
         hint(words('默认不包含密钥、凭据引用、接口地址和请求头。导入先预览，再确认应用。', 'Keys, credential references, endpoint URLs and headers are excluded. Preview imports before applying.')),
         h('div', { className: 'ccg-row' },
@@ -2357,22 +2400,12 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
         check(words('启用网关超限恢复', 'Enable gateway overflow recovery'), context.recoverUpstreamOverflow, (value) => actions.options({ recoverUpstreamOverflow: value })),
         number(words('提前剪枝比例（0 关闭）', 'Pre-request prune ratio (0 disables)'), context.contextGuardRatio, (value) => actions.options({ contextGuardRatio: value }), { min: 0, max: 1, step: 0.05 }),
         number(words('模型窗口上限（0 保留上游值）', 'Context window cap (0 keeps upstream)'), context.maxContextWindow, (value) => actions.options({ maxContextWindow: value }), { min: 0, integer: true }),
-        hint(words('保护依赖宿主服务，不能保证网关接受任意长度的请求。窗口上限在下一次同步时应用。', 'Protection depends on host services and cannot guarantee arbitrary context sizes. Window caps apply on the next sync.'))),
+        hint(goPlan
+          ? words('保护同时覆盖 Go 路由；模型窗口上限会立即应用到 Go 模型目录。', 'Protection also covers the Go route; the window cap applies to the Go model catalog immediately.')
+          : words('保护依赖宿主服务，不能保证网关接受任意长度的请求。窗口上限在下一次同步时应用。', 'Protection depends on host services and cannot guarantee arbitrary context sizes. Window caps apply on the next sync.'))),
       section('update', t.updateTitle,
         renderHostUpdate(),
-        h('div', { className: 'ccg-updateRow', 'data-ccg-update-check': true },
-          h('div', { className: 'ccg-updateCurrent' },
-            h('span', { className: 'ccg-fieldLabel' }, t.updateInstalled),
-            h('span', { className: 'ccg-mono ccg-updateVersion' }, `v${currentVersion}`)),
-          button(
-            updateCheck.phase === 'loading' ? t.updateChecking : t.updateCheck,
-            () => { void checkForUpdates() }, false, updateCheck.phase === 'loading',
-            { busy: updateCheck.phase === 'loading', 'aria-describedby': `${uid}-update-hint` })),
-        h('div', {
-          className: 'ccg-updateStatus', role: 'status', 'aria-live': 'polite',
-          'data-ccg-update-state': updateCheck.phase === 'ready' ? updateCheck.result.status : updateCheck.phase,
-        }, renderUpdateResult()),
-        h('p', { id: `${uid}-update-hint`, className: 'ccg-hint ccg-updateHint' }, t.updateHint))
+        h('p', { id: updateHintId, className: 'ccg-hint ccg-updateHint' }, t.updateHint))
       )
     }
     function SettingsPage(props) {
@@ -2484,8 +2517,330 @@ return pref.displayName !== undefined || pref.contextWindow !== undefined || pre
         pageBody,
         guideOpen ? h(OnboardingGuide, {
           t, hasKey: mainStatus?.hasKey === true, plan: mainState.fields?.plan,
-          modelsFound, onFinish: finishGuide,
+          modelsFound, syncing: mainState.sync?.phase === 'running', onFinish: finishGuide,
           actions: props.actions, status: mainStatus, statusError: mainState.statusError,
           keyState: mainState.key, saving: mainState.phase === 'saving',
+          fields: mainState.fields, management: props.management,
+          appearanceDisabled: mainStatus?.writable === false,
         }) : null)
+    }
+
+    /**
+     * Global Go-subscription consent prompt.
+     *
+     * Mounted from the always-present sidebar footer slot, not from a
+     * management tab, so a detected Go account is asked for consent on any
+     * main surface. Dismissing suppresses the prompt for the same consent
+     * versions until the page reloads; accepting enables the experimental
+     * provider and closes the dialog.
+     */
+    function GoCompatPromptHost(props) {
+      const t = props.t
+      const actions = props.management?.actions ?? props.actions
+      const mainState = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+      const uid = domUid(React.useId())
+      const status = mainState.status
+      const usage = mainState.usage ?? { phase: 'idle', report: undefined, error: null }
+      const usageReport = usage.report !== null && usage.report !== undefined && typeof usage.report === 'object'
+        ? usage.report : undefined
+      const subscription = usageReport !== undefined ? usageReport.subscription ?? null : status?.subscription ?? null
+      const detectedGo = subscriptionPlan(subscription) === 'go' || mainState.fields?.plan === 'go'
+      const [goCompat, setGoCompat] = React.useState({ phase: 'idle', result: null, error: null })
+      const [goAccepted, setGoAccepted] = React.useState(false)
+      const [dismissedFor, setDismissedFor] = React.useState(null)
+      const [onboardingOpen, setOnboardingOpen] = React.useState(false)
+      const goPending = React.useRef(false)
+
+      React.useEffect(() => {
+        if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return undefined
+        const sync = () => setOnboardingOpen(document.querySelector('[data-ccg-onboarding]') !== null)
+        sync()
+        if (!document.body) return undefined
+        const observer = new MutationObserver(sync)
+        observer.observe(document.body, { childList: true, subtree: true })
+        return () => observer.disconnect()
+      }, [])
+
+      const refreshGoCompat = async () => {
+        if (goPending.current || typeof actions.goCompatStatus !== 'function') return
+        goPending.current = true
+        setGoCompat((previous) => ({ phase: 'loading', result: previous.result, error: null }))
+        try {
+          const result = await actions.goCompatStatus()
+          setGoCompat({ phase: 'ready', result: result !== null && typeof result === 'object' ? result : null, error: null })
+          setGoAccepted(false)
+        } catch (error) {
+          setGoCompat((previous) => ({
+            phase: 'error', result: previous.result,
+            error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
+          }))
+        } finally {
+          goPending.current = false
+        }
+      }
+      React.useEffect(() => {
+        if (detectedGo && typeof actions.goCompatStatus === 'function') void refreshGoCompat()
+      }, [detectedGo, actions, usageReport?.fetchedAt])
+
+      const applyGoCompatAction = async (run) => {
+        if (goPending.current) return
+        goPending.current = true
+        setGoCompat((previous) => ({ phase: 'loading', result: previous.result, error: null }))
+        try {
+          const result = await run()
+          setGoCompat({ phase: 'ready', result: result !== null && typeof result === 'object' ? result : null, error: null })
+          setGoAccepted(false)
+        } catch (error) {
+          setGoCompat((previous) => ({
+            phase: 'error', result: previous.result,
+            error: typeof error?.code === 'string' ? error.code : (error instanceof Error ? error.message : String(error)),
+          }))
+        } finally {
+          goPending.current = false
+        }
+      }
+
+      const goStatus = goCompat.result
+      if (goStatus === null || goStatus === undefined || goStatus.visible !== true) return null
+      if (goStatus.killSwitch === true || goStatus.allowed === true) return null
+      if (!(goStatus.needsConsent === true || goStatus.needsReconsent === true)) return null
+      if (onboardingOpen) return null
+      const versions = goStatus.versions !== null && typeof goStatus.versions === 'object' ? goStatus.versions : {}
+      const promptKey = `${goStatus.account?.planId ?? goStatus.account?.kind ?? ''}:${versions.consentVersion ?? ''}:${versions.implementationVersion ?? ''}:${versions.headerVersion ?? ''}`
+      if (dismissedFor === promptKey) return null
+      const working = goCompat.phase === 'loading'
+      const catalogReady = goStatus.modelCatalogReady === true
+      const titleId = `${uid}-go-prompt-title`
+      const dismiss = () => setDismissedFor(promptKey)
+      return h('div', { className: 'ccg-onboardingBackdrop ccg-goPromptBackdrop', 'data-ccg-go-prompt': true },
+        // The sidebar slot is outside `.ccg-root`, so bring the theme token
+        // scope (and scoped Button/Tag/Checkbox styles) with the dialog. The
+        // `display:contents` wrapper adds no box of its own.
+        h('div', { className: 'ccg-root ccg-goPromptRoot' },
+          h('section', { className: 'ccg-onboardingDialog ccg-goPromptDialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
+            h('header', { className: 'ccg-onboardingHead' },
+              h('span', { className: 'ccg-onboardingMark', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 22 })),
+              h('div', { className: 'ccg-onboardingBrand' },
+                h('span', { className: 'ccg-onboardingKicker' }, 'COMMAND CODE · GO'),
+                h('h2', { id: titleId, className: 'ccg-onboardingTitle' }, t.goCompatPromptTitle))),
+            h('p', { className: 'ccg-onboardingIntro' }, t.goCompatPromptIntro),
+            h('div', { className: 'ccg-goPromptDetected' },
+              h(Tag, { tone: 'info' }, t.goCompatPromptDetected(goStatus.account?.planId ?? '')),
+              h('span', { className: 'ccg-muted' }, t.goCompatPromptEffect)),
+            h('label', { className: 'ccg-check' },
+              h('input', {
+                className: 'ccg-checkbox', type: 'checkbox', checked: goAccepted, disabled: working,
+                'data-ccg-go-prompt-accept': true, onChange: (event) => setGoAccepted(event.target.checked),
+              }), h('span', null, t.goCompatNotChecked)),
+            catalogReady === false ? h('p', { className: 'ccg-hint' }, t.goCompatNoModels) : null,
+            goCompat.error === null ? null : h('p', { role: 'alert', className: 'ccg-error ccg-updateMessage' }, t.goCompatBridgeFailed),
+            h('div', { className: 'ccg-row ccg-goPromptActions' },
+              h(Button, {
+                variant: 'primary', size: 'sm',
+                disabled: working || goAccepted !== true || catalogReady === false,
+                'aria-busy': working ? 'true' : undefined,
+                'data-ccg-go-prompt-enable': true,
+                onClick: () => { if (goAccepted === true) void applyGoCompatAction(() => actions.goCompatEnable(true)) },
+              }, working ? t.goCompatEnabling : t.goCompatEnable),
+              h(Button, { variant: 'ghost', size: 'sm', disabled: working, onClick: dismiss, 'data-ccg-go-prompt-later': true }, t.goCompatLater)))))
+    }
+
+    /** Multi-account pool and route management for the Command Code workspace. */
+    function MultiAccountSettings(props) {
+      const t = props.t
+      const actions = props.actions
+      const plan = typeof props.plan === 'string' ? props.plan : ''
+      const [pool, setPool] = React.useState({ phase: 'idle', data: null, error: null })
+      const [draft, setDraft] = React.useState({ label: '', apiKey: '' })
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const [notice, setNotice] = React.useState(null)
+      const alive = React.useRef(true)
+      React.useEffect(() => () => { alive.current = false }, [])
+
+      const refresh = async () => {
+        if (typeof actions.accountPoolStatus !== 'function') return
+        setPool((previous) => ({ phase: 'loading', data: previous.data, error: null }))
+        try {
+          const data = await actions.accountPoolStatus()
+          if (alive.current) setPool({ phase: 'ready', data: data !== null && typeof data === 'object' ? data : null, error: null })
+        } catch (failure) {
+          if (alive.current) setPool((previous) => ({
+            phase: 'error', data: previous.data,
+            error: typeof failure?.code === 'string' ? failure.code : (failure instanceof Error ? failure.message : String(failure)),
+          }))
+        }
+      }
+      React.useEffect(() => {
+        if (props.active !== false) void refresh()
+      }, [props.active, actions])
+
+      const run = async (operation, noticeText) => {
+        if (busy) return false
+        setBusy(true)
+        setError(null)
+        setNotice(null)
+        try {
+          const data = await operation()
+          if (alive.current) {
+            setPool({ phase: 'ready', data: data !== null && typeof data === 'object' ? data : null, error: null })
+            setNotice(noticeText ?? null)
+          }
+          return true
+        } catch (failure) {
+          if (alive.current) setError(typeof failure?.code === 'string' ? failure.code : (failure instanceof Error ? failure.message : String(failure)))
+          return false
+        } finally {
+          if (alive.current) setBusy(false)
+        }
+      }
+      const field = (key) => (event) => setDraft((previous) => ({ ...previous, [key]: event.target.value }))
+      const addAccount = async () => {
+        if (busy) return
+        const apiKey = draft.apiKey.trim()
+        if (apiKey === '') {
+          setError(t.multiAccountApiKeyRequired)
+          return
+        }
+        const existing = Array.isArray(pool.data?.accounts) ? pool.data.accounts : []
+        let index = existing.length + 1
+        while (existing.some((entry) => entry.id === `backup-${index}` || entry.credentialRef === `COMMANDCODE_ACCOUNT_${index}_API_KEY`)) index += 1
+        const id = `backup-${index}`
+        const label = draft.label.trim() || t.multiAccountDefaultLabel(index)
+        const credentialRef = `COMMANDCODE_ACCOUNT_${index}_API_KEY`
+        setBusy(true)
+        setError(null)
+        setNotice(null)
+        try {
+          if (typeof actions.accountPoolSaveCredential !== 'function') throw new Error(t.multiAccountCredentialUnsupported)
+          await actions.accountPoolSaveCredential(credentialRef, apiKey)
+          const data = await actions.accountPoolAdd({
+            id, label, credentialRef, enabled: true, modelRules: '*',
+          })
+          if (alive.current) {
+            setPool({ phase: 'ready', data: data !== null && typeof data === 'object' ? data : null, error: null })
+            setDraft({ label: '', apiKey: '' })
+            setNotice(t.multiAccountAdded(label))
+          }
+        } catch (failure) {
+          if (alive.current) setError(typeof failure?.code === 'string' ? failure.code : (failure instanceof Error ? failure.message : String(failure)))
+        } finally {
+          if (alive.current) setBusy(false)
+        }
+      }
+      const addCurrentAccount = async () => {
+        if (busy) return
+        const existing = Array.isArray(pool.data?.accounts) ? pool.data.accounts : []
+        const credentialRef = typeof props.primaryCredentialRef === 'string' && props.primaryCredentialRef !== ''
+          ? props.primaryCredentialRef : 'COMMANDCODE_API_KEY'
+        if (existing.some((entry) => entry.credentialRef === credentialRef)) return
+        let id = 'primary'
+        let suffix = 2
+        while (existing.some((entry) => entry.id === id)) {
+          id = `primary-${suffix}`
+          suffix += 1
+        }
+        await run(() => actions.accountPoolAdd({
+          id, label: t.multiAccountPrimaryLabel, credentialRef, enabled: true, modelRules: '*',
+        }), t.multiAccountAdded(t.multiAccountPrimaryLabel))
+      }
+
+      const data = pool.data
+      const enabled = data?.enabled === true
+      const registered = data?.registered === true
+      const accounts = Array.isArray(data?.accounts) ? data.accounts : []
+      const primaryRef = typeof props.primaryCredentialRef === 'string' && props.primaryCredentialRef !== ''
+        ? props.primaryCredentialRef : 'COMMANDCODE_API_KEY'
+      const hasCurrent = accounts.some((entry) => entry.credentialRef === primaryRef)
+      const reasonLabel = (reason) => ({
+        active: t.multiAccountReasonActive,
+        disabled: t.multiAccountReasonDisabled,
+        'no-accounts': t.multiAccountReasonNoAccounts,
+        'source-profile-unavailable': t.multiAccountReasonNoSource,
+        'source-catalog-empty': t.multiAccountReasonNoSource,
+        'pi-ai-providers-unavailable': t.multiAccountReasonHost,
+        'GO_PROVIDER_UNAVAILABLE': t.multiAccountReasonGo,
+        'profile-invalid': t.multiAccountReasonInvalid,
+        'registration-failed': t.multiAccountReasonRegistration,
+        'internal-route-registration-failed': t.multiAccountReasonRegistration,
+      })[reason] ?? reason ?? '—'
+      const accountStateLabel = (state) => state === 'cooldown' ? t.multiAccountCooldown
+        : state === 'unauthorized' ? t.multiAccountUnauthorized : t.multiAccountReady
+      const statusTag = enabled
+        ? h(Tag, { tone: registered ? 'success' : 'warning', 'data-ccg-account-pool-status': true },
+          registered ? t.multiAccountActive(accounts.filter((entry) => entry.enabled === true).length) : t.multiAccountNeedsAttention)
+        : h(Tag, { tone: 'neutral', 'data-ccg-account-pool-status': true }, t.multiAccountDisabledStatus)
+
+      return h(React.Fragment, null,
+        h('p', { className: 'ccg-hint' }, t.multiAccountIntro),
+        plan === 'go'
+          ? h('p', { className: 'ccg-hint', 'data-ccg-account-pool-go': true }, t.multiAccountGoNote)
+          : null,
+        h('div', { className: 'ccg-row' },
+          statusTag,
+          enabled ? null : h(Button, {
+            variant: 'primary', size: 'sm', disabled: busy || typeof actions.accountPoolSetEnabled !== 'function',
+            'data-ccg-account-pool-enable': true,
+            onClick: () => { void run(() => actions.accountPoolSetEnabled(true), t.multiAccountEnabledNotice) },
+          }, t.multiAccountEnable),
+          enabled ? h(Button, {
+            variant: 'outline', size: 'sm', disabled: busy || typeof actions.accountPoolSetEnabled !== 'function',
+            'data-ccg-account-pool-disable': true,
+            onClick: () => { void run(() => actions.accountPoolSetEnabled(false), t.multiAccountDisabledNotice) },
+          }, t.multiAccountDisable) : null,
+          h(Button, {
+            variant: 'ghost', size: 'sm', disabled: busy, onClick: () => { void refresh() },
+          }, t.multiAccountRefresh)),
+        h('p', { className: 'ccg-hint', 'data-ccg-account-pool-state': true },
+          `${t.multiAccountState}: ${reasonLabel(data?.reason)}`),
+        enabled && registered && typeof data?.routeId === 'string'
+          ? h('p', { className: 'ccg-hint' }, t.multiAccountRouteHint(data.routeId))
+          : null,
+        error === null ? null : h('p', { role: 'alert', className: 'ccg-error ccg-updateMessage', 'data-ccg-account-pool-error': true }, error),
+        notice === null ? null : h('p', { role: 'status', className: 'ccg-ok', 'data-ccg-account-pool-notice': true }, notice),
+        !accounts.length
+          ? h('p', { className: 'ccg-hint', 'data-ccg-account-pool-empty': true }, t.multiAccountEmpty)
+          : h('div', { className: 'ccg-accountList' }, accounts.map((account) => h('div', {
+            key: account.id, className: 'ccg-accountRow', 'data-ccg-account-id': account.id,
+          },
+            h('div', { className: 'ccg-accountHead' },
+              h('strong', null, account.label),
+              h('code', { className: 'ccg-mono' }, account.id),
+              h(Tag, { tone: account.enabled === true ? 'success' : 'neutral' }, account.enabled === true ? t.multiAccountAccountOn : t.multiAccountAccountOff),
+              h(Tag, { tone: account.status?.state === 'ready' ? 'neutral' : 'warning' }, accountStateLabel(account.status?.state))),
+            h('div', { className: 'ccg-hint' },
+              `${t.multiAccountCredentialRef}: ${account.credentialRef} · ${t.multiAccountRules}: ${Array.isArray(account.modelRules) ? account.modelRules.join(', ') : account.modelRules}`),
+            h('div', { className: 'ccg-accountActions' },
+              h(Button, {
+                variant: 'outline', size: 'sm', disabled: busy || typeof actions.accountPoolSetAccountEnabled !== 'function',
+                'data-ccg-account-toggle': account.id,
+                onClick: () => { void run(() => actions.accountPoolSetAccountEnabled(account.id, account.enabled !== true)) },
+              }, account.enabled === true ? t.multiAccountDisableAccount : t.multiAccountEnableAccount),
+              account.status?.state === 'ready' ? null : h(Button, {
+                variant: 'ghost', size: 'sm', disabled: busy || typeof actions.accountPoolReset !== 'function',
+                'data-ccg-account-reset': account.id,
+                onClick: () => { void run(() => actions.accountPoolReset(account.id)) },
+              }, t.multiAccountResetAccount),
+              h(Button, {
+                variant: 'danger', size: 'sm', disabled: busy || typeof actions.accountPoolRemove !== 'function',
+                'data-ccg-account-remove': account.id,
+                onClick: () => { void run(() => actions.accountPoolRemove(account.id)) },
+              }, t.multiAccountRemoveAccount))))),
+        h('div', { className: 'ccg-accountForm' },
+          h('strong', null, t.multiAccountAddTitle),
+          h('p', { className: 'ccg-hint' }, t.multiAccountCurrentHint(primaryRef)),
+          h('div', { className: 'ccg-accountFields' },
+            h('label', { className: 'ccg-accountField' }, h('span', { className: 'ccg-fieldLabel' }, t.multiAccountLabel),
+              h('input', { className: 'ccg-fbInput', value: draft.label, disabled: busy, placeholder: t.multiAccountLabelPlaceholder, 'data-ccg-account-input': 'label', onChange: field('label') })),
+            h('label', { className: 'ccg-accountField' }, h('span', { className: 'ccg-fieldLabel' }, t.multiAccountApiKey),
+              h('input', { className: 'ccg-fbInput', type: 'password', autoComplete: 'new-password', value: draft.apiKey, disabled: busy, placeholder: t.multiAccountKeyPlaceholder, 'data-ccg-account-input': 'apiKey', onChange: field('apiKey') }))),
+          h('div', { className: 'ccg-row' },
+            hasCurrent ? null : h(Button, {
+              variant: 'outline', size: 'sm', disabled: busy || typeof actions.accountPoolAdd !== 'function',
+              'data-ccg-account-add-current': true, onClick: () => { void addCurrentAccount() },
+            }, busy ? t.working : t.multiAccountAddCurrent(primaryRef)),
+            h(Button, {
+              variant: 'primary', size: 'sm', disabled: busy || typeof actions.accountPoolAdd !== 'function',
+              'data-ccg-account-add': true, onClick: () => { void addAccount() },
+            }, busy ? t.working : t.multiAccountAdd))))
     }
