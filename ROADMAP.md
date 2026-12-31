@@ -1,8 +1,16 @@
 # 路线图 · Roadmap
 
-<sub>方向性文档，不构成交付承诺或时间表。状态以代码、[CHANGELOG](CHANGELOG.md) 与 [0.16.0 发行说明](RELEASE_NOTES_0.16.0.md) 为准。详细说明见 [docs/roadmap.md](docs/roadmap.md)。</sub>
+<sub>方向性文档，不构成交付承诺或时间表。状态以代码、[CHANGELOG](CHANGELOG.md) 与 [0.17.0 发行说明](RELEASE_NOTES_0.17.0.md) 为准。详细说明见 [docs/roadmap.md](docs/roadmap.md)。</sub>
 
-## 0.16.0 · 已落地范围 / Delivered scope
+## 0.17.0 · 当前范围 / Current scope
+
+**0.17.0 是当前版本**：统一方正设计语言、内联「开始使用」清单、通知与提醒合并、ZDR 移至设置页、官方统一辅助模型、多账户按套餐分组与三协议组合路由；发布前修复候选模型发布状态过滤、Go 多账户真实同意门禁/撤销清理、旧宿主「开始使用」兼容、通知/ZDR/StrictMode 细节。离线 **987 tests / 133 suites / 987 pass**，`verify:client` 774,320 bytes（gzip 172,296），本机 DSH 0.4.1-alpha.1 隔离宿主 **21 项** + 真实 Chrome UI **74 项**通过。完整说明见 [0.17.0 发行说明](RELEASE_NOTES_0.17.0.md)；GitHub Actions 与发布由维护者在提交并推送 tag `v0.17.0` 后触发。
+
+- [x] **界面与接入体验** — 方正开关/按钮/分段栏、SVG 图标、全局小字清理、概览内联「开始使用」三步与宿主 `default-model` 状态/写入、通知与提醒合并、ZDR 迁入「设置 → 访问与隐私」。
+- [x] **设置与路由** — 官方 `auxiliary-model` 读写与候选校验、官方 pi-ai 供应商行可见并隐藏内部账号路由、多账户按套餐分组/顶部选择器/三协议组合目录、模型倍率与 mini 估算、Go 真实同意门禁与撤销清理。
+- [ ] **发布后验证** — 等待 `v0.17.0` tag 触发的 GitHub Actions/npm 结果；再补真实设备/读屏/双真实账号网关等未覆盖边界。
+
+## 0.16.0 · 历史已落地范围 / Historical delivered scope
 
 **0.16.0 已发布到 npm `@plocr/dsh-commandcode@0.16.0`（`latest`，带 provenance），并同步 GitHub Release `v0.16.0`。** main CI [run `52342138752`](https://github.com/Plocr/dsh-commandcode/actions/runs/52342138752) **8/8 job success**；tag Release workflow [run `52342138476`](https://github.com/Plocr/dsh-commandcode/actions/runs/52342138476) **10/10 job success**。离线 **900 tests / 127 suites / 900 pass**、`verify:client` 通过（655,289 bytes）、本地 packed `verify:host --packed --no-ui` **21 项通过**；真实 Go 账户 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call/ping）HTTP 200；真实 DSH 0.4.0-rc.1 + 无头 Chrome axe-core 4.14.1 五视图 dark/light 扫描 WCAG A/AA 违规 0、65 项/主题；干净 `npm install`、`npm pack` 校验、临时 DSH profile `dsh plugin add` 与 `--dump-config` 均通过。GitHub Release 附件 `plocr-dsh-commandcode-0.16.0.tgz` 2,245,929 bytes、SHA-256 `b85e2f8da09e26a30a09b9e2ba524e5c82c8e9c8e8b27cf602f3d1bfc6477029`，与 npm 拉取 tarball 完全一致。完整边界见 [0.16.0 发行说明](RELEASE_NOTES_0.16.0.md) 与 [docs/compatibility.md](docs/compatibility.md)。
 

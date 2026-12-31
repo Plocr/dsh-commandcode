@@ -8,6 +8,7 @@ import {
   makeBridgeRoutes,
   readJsonBody,
 } from '../lib/bridge.js'
+import { planDollar } from '../lib/dollar-equivalents.js'
 
 const LLM_PI_AI = 'llm-pi-ai'
 
@@ -275,8 +276,8 @@ describe('makeBridgeRoutes', () => {
     assert.ok(go, 'Go is selectable through the experimental compatibility provider')
     assert.equal(go.title, 'Go')
     assert.equal(go.docURL, 'https://commandcode.ai/docs/plans/go')
-    assert.deepEqual(go.variants, [{ label: 'Go', fiveHour: 3, weekly: 6, monthly: 10 }],
-      'the live Go quota limits are stated without inventing a price')
+    assert.deepEqual(go.variants, [{ label: 'Go', fiveHour: 3, weekly: 6, monthly: 10, dollar: planDollar('go') }],
+      'the live Go quota limits carry the official Go Monthly credits range')
     assert.equal(go.selected, false)
     assert.deepEqual(value.stale, [{ key: 'commandcode-go-autosync', plan: 'go', slot: 'openai', models: 69 }])
   })

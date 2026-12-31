@@ -143,6 +143,7 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
   let nextId = 0
   const pending = new Map()
   const runtimeErrors = []
+  const evidence = { alertsMarkedRead: false }
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data)
     if (message.id !== undefined) {
@@ -393,37 +394,155 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
         return /Command Code 控制台[\s\S]*额度概览[\s\S]*5 小时窗口/.test(current) ? current : null
       }, 10_000, 200)
       check('public sidebar slot opens the unified workspace with quota', true, workspaceText.slice(0, 180).replace(/\n/g, ' / '))
-      // A new profile starts with the skippable four-step guide. Validate the
-      // real dialog, capture it once, then skip through the actual button and
-      // verify the preference persists before capturing the normal workspace.
-      const intro = await waitFor('first-run quick start dialog', () => evaluate(`(() => {
-        const dialog = document.querySelector('[data-ccg-onboarding] [role="dialog"]')
-        if (!dialog) return null
-        const progress = dialog.querySelector('[role="progressbar"]')
+      // 0.17.0 replaces the standalone four-step dialog with an inline action
+      // checklist on the overview. Validate the real inline guide, that Later
+      // only hides it, that the header action reopens it, and that its actions
+      // complete the steps and persist onboardingCompleted:true.
+      const setupProbe = () => evaluate(`(() => {
+        const guide = document.querySelector('${workspaceSelector} [data-ccg-onboarding]')
+        if (!guide) return null
+        const workspace = document.querySelector('${workspaceSelector}')
+        const buttonsOf = (node) => [...(node?.querySelectorAll('button') || [])].map(button => ({
+          text: (button.innerText || '').trim().replace(/\\s+/g, ' '),
+          disabled: button.disabled === true, busy: button.getAttribute('aria-busy'), title: button.getAttribute('title') || '',
+        }))
+        const rect = guide.getBoundingClientRect()
         return {
-          title: dialog.querySelector('.ccg-onboardingTitle')?.innerText?.trim() || '',
-          step: document.querySelector('[data-ccg-onboarding]')?.getAttribute('data-ccg-onboarding-step'),
-          now: progress?.getAttribute('aria-valuenow'), max: progress?.getAttribute('aria-valuemax'),
-          heading: dialog.querySelector('.ccg-onboardingStepTitle')?.innerText?.trim() || '',
-          skip: dialog.querySelector('.ccg-onboardingSkip')?.innerText?.trim() || '',
+          tag: guide.tagName.toLowerCase(), setup: guide.getAttribute('data-ccg-setup') || '',
+          activeView: workspace?.getAttribute('data-ccg-active-view') || '',
+          dialogs: document.querySelectorAll('[data-ccg-onboarding] [role="dialog"]').length,
+          insideDialog: !!guide.closest('[role="dialog"]'),
+          backdrop: !!document.querySelector('.ccg-onboardingBackdrop'),
+          visible: rect.width > 0 && rect.height > 0 && !guide.hidden,
+          inset: !!guide.closest('.ccg-pageContent'),
+          title: guide.querySelector('.ccg-setupHead .ccg-cardTitle')?.innerText?.trim() || '',
+          progress: guide.querySelector('.ccg-setupHead .ccg-tagIcon')?.innerText?.replace(/\\s+/g, ' ').trim() || '',
+          subtitle: guide.querySelector('.ccg-setupSub')?.innerText?.replace(/\\s+/g, ' ').trim() || '',
+          headButtons: buttonsOf(guide.querySelector('.ccg-setupHead')),
+          connectInputs: guide.querySelectorAll('[data-ccg-onboarding-connect]').length,
+          steps: [...guide.querySelectorAll('[data-ccg-setup-step]')].map(step => ({
+            key: step.getAttribute('data-ccg-setup-step'), cls: step.className,
+            title: step.querySelector('.ccg-stepTitle')?.innerText?.trim() || '',
+            desc: step.querySelector('.ccg-stepDesc')?.innerText?.trim() || '',
+            buttons: buttonsOf(step),
+          })),
+          footButtons: buttonsOf(guide.querySelector('.ccg-setupFoot')),
+          text: guide.innerText.replace(/\\s+/g, ' ').trim(),
         }
-      })()`), 8_000, 200)
-      console.log('quick start dialog:', JSON.stringify(intro))
-      check('new profile opens the four-step Command Code for DSH quick start with a skip action',
-        intro.title === '欢迎使用 Command Code for DSH' && intro.step === '0' && intro.now === '1' && intro.max === '4'
-          && intro.heading === '连接 Command Code 账户' && intro.skip === '跳过教程', JSON.stringify(intro))
-      await capture('onboarding-quick-start.png')
-      await clickExpression(`document.querySelector('[data-ccg-onboarding] .ccg-onboardingSkip')`)
-      let introClosed = false
+      })()`)
+      const intro = await waitFor('inline overview setup guide', async () => {
+        const state = await setupProbe()
+        return state && state.setup === 'steps' && state.steps.length === 3 ? state : null
+      }, 8_000, 200)
+      console.log('inline setup guide:', JSON.stringify(intro))
+      const [accountStep, publishStep, modelStep] = intro.steps
+      check('new profile shows the inline setup checklist on the overview, not a blocking dialog',
+        intro.tag === 'section' && intro.setup === 'steps' && intro.visible === true && intro.inset === true
+          && intro.activeView === 'overview' && intro.dialogs === 0 && intro.insideDialog === false && intro.backdrop === false
+          && intro.title === '开始使用' && intro.progress === '已完成 2 / 3'
+          && intro.subtitle === '完成三步后，就能在对话里使用 Command Code。'
+          && intro.headButtons.length === 0 && intro.connectInputs === 0
+          && JSON.stringify(intro.steps.map(step => step.key)) === JSON.stringify(['account', 'publish', 'model']),
+        JSON.stringify(intro))
+      check('the inline checklist reports the connected account and published fixtures as completed steps',
+        accountStep.cls.includes('ccg-step-done') && accountStep.title === '账户已连接' && accountStep.desc === 'Fixture · GOAT · 环境变量'
+          && JSON.stringify(accountStep.buttons.map(button => button.text)) === JSON.stringify(['更换账户'])
+          && publishStep.cls.includes('ccg-step-done') && publishStep.title === '发布模型' && publishStep.desc === '已发布 2 个模型。'
+          && publishStep.buttons.length === 0
+          && modelStep.cls.includes('ccg-step-active') && modelStep.title === '选择模型' && modelStep.desc === '使用 Fixture Reasoner，或再选其他模型。'
+          && modelStep.buttons.length === 1 && modelStep.buttons[0].text === '选择模型' && modelStep.buttons[0].disabled === false && modelStep.buttons[0].busy === null,
+        JSON.stringify(intro.steps))
+      check('the inline checklist offers Later until the final step is completed',
+        JSON.stringify(intro.footButtons.map(button => button.text)) === JSON.stringify(['稍后继续']) && intro.footButtons[0].disabled === false,
+        JSON.stringify(intro.footButtons))
+      await capture('onboarding-inline-steps.png')
+      // Later is a local dismiss only: it must hide the checklist without
+      // writing onboardingCompleted:true to the profile config.
+      const laterClicked = await clickExpression(`[...document.querySelectorAll('[data-ccg-setup="steps"] .ccg-setupFoot button')].find(b => (b.innerText || '').trim() === '稍后继续')`)
+      let laterHidden = false
       try {
-        introClosed = await waitFor('quick start dismissed', () => evaluate(`!document.querySelector('[data-ccg-onboarding]')`), 8_000, 150)
-      } catch { introClosed = false }
-      let introPersisted = false
+        laterHidden = await waitFor('inline setup hidden after Later', () => evaluate(`!document.querySelector('[data-ccg-onboarding]') && document.querySelector('${workspaceSelector}')?.getAttribute('data-ccg-active-view') === 'overview'`), 8_000, 150)
+      } catch { laterHidden = false }
+      await sleep(1_200)
+      const patchAfterLater = readFileSync(patchFile, 'utf8')
+      const laterPersistedCompleted = /onboardingCompleted:\s*true(?:\s|$)/.test(patchAfterLater)
+      const overviewStillReady = await evaluate(`Boolean(document.querySelector('${workspaceSelector} [data-ccg-dashboard="ready"]'))`)
+      check('Later hides the inline checklist immediately without persisting onboardingCompleted:true',
+        Boolean(laterClicked && laterHidden && !laterPersistedCompleted && overviewStillReady),
+        JSON.stringify({ laterClicked: Boolean(laterClicked), laterHidden, laterPersistedCompleted, overviewStillReady }))
+      // The header Quick start action reopens the inline checklist on overview.
+      const headerReopen = await clickExpression(`[...document.querySelectorAll('${workspaceSelector} .ccg-consoleHead button')].find(b => (b.innerText || '').trim() === '开始使用')`)
+      let reopened = null
       try {
-        introPersisted = await waitFor('onboardingCompleted persisted', () => readFileSync(patchFile, 'utf8').match(/onboardingCompleted:\s*true(?:\s|$)/) ? true : null, 8_000, 150)
-      } catch { introPersisted = false }
-      check('skipping the quick start closes it immediately and persists onboardingCompleted:true',
-        Boolean(introClosed && introPersisted), JSON.stringify({ introClosed, introPersisted }))
+        reopened = await waitFor('inline setup reopened from the header', async () => {
+          const state = await setupProbe()
+          return state && state.setup === 'steps' && state.dialogs === 0 && state.activeView === 'overview' ? state : null
+        }, 8_000, 200)
+      } catch { reopened = null }
+      check('header Quick start reopens the inline checklist on the overview',
+        Boolean(headerReopen && reopened && reopened.title === '开始使用' && reopened.progress === '已完成 2 / 3'
+          && reopened.dialogs === 0 && reopened.insideDialog === false && reopened.backdrop === false
+          && JSON.stringify(reopened.steps.map(step => step.key)) === JSON.stringify(['account', 'publish', 'model'])),
+        JSON.stringify({ headerReopen, reopened: reopened && { setup: reopened.setup, title: reopened.title, progress: reopened.progress, dialogs: reopened.dialogs, insideDialog: reopened.insideDialog, backdrop: reopened.backdrop } }))
+      // The final step is a real single-click action: choose the recommended
+      // default model and let the host save the selection.
+      const chooseClicked = await clickExpression(`[...document.querySelectorAll('[data-ccg-setup="steps"] [data-ccg-setup-step="model"] button')].find(b => (b.innerText || '').trim() === '选择模型')`)
+      let ready = null
+      try {
+        ready = await waitFor('inline checklist ready after choosing the default model', async () => {
+          const state = await setupProbe()
+          return state && state.setup === 'ready' ? state : null
+        }, 15_000, 200)
+      } catch {
+        const diagnostic = await evaluate(`(() => { const guide = document.querySelector('${workspaceSelector} [data-ccg-onboarding]'); return { setup: guide?.getAttribute('data-ccg-setup') || '', text: (guide?.innerText || '').slice(0, 400), error: guide?.querySelector('.ccg-setupError')?.innerText || '' } })()`)
+        console.log('setup ready diagnostic:', JSON.stringify(diagnostic))
+      }
+      const readyOk = Boolean(ready && ready.tag === 'section' && ready.visible === true && ready.activeView === 'overview'
+        && ready.dialogs === 0 && ready.insideDialog === false && ready.backdrop === false
+        && ready.title === 'Command Code 已就绪' && ready.steps.length === 0
+        && ready.headButtons.length === 1 && ready.headButtons[0].text === '完成' && ready.headButtons[0].disabled === false
+        && ready.footButtons.length === 0)
+      check('choosing the recommended model completes the inline checklist and collapses it to the ready state',
+        Boolean(chooseClicked && readyOk), JSON.stringify({ chooseClicked: Boolean(chooseClicked), ready }))
+      await capture('onboarding-inline-ready.png')
+      // Finish is the only action that persists completion.
+      const finishClicked = await clickExpression(`[...document.querySelectorAll('[data-ccg-setup="ready"] button')].find(b => (b.innerText || '').trim() === '完成')`)
+      let completed = false
+      try {
+        completed = await waitFor('inline setup dismissed after completion', () => evaluate(`!document.querySelector('[data-ccg-onboarding]') && document.querySelector('${workspaceSelector}')?.getAttribute('data-ccg-active-view') === 'overview'`), 8_000, 150)
+      } catch { completed = false }
+      let completedPersisted = false
+      try {
+        completedPersisted = await waitFor('onboardingCompleted:true persisted', () => readFileSync(patchFile, 'utf8').match(/onboardingCompleted:\s*true(?:\s|$)/) ? true : null, 8_000, 150)
+      } catch { completedPersisted = false }
+      check('clicking Finish dismisses the inline checklist and persists onboardingCompleted:true',
+        Boolean(finishClicked && completed && completedPersisted), JSON.stringify({ finishClicked: Boolean(finishClicked), completed, completedPersisted }))
+      // Reopening after completion must reflect the persisted state: all three
+      // steps done, the saved default model named, and only Finish offered.
+      const reopenAfterDone = await clickExpression(`[...document.querySelectorAll('${workspaceSelector} .ccg-consoleHead button')].find(b => (b.innerText || '').trim() === '开始使用')`)
+      let completedView = null
+      try {
+        completedView = await waitFor('completed checklist reopened from the header', async () => {
+          const state = await setupProbe()
+          return state && state.setup === 'steps' && state.steps.length === 3 ? state : null
+        }, 8_000, 200)
+      } catch { completedView = null }
+      const doneSteps = completedView?.steps || []
+      let closedAgain = false
+      if (reopenAfterDone && completedView) {
+        await clickExpression(`[...document.querySelectorAll('[data-ccg-setup="steps"] .ccg-setupFoot button')].find(b => (b.innerText || '').trim() === '完成')`)
+        try {
+          closedAgain = await waitFor('completed checklist dismissed again', () => evaluate(`!document.querySelector('[data-ccg-onboarding]')`), 8_000, 150)
+        } catch { closedAgain = false }
+      }
+      check('reopening after completion shows all three steps done with the saved model, and Finish closes it',
+        Boolean(reopenAfterDone && completedView && closedAgain && completedView.progress === '已完成 3 / 3'
+          && doneSteps.length === 3 && doneSteps.every(step => step.cls.includes('ccg-step-done'))
+          && doneSteps[0].title === '账户已连接' && doneSteps[0].desc === 'Fixture · GOAT · 环境变量'
+          && doneSteps[1].desc === '已发布 2 个模型。'
+          && doneSteps[2].title === '选择模型' && doneSteps[2].desc === '当前模型：Fixture Reasoner'
+          && JSON.stringify(completedView.footButtons.map(button => button.text)) === JSON.stringify(['完成'])),
+        JSON.stringify(completedView))
       await capture('workspace-overview-terminal.png')
     } catch (error) {
       const debug = await evaluate(`({ console: document.querySelector('[data-ccg-console]')?.innerText?.slice(0, 500) || '', selected: [...document.querySelectorAll('button[aria-current="page"]')].map(b => (b.innerText || b.getAttribute('aria-label') || '').trim()), workspaceNodes: document.querySelectorAll('[data-ccg-workspace-root], [data-ccg-onboarding]').length, mainChildren: document.querySelector('main')?.children.length ?? -1 })`)
@@ -476,6 +595,69 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
     }
     await capture(file)
     await checkCardCorners(page)
+    if (page === 'account') {
+      // 0.17.0 merges the alert rules and the recent-notifications panel into
+      // one card on the 用量与提醒 tab; settings no longer shows that card.
+      const alertsProbe = () => evaluate(`(() => {
+        const section = document.querySelector('${workspaceSelector} [data-ccg-section="alerts"]')
+        if (!section) return null
+        const visible = section.hidden === false && section.getClientRects().length > 0
+        const rules = section.querySelector('.ccg-noticeRules')
+        const panel = section.querySelector('.ccg-noticePanel')
+        const inputs = [...section.querySelectorAll('.ccg-thresholdGrid input.ccg-numberInput')]
+        const items = [...(panel?.querySelectorAll('.ccg-notificationList li') || [])]
+        return {
+          visible, title: section.querySelector('.ccg-cardTitle')?.innerText?.trim() || '',
+          grid: !!section.querySelector('.ccg-noticeGrid'),
+          rulesVisible: !!rules && rules.getClientRects().length > 0,
+          panelVisible: !!panel && panel.getClientRects().length > 0,
+          rulesLabel: rules?.querySelector('.ccg-noticeRulesLabel')?.innerText?.trim() || '',
+          ruleSwitches: [...(rules?.querySelectorAll('.ccg-switchRow [role="switch"]') || [])].map(button => ({ label: button.getAttribute('aria-label'), checked: button.getAttribute('aria-checked'), disabled: button.disabled })),
+          thresholdLabels: inputs.map(input => input.closest('label')?.querySelector('span')?.innerText?.trim() || ''),
+          thresholdValues: inputs.map(input => input.value),
+          thresholdDisabled: inputs.map(input => input.disabled),
+          panelTitle: panel?.querySelector('.ccg-noticeTitle')?.innerText?.trim() || '',
+          actions: [...(panel?.querySelectorAll('.ccg-noticeActions button') || [])].map(button => ({ label: button.getAttribute('aria-label') || (button.innerText || '').trim(), disabled: button.disabled })),
+          items: items.map(li => (li.innerText || '').replace(/\\s+/g, ' ').trim()),
+          unreadItems: items.filter(li => (li.innerText || '').includes('●')).length,
+          empty: !!panel?.querySelector('.ccg-noticeEmpty'),
+          badgeCount: section.closest('main')?.querySelector('[data-ccg-page="account"] .ccg-tabBadge span')?.innerText?.trim() || '',
+        }
+      })()`)
+      const alerts = await waitFor('merged notifications and alerts card on the usage tab', async () => {
+        const state = await alertsProbe()
+        return state && state.visible && state.items.length >= 2 ? state : null
+      }, 8_000, 200)
+      console.log('notifications and alerts card:', JSON.stringify(alerts))
+      check('notifications and alert rules share one card on the usage tab, moved out of settings',
+        alerts.title === '通知与提醒' && alerts.grid === true && alerts.rulesVisible === true && alerts.panelVisible === true
+          && alerts.rulesLabel === '提醒规则'
+          && JSON.stringify(alerts.ruleSwitches) === JSON.stringify([
+            { label: '额度提醒', checked: 'true', disabled: false }, { label: '模型变化', checked: 'true', disabled: false },
+          ])
+          && JSON.stringify(alerts.thresholdLabels) === JSON.stringify(['5 小时用量', '每周用量', '余额低于'])
+          && JSON.stringify(alerts.thresholdValues) === JSON.stringify(['80', '80', '5'])
+          && alerts.thresholdDisabled.every(disabled => disabled === false)
+          && alerts.panelTitle === '最近通知'
+          && JSON.stringify(alerts.actions.map(action => action.label)) === JSON.stringify(['刷新通知', '全部已读', '清空通知'])
+          && alerts.empty === false && alerts.items.length >= 2 && alerts.unreadItems === alerts.items.length
+          && Number(alerts.badgeCount) === alerts.items.length
+          && alerts.items.every(item => /● .*(?:5 小时用量: 90\.00% \(80\)|余额: 4\.00 积分 \(5\))/.test(item)),
+        JSON.stringify(alerts))
+      const readAllClicked = await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-section="alerts"] .ccg-noticeActions button[aria-label="全部已读"]')`)
+      let readAll = null
+      try {
+        readAll = await waitFor('notifications marked read in the merged card', async () => {
+          const state = await alertsProbe()
+          return state && state.badgeCount === '' && state.unreadItems === 0 && state.items.length >= 2 ? state : null
+        }, 8_000, 150)
+      } catch { readAll = await alertsProbe() }
+      check('mark-all-read clears the unread badge and markers while retaining the notifications',
+        Boolean(readAllClicked && readAll && readAll.badgeCount === '' && readAll.unreadItems === 0 && readAll.items.length >= 2
+          && readAll.items.every(item => !item.includes('●') && /— (?:5 小时用量: 90\.00% \(80\)|余额: 4\.00 积分 \(5\))$/.test(item))),
+        JSON.stringify({ readAllClicked: Boolean(readAllClicked), badgeCount: readAll?.badgeCount, unreadItems: readAll?.unreadItems, items: readAll?.items }))
+      evidence.alertsMarkedRead = Boolean(readAllClicked && readAll && readAll.unreadItems === 0 && readAll.badgeCount === '')
+    }
     if (page === 'settings') {
       // Regression: the host's center column is fixed-height with overflow
       // hidden, so the workspace itself must own vertical scrolling. Exercise
@@ -502,13 +684,12 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
         const root = section.querySelector('[data-ccg-host-update]')
         const button = root ? root.querySelector('[data-ccg-host-update-check]') : null
         const status = root ? root.querySelector('[data-ccg-host-update-status]') : null
-        const hint = section.querySelector('.ccg-updateHint')
         return {
           sectionHidden: section.hidden, title: section.querySelector('.ccg-cardTitle')?.innerText?.trim() || '',
           version: section.querySelector('.ccg-updateVersion')?.innerText?.trim() || '',
           status: root?.getAttribute('data-ccg-host-update-state') || '', live: status?.getAttribute('aria-live') || '',
           statusText: status?.innerText?.trim() || '', alert: !!section.querySelector('[role="alert"]'),
-          hint: hint?.innerText?.trim() || '', hintMatchesButton: hint?.id === button?.getAttribute('aria-describedby'),
+          hintPresent: !!section.querySelector('.ccg-updateHint'), describedBy: button?.getAttribute('aria-describedby') ?? null,
           buttonTag: button?.tagName.toLowerCase() || '', buttonText: button?.innerText?.replace(/\\s+/g, ' ').trim() || '',
           buttonBusy: button?.getAttribute('aria-busy') ?? null, buttonDisabled: button?.disabled === true,
           releaseLinks: section.querySelectorAll('[data-ccg-update-release],[data-ccg-update-download]').length,
@@ -520,13 +701,161 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
         Boolean(updateCard) && updateCard.sectionHidden === false && updateCard.title === '插件更新'
           && updateCard.version === 'v' + expectedPluginVersion && updateCard.status === 'idle' && updateCard.live === 'polite'
           && updateCard.statusText === '' && updateCard.alert === false && updateCard.releaseLinks === 0 && updateCard.selects === 0
-          && updateCard.hint === '通过 DSH 官方插件管理从 npm 检查并安装最新兼容版本；更新失败会自动恢复旧版本。'
-          && updateCard.hintMatchesButton && updateCard.buttonTag === 'button' && updateCard.buttonText === '检查更新'
+          && updateCard.hintPresent === false && updateCard.describedBy === null
+          && updateCard.buttonTag === 'button' && updateCard.buttonText === '检查更新'
           && updateCard.buttonBusy === null && updateCard.buttonDisabled === false,
         JSON.stringify({ expectedPluginVersion, updateCard }))
       await evaluate(`(() => { document.querySelector('[data-ccg-section="update"]').scrollIntoView({ block: 'center' }); return true })()`)
       await sleep(250)
       await captureElement('[data-ccg-section="update"]', 'update-card.png')
+      await evaluate(`(() => { document.querySelector('${workspaceSelector}').scrollTop = 0; return true })()`)
+      await sleep(150)
+      // 0.17.0 moves ZDR into Settings → 访问与隐私: a simple switch plus a
+      // collapsed per-model exception editor. Exercise both and restore off.
+      const zdrProbe = () => evaluate(`(() => {
+        const section = document.querySelector('${workspaceSelector} [data-ccg-section="zdr"]')
+        if (!section) return null
+        const row = section.querySelector('.ccg-privacyRow[data-ccg-zdr-status]')
+        const toggle = row?.querySelector('[role="switch"]')
+        const advanced = section.querySelector('[data-ccg-zdr-advanced]')
+        const editor = section.querySelector('[data-ccg-zdr-editor]')
+        const textarea = editor?.querySelector('[data-ccg-zdr-exceptions]')
+        const save = editor?.querySelector('[data-ccg-zdr-save]')
+        const restore = editor?.querySelector('[data-ccg-zdr-restore]')
+        const alertsSection = document.querySelector('${workspaceSelector} [data-ccg-section="alerts"]')
+        return {
+          visible: section.hidden === false && section.getClientRects().length > 0,
+          alertsHidden: alertsSection?.hidden === true,
+          title: section.querySelector('.ccg-cardTitle')?.innerText?.trim() || '',
+          status: row?.getAttribute('data-ccg-zdr-status') || '',
+          statusTitle: row?.querySelector('.ccg-privacyTitle')?.innerText?.trim() || '',
+          desc: row?.querySelector('.ccg-privacyDesc')?.innerText?.trim() || '',
+          toggleLabel: toggle?.getAttribute('aria-label') || '', checked: toggle?.getAttribute('aria-checked') || '', disabled: toggle?.disabled === true,
+          advancedLabel: (advanced?.innerText || '').replace(/\\s+/g, ' ').trim(), expanded: advanced?.getAttribute('aria-expanded') || '',
+          editorVisible: !!editor && editor.getClientRects().length > 0,
+          textarea: textarea ? { label: textarea.getAttribute('aria-label') || '', placeholder: textarea.getAttribute('placeholder') || '', value: textarea.value, disabled: textarea.disabled === true } : null,
+          save: save ? { text: (save.innerText || '').trim(), disabled: save.disabled === true } : null,
+          restore: restore ? { text: (restore.innerText || '').trim(), disabled: restore.disabled === true } : null,
+          alert: editor?.querySelector('[role="alert"]')?.innerText?.trim() || '',
+          visibleSections: [...document.querySelectorAll('${workspaceSelector} [data-ccg-section]')].filter(node => !node.hidden && node.getClientRects().length > 0).map(node => node.getAttribute('data-ccg-section')),
+        }
+      })()`)
+      const zdrBefore = await waitFor('access and privacy card in settings', async () => {
+        const state = await zdrProbe()
+        return state && state.visible && state.title === '访问与隐私' && state.toggleLabel === '零数据保留（ZDR）'
+          && state.checked === 'false' && state.advancedLabel === '模型例外' ? state : null
+      }, 8_000, 200)
+      console.log('access and privacy:', JSON.stringify(zdrBefore))
+      check('settings hosts Access & privacy with ZDR off by default, exceptions collapsed, and alerts removed',
+        zdrBefore.title === '访问与隐私' && zdrBefore.status === 'off' && zdrBefore.statusTitle === '零数据保留（ZDR）'
+          && zdrBefore.desc === '默认关闭。开启后请求携带 x-cmd-zdr；可能更贵，上游拒绝时不会自动重试。'
+          && zdrBefore.checked === 'false' && zdrBefore.disabled === false
+          && zdrBefore.expanded === 'false' && zdrBefore.editorVisible === false
+          && zdrBefore.alertsHidden === true
+          && ['auxiliary', 'search', 'accountPool', 'zdr', 'transfer', 'context', 'update'].every(id => zdrBefore.visibleSections.includes(id))
+          && !['alerts', 'models', 'appearance', 'sidebarQuota', 'composerQuota'].some(id => zdrBefore.visibleSections.includes(id)),
+        JSON.stringify(zdrBefore))
+      await evaluate(`(() => { document.querySelector('${workspaceSelector} [data-ccg-section="zdr"]').scrollIntoView({ block: 'center' }); return true })()`)
+      await sleep(250)
+      await captureElement('[data-ccg-section="zdr"]', 'settings-zdr-off.png')
+      const zdrOnClicked = await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-section="zdr"] .ccg-privacyRow[data-ccg-zdr-status] [role="switch"]')`)
+      let zdrOn = null
+      let zdrOnPersisted = false
+      try {
+        zdrOn = await waitFor('ZDR enabled in settings', async () => {
+          const state = await zdrProbe()
+          return state && state.status === 'on' && state.checked === 'true' && state.disabled === false ? state : null
+        }, 8_000, 150)
+        zdrOnPersisted = await waitFor('zdrEnabled:true persisted', () => readFileSync(patchFile, 'utf8').match(/zdrEnabled:\s*true(?:\s|$)/) ? true : null, 8_000, 150).then(() => true).catch(() => false)
+      } catch { zdrOn ??= await zdrProbe() }
+      check('turning on ZDR from Access & privacy persists zdrEnabled:true and updates the card state',
+        Boolean(zdrOnClicked && zdrOn && zdrOn.status === 'on' && zdrOn.checked === 'true' && zdrOnPersisted),
+        JSON.stringify({ zdrOnClicked: Boolean(zdrOnClicked), zdrOn, zdrOnPersisted }))
+      await evaluate(`(() => { document.querySelector('${workspaceSelector} [data-ccg-section="zdr"]').scrollIntoView({ block: 'center' }); return true })()`)
+      await sleep(200)
+      await captureElement('[data-ccg-section="zdr"]', 'settings-zdr-on.png')
+      const advancedClicked = await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-zdr-advanced]')`)
+      let editorOpen = null
+      try {
+        editorOpen = await waitFor('ZDR model exceptions editor', async () => {
+          const state = await zdrProbe()
+          return state && state.expanded === 'true' && state.editorVisible && state.textarea ? state : null
+        }, 8_000, 150)
+      } catch { editorOpen = await zdrProbe() }
+      const editorOk = Boolean(advancedClicked && editorOpen && editorOpen.expanded === 'true' && editorOpen.editorVisible === true
+        && editorOpen.textarea && editorOpen.textarea.label === '按模型设置（每行 模型=on 或 provider/模型=off）'
+        && editorOpen.textarea.placeholder === 'deepseek/deepseek-v4-pro=on' && editorOpen.textarea.value === '' && editorOpen.textarea.disabled === false
+        && editorOpen.save && editorOpen.save.text === '保存模型例外' && editorOpen.save.disabled === true
+        && editorOpen.restore && editorOpen.restore.text === '放弃未保存修改' && editorOpen.restore.disabled === true)
+      check('model exceptions editor opens with format guidance and save disabled until the draft is edited',
+        editorOk, JSON.stringify({ advancedClicked: Boolean(advancedClicked), editor: editorOpen && { expanded: editorOpen.expanded, editorVisible: editorOpen.editorVisible, textarea: editorOpen.textarea, save: editorOpen.save, restore: editorOpen.restore } }))
+      let draftState = null
+      if (editorOk) {
+        await evaluate(`(() => { document.querySelector('${workspaceSelector} [data-ccg-zdr-editor] [data-ccg-zdr-exceptions]').focus(); return true })()`)
+        await send('Input.insertText', { text: 'not-a-valid-exception' })
+        try {
+          draftState = await waitFor('edited ZDR exceptions draft enables save', async () => {
+            const state = await zdrProbe()
+            return state && state.textarea && state.textarea.value === 'not-a-valid-exception' && state.save && state.save.disabled === false && state.restore && state.restore.disabled === false ? state : null
+          }, 4_000, 150)
+        } catch { draftState = await zdrProbe() }
+      }
+      check('editing the model exceptions textarea enables save and discard',
+        Boolean(draftState && draftState.textarea?.value === 'not-a-valid-exception' && draftState.save?.disabled === false && draftState.restore?.disabled === false),
+        JSON.stringify({ textarea: draftState?.textarea, save: draftState?.save, restore: draftState?.restore }))
+      let invalidState = null
+      if (draftState && draftState.save?.disabled === false) {
+        await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-zdr-editor] [data-ccg-zdr-save]')`)
+        try {
+          invalidState = await waitFor('invalid ZDR exception rejected inline', async () => {
+            const state = await zdrProbe()
+            return state && state.alert ? state : null
+          }, 4_000, 150)
+        } catch { invalidState = await zdrProbe() }
+      }
+      check('an invalid model exception is rejected inline without discarding the draft or writing config',
+        Boolean(invalidState && invalidState.alert === '格式错误：每行应为 模型=on 或 provider/模型=off。 (#1)'
+          && invalidState.textarea?.value === 'not-a-valid-exception' && invalidState.editorVisible === true
+          && !/zdrModelExceptions:\s*\S/.test(readFileSync(patchFile, 'utf8'))),
+        JSON.stringify({ alert: invalidState?.alert, textarea: invalidState?.textarea?.value, editorVisible: invalidState?.editorVisible }))
+      let restoredDraft = null
+      if (invalidState) {
+        await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-zdr-editor] [data-ccg-zdr-restore]')`)
+        try {
+          restoredDraft = await waitFor('ZDR exceptions draft discarded', async () => {
+            const state = await evaluate(`(() => {
+              const editor = document.querySelector('${workspaceSelector} [data-ccg-zdr-editor]')
+              if (!editor) return null
+              const textarea = editor.querySelector('[data-ccg-zdr-exceptions]')
+              const save = editor.querySelector('[data-ccg-zdr-save]')
+              const restore = editor.querySelector('[data-ccg-zdr-restore]')
+              const alert = editor.querySelector('[role="alert"]')
+              return { value: textarea?.value, saveDisabled: save?.disabled === true, restoreDisabled: restore?.disabled === true, alert: alert?.innerText?.trim() || '' }
+            })()`)
+            return state && state.value === '' && state.saveDisabled === true && state.restoreDisabled === true && state.alert === '' ? state : null
+          }, 4_000, 150)
+        } catch { restoredDraft = null }
+      }
+      check('discarding the draft clears the invalid exception and disables save again',
+        Boolean(restoredDraft), JSON.stringify(restoredDraft))
+      const collapseClicked = await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-zdr-advanced]')`)
+      let zdrCollapsed = false
+      try {
+        zdrCollapsed = await waitFor('ZDR exceptions editor collapsed', () => evaluate(`document.querySelector('${workspaceSelector} [data-ccg-zdr-advanced]')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('${workspaceSelector} [data-ccg-zdr-editor]')`), 4_000, 150)
+      } catch { zdrCollapsed = false }
+      const zdrOffClicked = await clickExpression(`document.querySelector('${workspaceSelector} [data-ccg-section="zdr"] .ccg-privacyRow[data-ccg-zdr-status] [role="switch"]')`)
+      let zdrOff = null
+      let zdrOffPersisted = false
+      try {
+        zdrOff = await waitFor('ZDR disabled in settings', async () => {
+          const state = await zdrProbe()
+          return state && state.status === 'off' && state.checked === 'false' && state.disabled === false ? state : null
+        }, 8_000, 150)
+        zdrOffPersisted = await waitFor('zdrEnabled:false persisted', () => readFileSync(patchFile, 'utf8').match(/zdrEnabled:\s*false(?:\s|$)/) ? true : null, 8_000, 150).then(() => true).catch(() => false)
+      } catch { zdrOff ??= await zdrProbe() }
+      check('turning ZDR back off persists zdrEnabled:false and restores the default status',
+        Boolean(collapseClicked && zdrCollapsed && zdrOffClicked && zdrOff && zdrOff.status === 'off' && zdrOff.checked === 'false' && zdrOffPersisted),
+        JSON.stringify({ collapseClicked: Boolean(collapseClicked), zdrCollapsed, zdrOffClicked: Boolean(zdrOffClicked), zdrOff, zdrOffPersisted }))
       await evaluate(`(() => { document.querySelector('${workspaceSelector}').scrollTop = 0; return true })()`)
       await sleep(150)
     }
@@ -571,7 +900,9 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
         const thumb = getComputedStyle(button.querySelector('span'))
         return {
           checked: button.getAttribute('aria-checked'), disabled: button.disabled,
-          label: button.getAttribute('aria-label'), hint: hint?.innerText?.trim() || '',
+          label: button.getAttribute('aria-label'), describedBy: button.getAttribute('aria-describedby'),
+          hint: hint?.innerText?.trim() || '', title: button.getAttribute('title') || '',
+          containerTitle: button.closest('.ccg-switch')?.getAttribute('title') || '',
           footerFull: !!document.querySelector('[data-ccg-sidebar-quota="full"]'),
           footerMini: !!document.querySelector('[data-ccg-sidebar-quota="mini"]'),
           shape: { width: box.width, height: box.height, radius: box.borderRadius, thumbWidth: thumb.width, thumbHeight: thumb.height, thumbRadius: thumb.borderRadius, thumbTransform: thumb.transform },
@@ -582,7 +913,8 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
         return state && state.checked === 'true' && state.footerFull ? state : null
       }, 8_000, 200)
       check('personalization page offers an enabled sidebar quota card switch with its consequence explained',
-        prefBefore.label === '显示侧栏额度卡' && /仅控制侧栏显示，不影响额度、同步或提醒。/.test(prefBefore.hint)
+        prefBefore.label === '显示侧栏额度卡' && prefBefore.describedBy === null && prefBefore.hint === ''
+          && prefBefore.title === '仅控制侧栏显示，不影响额度、同步或提醒。' && prefBefore.containerTitle === prefBefore.title
           && prefBefore.shape.width === '44px' && prefBefore.shape.height === '24px' && prefBefore.shape.radius === '3px'
           && prefBefore.shape.thumbWidth === '18px' && prefBefore.shape.thumbHeight === '18px' && prefBefore.shape.thumbRadius === '2px'
           && /matrix\(1, 0, 0, 1, 20, 0\)/.test(prefBefore.shape.thumbTransform),
@@ -632,7 +964,9 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
         const section = button.closest('[data-ccg-section]')
         return {
           checked: button.getAttribute('aria-checked'), disabled: button.disabled,
-          label: button.getAttribute('aria-label'), hint: hint?.innerText?.trim() || '',
+          label: button.getAttribute('aria-label'), describedBy: button.getAttribute('aria-describedby'),
+          hint: hint?.innerText?.trim() || '', title: button.getAttribute('title') || '',
+          containerTitle: button.closest('.ccg-switch')?.getAttribute('title') || '',
           sectionHidden: section?.hidden === true, sectionTitle: section?.querySelector('.ccg-cardTitle')?.innerText?.trim() || '',
           shape: { width: box.width, height: box.height, radius: box.borderRadius, thumbWidth: thumb.width, thumbHeight: thumb.height, thumbRadius: thumb.borderRadius, thumbTransform: thumb.transform },
         }
@@ -643,7 +977,8 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
       }, 8_000, 200)
       check('personalization offers a rectangular visibility switch for the composer mini usage',
         composerBefore.label === '显示底栏 mini 用量' && composerBefore.sectionTitle === '底栏 mini 用量'
-          && composerBefore.hint === '仅控制底栏显示，不影响额度与同步。'
+          && composerBefore.describedBy === null && composerBefore.hint === ''
+          && composerBefore.title === '仅控制底栏显示，不影响额度与同步。' && composerBefore.containerTitle === composerBefore.title
           && composerBefore.shape.width === '44px' && composerBefore.shape.height === '24px' && composerBefore.shape.radius === '3px'
           && composerBefore.shape.thumbRadius === '2px' && /matrix\(1, 0, 0, 1, 20, 0\)/.test(composerBefore.shape.thumbTransform),
         JSON.stringify(composerBefore))
@@ -864,6 +1199,21 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
   // container-width bands inside the real DSH dialog, on whichever appearance
   // VERIFY_THEME pinned. Never infer these measurements from a mock page.
   if (process.env.VERIFY_DESIGN === '1') {
+    // Closing the real DSH Settings dialog leaves the host on its own view;
+    // re-enter the Command Code sidebar workspace before measuring it.
+    if (!await evaluate(`!document.querySelector('[role="dialog"]')`)) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await sleep(700)
+    }
+    const designReopen = await clickExpression(`[...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === 'Command Code' && !b.closest('[role="dialog"]'))`)
+    console.log('design reopen sidebar:', JSON.stringify(designReopen))
+    if (designReopen) {
+      try {
+        await waitFor('workspace reopened for design evidence', () => evaluate(`!!document.querySelector('${workspaceSelector} [data-ccg-dashboard="ready"]') && !!document.querySelector('${workspaceSelector} .ccg-root')`), 10_000, 200)
+      } catch (error) { console.log('design reopen failed:', error.message) }
+    }
+    await sleep(300)
     const designDir = process.env.VERIFY_DESIGN_DIR ? resolve(root, process.env.VERIFY_DESIGN_DIR) : join(uiDir, 'design')
     mkdirSync(designDir, { recursive: true })
     const designProbe = async () => evaluate(`(() => {
@@ -1395,6 +1745,7 @@ async function cdpCheck(tokenUrl, uiDir, patchFile) {
       `${axeWcagViolations.concat(axeSeriousOrCritical).slice(0, 5).map((item) => `${item.tab}:${item.id}(${item.impact}) x${item.nodes.length}`).join(' | ') || 'none'}${axeAppearanceOk ? '' : ` | appearance did not match theme ${axeTheme}`}${axeTargetSizeOk && axeCoverageOk ? '' : ` | WCAG rule coverage incomplete: target-size=${axeTargetSizeOk}, rulesRun=${JSON.stringify(axeWcagRunCounts)}`}`)
   }
   check('browser plugin materialization raised no uncaught runtime errors', runtimeErrors.length === 0, runtimeErrors.join(' | ').slice(0, 300))
+  return evidence
 }
 
 let hostLog = ''
@@ -1559,7 +1910,17 @@ try {
   })
   check('re-enable restores the route, consumes the backup and re-selects search', restored.ok === true && restored.value.targets.openai.created === true && restored.value.search.selected === 'commandcode' && readFileSync(backupPath, 'utf8').trim() === '{}', JSON.stringify({ targets: restored.value?.targets, search: restored.value?.search, backup: readFileSync(backupPath, 'utf8').trim() }))
 
-  if (runUi) await cdpCheck(started, scratch, patchPath)
+  if (runUi) {
+    const uiEvidence = await cdpCheck(started, scratch, patchPath)
+    // Cross-check the browser interaction against the real host state: the
+    // mark-all-read click must have persisted, not only repainted the DOM.
+    if (uiEvidence?.alertsMarkedRead) {
+      const stateAfterUi = await call('/manage', { action: 'state' })
+      check('mark-all-read from the real UI persists in host state: notifications are retained and all read',
+        stateAfterUi.ok === true && stateAfterUi.value.notifications.length >= 2 && stateAfterUi.value.notifications.every((event) => event.read === true),
+        JSON.stringify({ count: stateAfterUi.value.notifications.length, read: stateAfterUi.value.notifications.filter((event) => event.read === true).length }))
+    }
+  }
   passed = true
   console.log(`\n${checks.length} host smoke checks passed${keep ? `; artifacts kept in ${scratch}` : '; cleaning up disposable artifacts'}.`)
 } catch (error) {

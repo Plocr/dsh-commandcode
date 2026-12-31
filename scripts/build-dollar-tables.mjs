@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 
 export const BASE = 'https://commandcode.ai/docs/plans/'
-export const PAGES = ['goat', 'pro', 'max']
-export const PAGE_POOLS = { goat: 70, pro: 80 }
+export const PAGES = ['go', 'goat', 'pro', 'max']
+export const PAGE_POOLS = { go: 10, goat: 70, pro: 80 }
 const GENERATED = new URL('../lib/dollar-equivalents.js', import.meta.url)
 
 /**
@@ -114,7 +114,7 @@ export function collectTables(pages) {
       tables[plan] = target
     }
   }
-  for (const key of ['goat', 'pro', 'max-10x', 'max-20x']) {
+  for (const key of ['go', 'goat', 'pro', 'max-10x', 'max-20x']) {
     if (!tables[key] || Object.keys(tables[key].values).length === 0) {
       throw new Error(`no dollar table captured for ${key}`)
     }
@@ -139,9 +139,11 @@ export function renderModule(tables, capturedAt) {
  * The vendor's per-model dollar value of a plan's monthly credits.
  *
  * Every figure here is quoted from the official plan pages, not derived: the
- * GOAT page publishes a "Monthly credits" column that says what the plan's
- * credits are worth on each model (\`$100\` on DeepSeek V4.1 Flash, \`$70\` on
- * GLM-5.2), and the Max page publishes one column per size. Those dollar
+ * Go and GOAT pages publish a "Monthly credits" column that says what the
+ * plan's credits are worth on each model (\`$10\` on DeepSeek V4.1 Flash for
+ * Go, \`$100\` for GOAT, \`$70\` on GLM-5.2), and the Max page publishes one
+ * column per size. Models not listed on the Go page use the vendor's stated
+ * \`$6\` standard fallback. Those dollar
  * figures move whenever the vendor reprices a model, so the block below is a
  * capture with a date rather than a live reading — \`capturedAt\` is when this
  * build scraped the pages, and the card prints it beside every converted
@@ -155,6 +157,8 @@ export const CAPTURED_AT = ${JSON.stringify(capturedAt)}
 
 /** The plan pages the tables were read from. */
 export const SOURCE_BASE = ${JSON.stringify(BASE)}
+
+export const GO_STANDARD_MONTHLY_VALUE = 6
 
 const TABLES = ${emit(tables, 0)}
 
@@ -183,7 +187,7 @@ function maxSizeOf(variant) {
  * for it — an unknown plan is not a number to guess at, and Max without a
  * stated size cannot select between the two columns.
  *
- * @param plan - the plan id (\`goat\`, \`pro\`, \`max\`).
+ * @param plan - the plan id (\`go\`, \`goat\`, \`pro\`, \`max\`).
  * @param variant - Max size as \`{ monthly: 150|300 }\`, \`{ maxMultiplier: 10|20 }\`
  *   or a label such as "Max 20×".
  * @returns \`{ capturedAt, source, pool, min, max }\` for a known table.
@@ -218,9 +222,12 @@ export function modelPlanValue(plan, variant, modelName) {
   const size = plan === 'max' ? maxSizeOf(variant) : undefined
   const key = plan === 'max' ? (size === 20 ? 'max-20x' : size === 10 ? 'max-10x' : undefined) : plan
   const table = key === undefined ? undefined : TABLES[key]
-  if (!table || !Object.hasOwn(table.values, modelName)) return undefined
-  const value = table.values[modelName]
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+  if (!table) return undefined
+  if (Object.hasOwn(table.values, modelName)) {
+    const value = table.values[modelName]
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+  }
+  return plan === 'go' ? GO_STANDARD_MONTHLY_VALUE : undefined
 }
 
 function sizeFromReport(report, subscription) {

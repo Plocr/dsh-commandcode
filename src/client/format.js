@@ -137,3 +137,36 @@
     const secondsUntil = (resetAt) => (typeof resetAt === 'number' && resetAt > 0
       ? Math.max(Math.round((resetAt - Date.now()) / 1000), 0)
       : undefined)
+
+    /**
+     * The quota model mirror carries every protocol route for the active plan.
+     * A generated provider key names its protocol, so prefer the matching route
+     * and fall back to any same-id entry (the pool and Go adapters expose one
+     * composite route while their economics are identical across protocols).
+     */
+    const modelRouteFromProviderId = (providerId) => {
+      const match = /^commandcode-(?:go|goat|pro|max)-([a-z0-9]+)$/i.exec(String(providerId ?? ''))
+      if (!match) return undefined
+      const suffix = match[1].toLowerCase()
+      return suffix === 'autosync' ? 'openai' : suffix === 'anthropic' || suffix === 'responses' ? suffix : undefined
+    }
+    const findQuotaModel = (models, providerId, modelId) => {
+      if (!Array.isArray(models) || typeof modelId !== 'string' || modelId === '') return undefined
+      const sameId = models.filter((model) => model?.id === modelId)
+      if (sameId.length === 0) return undefined
+      const route = modelRouteFromProviderId(providerId)
+      const routed = route === undefined ? sameId : sameId.filter((model) => model.route === route)
+      const candidates = routed.length > 0 ? routed : sameId
+      return candidates.find((model) => model.quotaRate !== undefined) ?? candidates[0]
+    }
+    /** The reference estimate is a fixed synthetic turn, never observed billing. */
+    const TYPICAL_TURNS_PER_MONTH_AT_BASE = 50_000
+    const estimateRemainingTurns = (monthly, quota) => {
+      if (quota?.kind === 'free') return { kind: 'free' }
+      if (quota?.kind !== 'paid' || !Number.isFinite(quota.multiplier) || quota.multiplier < 0) return undefined
+      if (quota.multiplier === 0) return { kind: 'free' }
+      if (monthly?.known !== true || !Number.isFinite(monthly.remaining) || monthly.remaining < 0
+        || !Number.isFinite(monthly.cap) || monthly.cap <= 0) return undefined
+      const turns = (monthly.remaining / monthly.cap) * TYPICAL_TURNS_PER_MONTH_AT_BASE / quota.multiplier
+      return Number.isFinite(turns) && turns >= 0 ? { kind: 'turns', turns } : undefined
+    }

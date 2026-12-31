@@ -291,7 +291,6 @@ describe('real React DOM: overview, controls and tabs', () => {
     assert.ok(auto)
     assert.equal(auto.getAttribute('data-ccg-plan-auto'), 'goat')
     assert.match(auto.textContent, /已自动识别：GOAT/)
-    assert.match(auto.textContent, /无需手动切换/)
     assert.equal(screen.queryByRole('radiogroup', { name: '订阅档位' }), null)
   })
 
@@ -327,11 +326,14 @@ describe('real React DOM: overview, controls and tabs', () => {
     await user.keyboard('{End}')
     await waitFor(() => assert.equal(within(group).getAllByRole('radio')[3].getAttribute('aria-checked'), 'true'))
     assert.ok(await screen.findByRole('button', { name: '保存' }), 'staging a tier makes the draft savable')
+    await user.click(pageTab('用量与提醒'))
+    assert.equal(screen.queryByRole('button', { name: '保存' }), null, 'the usage page never shows unrelated draft actions')
+    assert.equal(screen.queryByRole('button', { name: '放弃修改' }), null)
     await user.click(pageTab('设置'))
     const toggle = screen.getByRole('switch', { name: '用本账户密钥联网搜索' })
-    const hint = document.getElementById(toggle.getAttribute('aria-describedby'))
-    assert.ok(hint)
-    assert.match(hint.textContent, /^关闭后恢复原搜索供应商。$/)
+    assert.equal(toggle.getAttribute('aria-describedby'), null)
+    assert.match(toggle.getAttribute('title'), /^关闭后恢复原搜索供应商。$/)
+    assert.equal(toggle.closest('.ccg-switch').querySelector('.ccg-hint'), null)
     await user.click(toggle)
     assert.equal(toggle.getAttribute('aria-checked'), 'true')
     await waitFor(() => assert.equal(context.scopeValue.value.webSearch, true))
@@ -382,8 +384,10 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.ok(screen.getByRole('progressbar', { name: '月度额度' }))
     assert.ok(screen.getByText('本期请求'))
     assert.ok(screen.getByText('本期成本'))
+    await user.click(document.querySelector('[data-ccg-account-entry]'))
+    const refreshQuota = await screen.findByRole('button', { name: '刷新额度' })
     const before = calls.filter((call) => call.path === '/usage').length
-    await user.click(screen.getByRole('button', { name: '刷新用量' }))
+    await user.click(refreshQuota)
     await waitFor(() => assert.equal(calls.filter((call) => call.path === '/usage').length, before + 1))
   })
 
@@ -407,6 +411,7 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
 
   it('reads usage once for the workspace, then keeps the last good report visible when a manual refresh fails', async () => {
     let fail = false
+    const user = userEvent.setup({ document: win.document })
     const { calls } = await mountDom({ handler: (path) => {
       if (path === '/describe') return DESCRIBE
       if (path === '/usage') return fail ? refusal('upstream unavailable') : usage()
@@ -415,8 +420,11 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     } })
     await screen.findByText('ada')
     await waitFor(() => assert.equal(calls.filter((call) => call.path === '/usage').length, 1))
+    await user.click(document.querySelector('[data-ccg-account-entry]'))
+    const refreshQuota = await screen.findByRole('button', { name: '刷新额度' })
+    assert.equal(calls.filter((call) => call.path === '/usage').length, 1, 'opening the selector does not refresh usage')
     fail = true
-    await userEvent.setup({ document: win.document }).click(screen.getByRole('button', { name: '刷新用量' }))
+    await user.click(refreshQuota)
     await waitFor(() => assert.ok(screen.getByText(/upstream unavailable/)))
     assert.ok(screen.getByText('ada'), 'the last successful reading remains visible')
     assert.ok(screen.getAllByText('数据可能已过期').length >= 1)
@@ -440,6 +448,57 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     } })
     assert.ok(await screen.findByText('Plain Name'))
     assert.equal(document.querySelector('[data-ccg-picker-label]'), null)
+  })
+
+  it('maps model quota multipliers onto generated and pooled picker labels', async () => {
+    const models = [
+      {
+        id: 'vendor/a', route: 'openai', name: 'Vendor A',
+        quotaRate: { kind: 'paid', multiplier: 1.38, baseMultiplier: 1.2, monthlyValue: 70, isPeak: false },
+      },
+      {
+        id: 'vendor/a', route: 'anthropic', name: 'Vendor A',
+        quotaRate: { kind: 'paid', multiplier: 9.9, baseMultiplier: 9.9, monthlyValue: 70, isPeak: false },
+      },
+    ]
+    const handler = (path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, models }
+      return {}
+    }
+    const first = await mountDom({
+      seat: 'conversation.input.model.label',
+      handler,
+      extra: {
+        provider: { id: 'commandcode-goat-autosync', name: 'Command | goat' },
+        model: { id: 'vendor/a', name: 'Vendor A' }, placement: 'option', selected: false,
+      },
+    })
+    const firstLabel = await screen.findByText('Vendor A')
+    const firstRoot = firstLabel.closest('[data-ccg-picker-label]')
+    const firstRate = await waitFor(() => {
+      const node = firstRoot.querySelector('[data-ccg-picker-rate]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(firstRate.textContent, '1.38×', 'the autosync provider maps to the openai route')
+    assert.match(firstRate.getAttribute('title'), /额度消耗倍率 1\.38×/)
+    first.view.unmount()
+    cleanup()
+
+    await mountDom({
+      seat: 'conversation.input.model.label',
+      handler,
+      extra: {
+        provider: { id: 'commandcode-pool', name: 'Command Code Multi-Account (Experimental)' },
+        model: { id: 'vendor/a', name: 'Vendor A' }, placement: 'trigger', selected: true,
+      },
+    })
+    const pooledLabel = await screen.findByText('Vendor A')
+    const pooledRoot = pooledLabel.closest('[data-ccg-picker-label]')
+    await waitFor(() => assert.equal(pooledRoot.querySelector('[data-ccg-picker-rate]').textContent, '1.38×'))
+    assert.equal(pooledRoot.getAttribute('data-ccg-picker-label'), 'commandcode-pool')
   })
 
   it('shows a ZDR picker badge only when the host policy enables it for that model', async () => {
@@ -771,6 +830,87 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     assert.equal(pill.getAttribute('aria-expanded'), 'false', 'clicking outside dismisses details')
   })
 
+  it('shows the current model multiplier and estimated remaining turns in mini usage details', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const models = [{
+      id: 'vendor/a', route: 'openai', name: 'Vendor A',
+      quotaRate: { kind: 'paid', multiplier: 1.38, baseMultiplier: 1.38, monthlyValue: 70, isPeak: false },
+    }]
+    const selection = {
+      next: { provider: 'commandcode-pool', model: 'vendor/a' },
+      lastUsed: { provider: 'commandcode-goat-anthropic', model: 'vendor/other' },
+    }
+    const useProjection = (key) => {
+      assert.equal(key, 'modelSelection')
+      return selection
+    }
+    await mountDom({
+      seat: 'conversation.composer.dock',
+      extra: { useProjection },
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, models }
+        return {}
+      },
+    })
+    const pill = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota]')
+      assert.ok(node)
+      return node
+    })
+    await user.click(pill)
+    const estimate = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-model-estimate]')
+      assert.ok(node)
+      return node
+    })
+    await waitFor(() => assert.equal(estimate.getAttribute('data-state'), 'known'))
+    assert.equal(estimate.getAttribute('aria-label'), '当前模型预计可用次数')
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-rate]').textContent, '1.38×')
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-name]').textContent, 'Vendor A', 'the next model wins over lastUsed, matching DSH')
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-turns]').textContent, '约 29.0k 次')
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-hint]'), null, 'known estimates stay compact; the basis is available as a hover title')
+    assert.match(estimate.getAttribute('title'), /按当前账号月度剩余额度估算.*1\.00× 满月约 50,000 次/)
+  })
+
+  it('keeps the mini model turn estimate unknown instead of inventing zero when monthly data is incomplete', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const models = [{
+      id: 'vendor/a', route: 'openai', name: 'Vendor A',
+      quotaRate: { kind: 'paid', multiplier: 1.38, baseMultiplier: 1.38, monthlyValue: 70, isPeak: false },
+    }]
+    const useProjection = () => ({ lastUsed: { provider: 'commandcode-pool', model: 'vendor/a' } })
+    const partial = usage({ monthly: { known: false, reason: 'credit-balance-unavailable', remaining: 56, cap: 70 } })
+    await mountDom({
+      seat: 'conversation.composer.dock',
+      extra: { useProjection },
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return partial
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, models }
+        return {}
+      },
+    })
+    const pill = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-quota]')
+      assert.ok(node)
+      return node
+    })
+    await user.click(pill)
+    const estimate = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-model-estimate]')
+      assert.ok(node)
+      return node
+    })
+    await waitFor(() => assert.equal(estimate.getAttribute('data-state'), 'unknown'))
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-rate]').textContent, '1.38×')
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-turns]').textContent, '—')
+    assert.equal(estimate.querySelector('[data-ccg-composer-model-hint]').textContent, '数据不足，暂无法估算')
+    assert.equal(estimate.getAttribute('title'), '月度剩余额度或上限不完整，暂无法估算。')
+    assert.doesNotMatch(estimate.textContent, /约 .* 次/)
+  })
+
   it('shows an em dash for an unknown weekly reading and stays independent from the sidebar card visibility preference', async () => {
     const user = userEvent.setup({ document: win.document })
     const base = usage()
@@ -838,7 +978,8 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     let control = screen.getByRole('switch', { name: '显示底栏 mini 用量' })
     assert.equal(control.getAttribute('aria-checked'), 'true')
     assert.equal(control.classList.contains('ccg-squareSwitch'), true, 'the composer visibility switch shares the rectangular control')
-    assert.equal(document.getElementById(control.getAttribute('aria-describedby')).textContent, '仅控制底栏显示，不影响额度与同步。')
+    assert.equal(control.getAttribute('aria-describedby'), null)
+    assert.equal(control.getAttribute('title'), '仅控制底栏显示，不影响额度与同步。')
     await user.click(control)
     await waitFor(() => assert.equal(context.scopeValue.value.showComposerQuota, false))
     assert.equal(context.scopeValue.user.showComposerQuota, false)
@@ -1053,7 +1194,7 @@ describe('real React DOM: API key card', () => {
     await user.click(pageTab('设置'))
     let card = document.querySelector('[data-ccg-api-key]')
     assert.match(card.textContent, /密钥已配置（环境变量）/)
-    assert.match(card.textContent, /当前使用环境变量 COMMANDCODE_API_KEY 提供密钥/)
+    assert.doesNotMatch(card.textContent, /当前使用环境变量 COMMANDCODE_API_KEY 提供密钥/)
     assert.equal(within(card).queryByLabelText('API 密钥'), null, 'a configured key starts compact')
     await user.click(within(card).getByRole('button', { name: '更换密钥' }))
     const input = within(card).getByLabelText('API 密钥')
@@ -1189,7 +1330,17 @@ describe('real React DOM: usage and quota contract', () => {
     assert.equal(screen.getByText('购买余额').parentElement.textContent, '购买余额0 积分')
     assert.equal(screen.getByText('赠送余额').parentElement.textContent, '赠送余额0 积分')
     assert.equal(screen.getByText('套餐 GOAT').getAttribute('data-tone'), 'info')
-    assert.match(screen.getByText(/^数据时间 /).textContent, /^数据时间 /)
+    const dataTime = screen.getByText(/^数据时间 /)
+    const usageCard = document.querySelector('[data-ccg-usage]')
+    const usageHead = usageCard.querySelector('.ccg-cardHeadStack')
+    const usageTitleLine = usageHead.querySelector('.ccg-cardHeadMain')
+    const usageMetaRow = usageHead.querySelector('.ccg-cardMetaRow')
+    assert.ok(usageTitleLine, 'the usage header keeps the title and refresh action on the primary row')
+    assert.ok(usageMetaRow, 'the fetched timestamp gets its own metadata row instead of sharing the title line')
+    assert.equal(usageTitleLine.contains(dataTime), false)
+    assert.equal(usageMetaRow.contains(dataTime), true)
+    assert.equal(screen.queryByText(/^更新于 /), null, 'the account page does not repeat a second timestamp footer')
+    assert.match(dataTime.textContent, /^数据时间 /)
     assert.equal(screen.queryByText('数据可能已过期') === null, true)
     assert.equal(screen.queryByText('账户档位未确认') === null, true)
     for (const name of ['5 小时窗口', '每周窗口']) assert.ok(screen.getByRole('progressbar', { name }))
@@ -1406,169 +1557,241 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     }
   })
 
-  it('walks a new user through the five-step quick start, persists skip, and can reopen it from the header', async () => {
-    const user = userEvent.setup({ document: win.document })
-    const fresh = {
-      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
-      user: { onboardingCompleted: false }, base: {}, revision: 1,
-    }
-    const { context } = await mountDom({ acceptWrites: true, scopeValue: fresh })
-    await screen.findByText('ada')
-    let dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    assert.equal(document.activeElement === dialog, true, 'the modal takes initial keyboard focus')
-    let progress = within(dialog).getByRole('progressbar', { name: '第 1 / 5 步' })
-    assert.equal(progress.getAttribute('aria-valuenow'), '1')
-    assert.equal(progress.getAttribute('aria-valuemax'), '5')
-    assert.ok(within(dialog).getByRole('heading', { name: '连接 Command Code 账户' }))
-    assert.match(dialog.textContent, /粘贴 API Key，或使用浏览器授权登录/)
-    assert.equal(within(dialog).getByRole('button', { name: '上一步' }).disabled, true)
-    assert.match(dialog.textContent, /连接账户.*识别套餐.*同步模型.*个性化.*开始对话/)
-
-    await user.click(within(dialog).getByRole('button', { name: '跳过教程' }))
-    await waitFor(() => assert.equal(context.scopeValue.value.onboardingCompleted, true))
-    await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
-    assert.equal(context.scopeValue.user.onboardingCompleted, true, 'skipping is persisted so it does not return every load')
-
-    await user.click(screen.getByRole('button', { name: '使用教程' }))
-    dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    assert.equal(within(dialog).getByRole('progressbar').getAttribute('aria-valuenow'), '1', 'reopening always restarts at step one')
-    await user.keyboard('{ArrowRight}')
-    await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), '1'))
-    assert.ok(within(dialog).getByRole('heading', { name: '自动识别套餐' }))
-    assert.match(dialog.textContent, /已自动识别：GOAT 档/)
-    await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '同步模型到 DSH' })))
-    await user.click(within(dialog).getByRole('button', { name: '上一步' }))
-    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '自动识别套餐' })))
-    for (let index = 0; index < 2; index += 1) {
-      await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-    }
-    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '个性化与功能设置' })))
-    assert.match(dialog.textContent, /搜索提供方/)
-    assert.match(dialog.textContent, /仪表盘风格/)
-    assert.match(dialog.textContent, /额度显示/)
-    assert.match(dialog.textContent, /功能设置/)
-    await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-    await waitFor(() => assert.ok(within(dialog).getByRole('heading', { name: '选择模型，开始对话' })))
-    assert.match(dialog.textContent, /选择模型器|模型选择器/)
-    assert.equal(dialog.querySelector('.ccg-onboardingHighlights'), null)
-    await user.click(within(dialog).getByRole('button', { name: '开始使用' }))
-    await waitFor(() => assert.equal(screen.queryByRole('dialog'), null))
-    assert.equal(Boolean(document.querySelector('[data-ccg-onboarding]')), false)
-  })
-
-  it('keeps the onboarding dialog focus-contained and gives every step controls an accessible name', async () => {
-    const user = userEvent.setup({ document: win.document })
-    const fresh = {
-      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
-      user: { onboardingCompleted: false }, base: {}, revision: 1,
-    }
-    await mountDom({ acceptWrites: true, scopeValue: fresh })
-    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    assert.equal(document.activeElement, dialog, 'the dialog owns initial keyboard focus')
-    const violations = []
-    for (let step = 0; step < 5; step += 1) {
-      assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step))
-      assert.equal(dialog.contains(document.activeElement) || document.activeElement === dialog, true,
-        `step ${step} keeps focus inside the dialog`)
-      violations.push(...accessibleNameViolations(`onboarding step ${step}`))
-      if (step === 4) break
-      await user.keyboard('{ArrowRight}')
-      await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step + 1)))
-    }
-    assert.deepEqual(violations, [], `controls without accessible names:\n${violations.join('\n')}`)
-  })
-
-  it('configures an API key directly inside the quick start without moving steps while typing', async () => {
+  it('completes onboarding with the inline action checklist: connect, publish and select the default model', async () => {
     const user = userEvent.setup({ document: win.document })
     let hasKey = false
+    let synced = false
+    let selected = false
     const fresh = {
       value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
       user: { onboardingCompleted: false }, base: {}, revision: 1,
     }
-    const { calls } = await mountDom({
+    const emptyTargets = Object.fromEntries(Object.entries(DESCRIBE.targets).map(([key, target]) => [key, { ...target, created: false, models: 0 }]))
+    const statusFor = () => ({
+      ...DESCRIBE, hasKey, keySource: hasKey ? 'store' : 'none', keyCanClear: hasKey, keyWritable: true,
+      targets: synced ? DESCRIBE.targets : emptyTargets,
+      ...(hasKey ? { keyMasked: '••••6789' } : {}),
+    })
+    const modelStatus = () => ({
+      available: true, selected,
+      current: selected ? { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash' } : { provider: 'deepseek-official', model: 'deepseek/deepseek-v4.1-flash' },
+      recommended: { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+      selectedName: selected ? 'DeepSeek V4.1 Flash' : null,
+    })
+    const { calls, context } = await mountDom({
       acceptWrites: true, scopeValue: fresh,
       handler: (path, body) => {
-        if (path === '/describe') {
-          return { ...DESCRIBE, hasKey, keySource: hasKey ? 'store' : 'none', keyCanClear: hasKey,
-            ...(hasKey ? { keyMasked: '••••6789' } : {}) }
+        if (path === '/describe') return statusFor()
+        if (path === '/usage') return usage()
+        if (path === '/sync') { synced = true; return { plan: 'goat', live: 43 } }
+        if (path === '/manage') {
+          if (body.action === 'api-key' && body.op === 'save') {
+            hasKey = true
+            return { configured: true, source: 'store', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: true, masked: '••••6789', verifiedAt: Date.now(), verifiedPlan: 'GOAT', verifiedAccount: 'ada' }
+          }
+          if (body.action === 'default-model') {
+            if (body.op === 'status') return modelStatus()
+            if (body.op === 'set') { selected = true; return modelStatus() }
+          }
+          if (body.action === 'state') return EMPTY_STATE
+          if (body.action === 'browser-auth') return { status: 'unknown' }
         }
-        if (path === '/usage') return hasKey ? usage() : { fetchedAt: new Date().toISOString(), failures: ['whoami:missing-key'] }
-        if (path === '/manage' && body.action === 'api-key' && body.op === 'save') {
-          hasKey = true
-          return { configured: true, source: 'store', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: true,
-            masked: '••••6789', verifiedAt: Date.now(), verifiedPlan: 'GOAT', verifiedAccount: 'ada' }
-        }
-        if (path === '/manage' && body.action === 'browser-auth') return { status: 'unknown' }
-        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
         return {}
       },
     })
-    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    assert.equal(Boolean(dialog.querySelector('[data-ccg-onboarding-connect]')), true)
-    assert.ok(within(dialog).getByRole('button', { name: '使用浏览器授权' }), 'browser sign-in is available in step one')
-    const input = await within(dialog).findByLabelText('API 密钥')
-    assert.equal(input.type, 'password')
-    const SECRET = 'sk-onboarding-secret-6789'
-    input.focus()
-    await user.type(input, SECRET)
-    await user.keyboard('{ArrowRight}')
-    assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), '0',
-      'arrow keys inside the key field do not advance the tutorial')
-    assert.equal(input.type, 'password')
-    const save = within(dialog).getByRole('button', { name: '保存密钥' })
-    assert.equal(save.disabled, false)
-    await user.click(save)
-    const call = await waitFor(() => {
-      const found = calls.find((entry) => entry.path === '/manage' && entry.body.action === 'api-key' && entry.body.op === 'save')
+    const setup = (kind) => document.querySelector(`[data-ccg-setup="${kind}"]`)
+    await waitFor(() => assert.ok(setup('steps')))
+    assert.equal(screen.queryByRole('dialog'), null, 'setup is inline and never blocks the conversation')
+    assert.match(setup('steps').textContent, /开始使用/)
+    assert.match(setup('steps').textContent, /连接 Command Code 账户/)
+    assert.ok(setup('steps').querySelector('[data-ccg-onboarding-connect]'))
+    const SECRET = 'sk-inline-setup-6789'
+    await user.type(within(setup('steps')).getByLabelText('API 密钥'), SECRET)
+    assert.equal(document.body.textContent.includes(SECRET), false, 'the draft is never rendered as text')
+    await user.click(within(setup('steps')).getByRole('button', { name: '保存密钥' }))
+    const saved = await waitFor(() => {
+      const found = calls.find((call) => call.path === '/manage' && call.body.action === 'api-key' && call.body.op === 'save')
       assert.ok(found)
       return found
     })
-    assert.equal(call.body.apiKey, SECRET)
-    await waitFor(() => assert.match(dialog.textContent, /API 密钥已保存/))
-    await waitFor(() => assert.equal(within(dialog).queryByLabelText('API 密钥'), null, 'the form collapses after the save'))
-    await waitFor(() => assert.match(dialog.textContent, /已检测到可用凭据/))
-    assert.equal(document.body.textContent.includes(SECRET), false, 'the saved secret never comes back into the tutorial DOM')
-    assert.equal(contexts.at(-1).scopeValue.value.onboardingCompleted, false, 'saving a key does not skip the rest of the guide')
+    assert.equal(saved.body.apiKey, SECRET)
+    await waitFor(() => assert.match(setup('steps').textContent, /账户已连接/))
+    await user.click(within(setup('steps')).getByRole('button', { name: '发布模型' }))
+    await waitFor(() => assert.equal(calls.some((call) => call.path === '/sync'), true))
+    await waitFor(() => assert.match(setup('steps').textContent, /已发布 43 个模型/))
+    const choose = await within(setup('steps')).findByRole('button', { name: '选择模型' })
+    await waitFor(() => assert.equal(choose.disabled, false))
+    await user.click(choose)
+    await waitFor(() => assert.equal(calls.some((call) => call.path === '/manage' && call.body.action === 'default-model' && call.body.op === 'set'), true))
+    await waitFor(() => assert.ok(setup('ready')), 'all three steps collapse to a one-line ready state')
+    assert.match(setup('ready').textContent, /Command Code 已就绪/)
+    await user.click(within(setup('ready')).getByRole('button', { name: '完成' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.onboardingCompleted, true))
+    await waitFor(() => assert.equal(setup('steps'), null))
+    await waitFor(() => assert.equal(document.activeElement, screen.getByRole('button', { name: '开始使用' })))
+    assert.equal(document.body.textContent.includes(SECRET), false, 'the saved key never returns to the DOM')
+
+    await user.click(screen.getByRole('button', { name: '开始使用' }))
+    await waitFor(() => assert.ok(setup('steps')))
+    const reopened = setup('steps')
+    assert.match(reopened.textContent, /账户已连接/)
+    assert.match(reopened.textContent, /已发布 43 个模型/)
+    assert.match(reopened.textContent, /当前模型：DeepSeek V4\.1 Flash/)
   })
 
-  it('auto-saves the typed API key when clicking Next in step one of the quick start', async () => {
+  it('lets the setup guide finish on a host without the default-model action', async () => {
     const user = userEvent.setup({ document: win.document })
-    let hasKey = false
     const fresh = {
       value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
       user: { onboardingCompleted: false }, base: {}, revision: 1,
     }
-    const { calls } = await mountDom({
+    const { context } = await mountDom({
       acceptWrites: true, scopeValue: fresh,
       handler: (path, body) => {
-        if (path === '/describe') {
-          return { ...DESCRIBE, hasKey, keySource: hasKey ? 'store' : 'none', keyCanClear: hasKey, keyWritable: true,
-            ...(hasKey ? { keyMasked: '••••1234' } : {}) }
-        }
+        if (path === '/describe') return DESCRIBE
         if (path === '/usage') return usage()
-        if (path === '/manage' && body.action === 'api-key' && body.op === 'save') {
-          hasKey = true
-          return { configured: true, source: 'store', envName: 'COMMANDCODE_API_KEY', writable: true, canClear: true, masked: '••••1234' }
+        if (path === '/manage' && body.action === 'default-model') return refusal('unknown management action: default-model')
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
+    })
+    const setup = (kind) => document.querySelector(`[data-ccg-setup="${kind}"]`)
+    const ready = await waitFor(() => {
+      const node = setup('ready')
+      assert.ok(node, 'a host without agentDefaultModel should complete the optional third step')
+      return node
+    })
+    assert.match(ready.textContent, /Command Code 已就绪/)
+    assert.equal(screen.queryByRole('alert'), null, 'the unsupported host is explained without a red duplicate alert')
+    await user.click(within(ready).getByRole('button', { name: '完成' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.onboardingCompleted, true))
+    await waitFor(() => assert.equal(setup('steps'), null))
+
+    await user.click(screen.getByRole('button', { name: '开始使用' }))
+    const reopened = await waitFor(() => {
+      const node = setup('steps')
+      assert.ok(node)
+      return node
+    })
+    assert.match(reopened.textContent, /已完成 3 \/ 3/)
+    const modelStep = reopened.querySelector('[data-ccg-setup-step="model"]')
+    assert.match(modelStep.className, /ccg-step-done/)
+    assert.match(modelStep.textContent, /当前 DSH 宿主不支持设置默认模型/)
+    assert.equal(within(reopened).queryByRole('button', { name: '选择模型' }), null)
+  })
+
+  it('does not claim the guide is ready when default-model status fails transiently and allows retry', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fresh = {
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
+      user: { onboardingCompleted: false }, base: {}, revision: 1,
+    }
+    let statusCalls = 0
+    let selected = false
+    const modelStatus = () => ({
+      available: true, selected,
+      current: selected ? { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash' } : null,
+      recommended: { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+      selectedName: selected ? 'DeepSeek V4.1 Flash' : null,
+    })
+    const { context } = await mountDom({
+      acceptWrites: true, scopeValue: fresh,
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'default-model') {
+          if (body.op === 'status') {
+            statusCalls += 1
+            return statusCalls === 1 ? refusal('default-model endpoint exploded') : modelStatus()
+          }
+          if (body.op === 'set') { selected = true; return modelStatus() }
         }
         if (path === '/manage' && body.action === 'state') return EMPTY_STATE
         return {}
       },
     })
-    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    const input = await within(dialog).findByLabelText('API 密钥')
-    const SECRET = 'sk-autosave-on-next-1234'
-    await user.type(input, SECRET)
-    await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-    const saved = await waitFor(() => {
-      const found = calls.find((entry) => entry.path === '/manage' && entry.body.action === 'api-key' && entry.body.op === 'save')
-      assert.ok(found, 'clicking Next must submit the typed key')
-      return found
+    const setup = (kind) => document.querySelector(`[data-ccg-setup="${kind}"]`)
+    await waitFor(() => assert.ok(setup('steps')))
+    await waitFor(() => assert.match(setup('steps').textContent, /无法读取默认模型状态，请重试/))
+    assert.equal(setup('ready'), null, 'a transient error must not be reported as Command Code ready')
+    assert.match(setup('steps').textContent, /default-model endpoint exploded/)
+    assert.equal(context.scopeValue.value.onboardingCompleted, false)
+    await user.click(within(setup('steps')).getByRole('button', { name: '重试' }))
+    const choose = await within(setup('steps')).findByRole('button', { name: '选择模型' })
+    await waitFor(() => assert.equal(choose.disabled, false))
+    assert.equal(statusCalls, 2)
+    await user.click(choose)
+    await waitFor(() => assert.ok(setup('ready')))
+  })
+
+  it('keeps step 3 actionable instead of ready when the host returns no recommended model', async () => {
+    const fresh = {
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
+      user: { onboardingCompleted: false }, base: {}, revision: 1,
+    }
+    const { context } = await mountDom({
+      acceptWrites: true, scopeValue: fresh,
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'default-model' && body.op === 'status') {
+          return { available: true, selected: false, current: null, recommended: null, selectedName: null }
+        }
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
     })
-    assert.equal(saved.body.apiKey, SECRET)
-    await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]')?.getAttribute('data-ccg-onboarding-step'), '1'))
-    assert.ok(within(dialog).getByRole('heading', { name: '自动识别套餐' }))
-    assert.equal(document.body.textContent.includes(SECRET), false, 'the saved key never returns to the DOM')
+    const setup = (kind) => document.querySelector(`[data-ccg-setup="${kind}"]`)
+    const guide = await waitFor(() => {
+      const node = setup('steps')
+      assert.ok(node)
+      return node
+    })
+    await waitFor(() => assert.match(guide.textContent, /当前没有可用于设置的已发布模型/))
+    assert.equal(setup('ready'), null)
+    assert.equal(context.scopeValue.value.onboardingCompleted, false)
+    const choose = within(guide).getByRole('button', { name: '选择模型' })
+    assert.equal(choose.disabled, true)
+    assert.equal(choose.getAttribute('title'), '当前没有可用于设置的已发布模型。')
+    assert.equal(within(guide).queryByRole('button', { name: '重试' }), null)
+  })
+
+  it('keeps the setup guide inline, accessible, and dismissible without skipping future access', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fresh = {
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
+      user: { onboardingCompleted: false }, base: {}, revision: 1,
+    }
+    const { context } = await mountDom({
+      acceptWrites: true, scopeValue: fresh,
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'default-model') {
+          return {
+            available: true, selected: false, current: null,
+            recommended: { provider: 'commandcode-goat-autosync', model: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+            selectedName: null,
+          }
+        }
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    const guide = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-setup="steps"]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(screen.queryByRole('dialog'), null)
+    assert.deepEqual(accessibleNameViolations('inline setup guide'), [])
+    await user.click(within(guide).getByRole('button', { name: '稍后继续' }))
+    await waitFor(() => assert.equal(document.querySelector('[data-ccg-setup]'), null))
+    await waitFor(() => assert.equal(document.activeElement, screen.getByRole('button', { name: '开始使用' })), 'Later returns keyboard focus to the header trigger')
+    assert.equal(context.scopeValue.value.onboardingCompleted, false, 'Later hides the guide without marking it complete')
+    await user.click(screen.getByRole('button', { name: '开始使用' }))
+    await waitFor(() => assert.ok(document.querySelector('[data-ccg-setup="steps"]')))
   })
 
   it('omits the sync status card in settled idle and successful states', async () => {
@@ -1608,7 +1831,8 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     await user.click(pageTab('设置'))
     const control = screen.getByRole('switch', { name: '网络瞬断自动重试' })
     assert.equal(control.getAttribute('aria-checked'), 'true')
-    assert.match(document.getElementById(control.getAttribute('aria-describedby')).textContent, /^最多重试 8 次；密钥、余额及请求错误不重试。$/)
+    assert.equal(control.getAttribute('aria-describedby'), null)
+    assert.match(control.getAttribute('title'), /^最多重试 8 次；密钥、余额及请求错误不重试。$/)
     await user.click(control)
     await waitFor(() => assert.equal(store.getSnapshot().fields.resilientModelRetries, false))
     await waitFor(() => assert.equal(context.scopeValue.value.resilientModelRetries, false))
@@ -1755,8 +1979,8 @@ describe('real React DOM: unified workspace and dashboard appearance', () => {
     await screen.findByRole('heading', { name: '仪表盘风格' })
     let control = screen.getByRole('switch', { name: '显示侧栏额度卡' })
     assert.equal(control.getAttribute('aria-checked'), 'true')
-    const hint = document.getElementById(control.getAttribute('aria-describedby'))
-    assert.match(hint.textContent, /仅控制侧栏显示，不影响额度、同步或提醒/)
+    assert.equal(control.getAttribute('aria-describedby'), null)
+    assert.match(control.getAttribute('title'), /仅控制侧栏显示，不影响额度、同步或提醒/)
     await user.click(control)
     await waitFor(() => assert.equal(context.scopeValue.value.showSidebarQuota, false))
     assert.equal(context.scopeValue.user.showSidebarQuota, false)
@@ -2114,7 +2338,7 @@ describe('real React DOM: management pages', () => {
     await user.click(fav)
     await waitFor(() => assert.equal(calls.some((call) => call.path === '/manage' && call.body.action === 'preference' && call.body.id === 'alpha/model' && call.body.preference.favorite === false), true))
     await waitFor(() => assert.equal(within(region).getByLabelText('收藏 Alpha (alpha/model)').checked, false))
-    assert.equal(screen.getByText('收藏与隐藏同时勾选时，隐藏优先。').textContent, '收藏与隐藏同时勾选时，隐藏优先。')
+    assert.equal(screen.queryByText('收藏与隐藏同时勾选时，隐藏优先。'), null, 'explanatory microcopy is removed from the models page')
 
     // Open Gamma's per-model overrides and reject a fractional integer locally.
     await user.click(within(gammaRow).getByText('编辑'))
@@ -2269,8 +2493,8 @@ describe('real React DOM: management pages', () => {
     const select = await screen.findByLabelText('Solo (solo/model) reasoning preset')
     assert.deepEqual(within(select).getAllByRole('option').map((option) => option.textContent), ['Default', 'Off', 'Medium', 'High', 'Custom'])
     assert.match(screen.getByText(/With the current preferences/).textContent, /publish no models/)
-    assert.ok(screen.getByText('No published models. Sync and apply changes first.'))
     assert.equal(screen.queryByRole('button', { name: /Run diagnostic/ }).disabled, true)
+    assert.equal(screen.queryByRole('button', { name: /Run diagnostic/ }).getAttribute('title'), 'Select a published model first')
   })
 
   it('invalidates an import preview when mode changes, then applies the selected mode', async () => {
@@ -2345,7 +2569,7 @@ describe('real React DOM: management pages', () => {
     assert.equal(button.textContent, '创建 / 更新')
     assert.equal(button.getAttribute('aria-busy'), null)
     assert.ok(await screen.findByRole('heading', { name: '同步预览' }))
-    assert.match(screen.getByText(/新增 \/ 移除 \/ 更新/).textContent, /1 \/ 0 \/ 1/)
+    assert.equal(screen.queryByText(/新增 \/ 移除 \/ 更新/), null, 'preview header no longer carries a micro summary line')
     const updatedEntry = screen.getByText(/^更新 \(1\)/).closest('details')
     assert.match(updatedEntry.textContent, /Alpha/)
     assert.ok(updatedEntry.textContent.includes('contextWindow: 1000 → 2000'))
@@ -2359,13 +2583,18 @@ describe('real React DOM: management pages', () => {
       { id: 'shared', name: 'Shared', route: 'responses', published: true, selected: true, preference: {} },
     ], notifications: Array.from({ length: 31 }, (_, index) => ({ id: `n${index}`, type: 'model', change: 'added', model: `m${index}`, at: Date.now() - index * 1000, read: index !== 0 })) }
     let state = shared
+    let holdState = false
+    let releaseState = null
     const diagnosed = []
     const { calls, management } = await mountDom({
       handler: (path, body) => {
         if (path === '/describe') return DESCRIBE
         if (path === '/usage') return usage()
         if (path === '/manage') {
-          if (body.action === 'state') return state
+          if (body.action === 'state') {
+            if (holdState) return new Promise((resolve) => { releaseState = () => resolve(state) })
+            return state
+          }
           if (body.action === 'diagnose') { diagnosed.push(body); return { ok: true, mode: body.mode, model: body.model, status: 200, ms: 42, detail: 'Received a valid diagnostic tool call; no tool was executed.' } }
           if (body.action === 'notifications-clear') { state = { ...state, notifications: [] }; return state }
           if (body.action === 'notifications-read') { state = { ...state, notifications: state.notifications.map((event) => ({ ...event, read: true })) }; return state }
@@ -2393,20 +2622,43 @@ describe('real React DOM: management pages', () => {
 
     await user.click(pageTab(/用量与提醒/))
     await screen.findByText('ada')
+    holdState = true
+    await user.click(screen.getByRole('button', { name: '刷新通知' }))
+    await waitFor(() => assert.equal(typeof releaseState, 'function'))
+    const busyRefresh = screen.getByRole('button', { name: '刷新通知' })
+    assert.equal(busyRefresh.getAttribute('aria-busy'), 'true')
+    assert.equal(busyRefresh.querySelectorAll('svg').length, 0, 'the refresh icon is replaced, not doubled, while busy')
+    assert.equal(busyRefresh.querySelectorAll('.ccg-spinner').length, 1)
+    await act(async () => { holdState = false; releaseState(); await settle() })
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: '刷新通知' }).getAttribute('aria-busy'), null))
     assert.equal(document.querySelectorAll('.ccg-notificationList li').length, 31, 'no silent 30-item truncation')
     assert.equal(screen.getByText('未读').textContent.trim(), '未读')
+    const readAll = screen.getByRole('button', { name: '全部已读' })
+    assert.equal(readAll.disabled, false)
+    await user.click(readAll)
+    await waitFor(() => assert.equal(state.notifications.every((event) => event.read === true), true))
+    await waitFor(() => assert.equal(readAll.disabled, true))
+    assert.equal(document.querySelector('.ccg-tabBadge'), null, 'the unread badge disappears after marking all notifications read')
     const clearCallsBefore = calls.filter((call) => call.body.action === 'notifications-clear').length
     await user.click(screen.getByRole('button', { name: '清空通知' }))
     assert.equal(calls.filter((call) => call.body.action === 'notifications-clear').length, clearCallsBefore, 'first click only asks for confirmation')
+    await waitFor(() => assert.equal(document.activeElement, screen.getByRole('button', { name: '确认清空' })), 'confirmation receives keyboard focus')
     assert.ok(screen.getByRole('button', { name: '确认清空' }))
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => assert.equal(document.activeElement, screen.getByRole('button', { name: '清空通知' })), 'Cancel restores focus to the clear trigger')
+    await user.click(screen.getByRole('button', { name: '清空通知' }))
+    await waitFor(() => assert.equal(document.activeElement, screen.getByRole('button', { name: '确认清空' })))
     await user.click(screen.getByRole('button', { name: '确认清空' }))
     await waitFor(() => assert.equal(calls.filter((call) => call.body.action === 'notifications-clear').length, clearCallsBefore + 1))
     await waitFor(() => assert.equal(document.querySelectorAll('.ccg-notificationList li').length, 0))
     assert.ok(screen.getByText(/暂无通知/))
+    await waitFor(() => assert.equal(document.activeElement, screen.getByRole('button', { name: '刷新通知' })), 'successful clear moves focus to the remaining refresh action')
     assert.equal(management.store.getSnapshot().data.notifications.length, 0)
+    assert.equal(screen.getByRole('button', { name: '全部已读' }).disabled, true)
+    assert.equal(screen.getByRole('button', { name: '清空通知' }).disabled, true)
   })
 
-  it('surfaces a manual refresh failure and recovers with a timestamp', async () => {
+  it('surfaces a manual refresh failure and recovers without adding a duplicate account timestamp', async () => {
     const user = userEvent.setup({ document: win.document })
     let fail = false
     const fixture = managementFixture()
@@ -2420,14 +2672,15 @@ describe('real React DOM: management pages', () => {
     await screen.findByText('已获取 43 个模型')
     await user.click(pageTab(/用量与提醒/))
     await screen.findByText('ada')
-    await screen.findByText(/^更新于 /)
     fail = true
     await user.click(screen.getByRole('button', { name: '刷新通知' }))
     assert.ok(await screen.findByText('刷新失败：state service down'))
     fail = false
     await user.click(screen.getByRole('button', { name: '刷新通知' }))
     await waitFor(() => assert.equal(screen.queryByText(/刷新失败/) === null, true))
-    assert.ok(screen.getByText(/^更新于 /))
+    assert.equal(screen.queryByText(/^更新于 /), null)
+    await user.click(pageTab('模型'))
+    assert.equal(screen.queryByText(/^更新于 /), null, 'management pages no longer render a floating update timestamp')
   })
 
   it('rejects integers outside the safe range locally and localizes the error', async () => {
@@ -2913,7 +3166,7 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.ok(host)
     assert.equal(host.getAttribute('data-ccg-host-update-state'), 'idle')
     assert.equal(host.querySelector('.ccg-updateVersion').textContent, 'v0.8.3')
-    assert.match(section.textContent, /通过 DSH 官方插件管理从 npm 检查并安装最新兼容版本/)
+    assert.doesNotMatch(section.textContent, /通过 DSH 官方插件管理从 npm 检查并安装最新兼容版本/)
     assert.equal(section.querySelectorAll('[data-ccg-update-release],[data-ccg-update-download],select').length, 0)
     assert.equal(screen.queryByRole('button', { name: '检查 npm 更新' }), null)
 
@@ -2979,16 +3232,21 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.match(host.textContent, /当前不是 npm Registry 安装/)
   })
 
-  it('shows ZDR status on the usage page, saves the global switch and edits model overrides with validation', async () => {
+  it('shows ZDR inside Settings → Access & privacy, saves the switch and edits model overrides with validation', async () => {
     const user = userEvent.setup({ document: win.document })
     let zdr = { enabled: false, exceptions: {}, status: 'off', capability: 'unknown' }
+    let rejectZdrSave = false
+    const zdrOptionCalls = () => calls.filter((call) => call.body?.action === 'options' && call.body.options.zdrModelExceptions !== undefined)
     const { calls } = await mountDom({
       handler: (path, body) => {
         if (path === '/describe') return { ...DESCRIBE, zdr: { enabled: zdr.enabled, exceptions: zdr.exceptions } }
         if (path === '/usage') return usage()
         if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, zdr }
         if (path === '/manage' && body.action === 'options') {
-          if (body.options.zdrModelExceptions !== undefined) zdr = { ...zdr, exceptions: body.options.zdrModelExceptions }
+          if (body.options.zdrModelExceptions !== undefined) {
+            if (rejectZdrSave) return refusal('host rejects ZDR exceptions')
+            zdr = { ...zdr, exceptions: body.options.zdrModelExceptions }
+          }
           if (body.options.zdrEnabled !== undefined) {
             zdr = { ...zdr, enabled: body.options.zdrEnabled, status: body.options.zdrEnabled ? 'on' : 'off' }
           }
@@ -3001,33 +3259,69 @@ describe('real React DOM: lazy, visible-only polling', () => {
     await user.click(pageTab('用量与提醒'))
     const section = document.querySelector('[data-ccg-section="zdr"]')
     assert.ok(section)
-    assert.equal(section.hidden, false)
-    let status = section.querySelector('[data-ccg-zdr-status]')
-    assert.equal(status.textContent, 'ZDR 已关闭')
-    await user.click(section.querySelector('details > summary'))
-    assert.match(section.textContent, /默认关闭。开启后请求会携带 x-cmd-zdr: 1；可能更贵，上游拒绝时不会自动去头重试/)
+    assert.equal(section.hidden, true, 'privacy leaves the usage page')
+    await user.click(pageTab('设置'))
+    await waitFor(() => assert.equal(section.hidden, false))
+    assert.match(section.textContent, /访问与隐私/)
+    const toggle = within(section).getByRole('switch', { name: '零数据保留（ZDR）' })
+    assert.equal(toggle.getAttribute('aria-checked'), 'false')
+    assert.match(section.textContent, /默认关闭。开启后请求携带 x-cmd-zdr；可能更贵，上游拒绝时不会自动重试/)
+    assert.equal(within(section).queryByRole('checkbox'), null)
 
-    await user.click(within(section).getByRole('checkbox', { name: /开启 ZDR/ }))
-    await waitFor(() => assert.equal(status.textContent, 'ZDR 已开启'))
+    await user.click(toggle)
+    await waitFor(() => assert.equal(toggle.getAttribute('aria-checked'), 'true'))
+    assert.equal(section.querySelector('[data-ccg-zdr-status]').getAttribute('data-ccg-zdr-status'), 'on')
     assert.deepEqual(calls.filter((call) => call.body?.action === 'options' && call.body.options.zdrEnabled !== undefined)
       .map((call) => call.body.options.zdrEnabled), [true])
 
-    await user.click(section.querySelector('[data-ccg-zdr-advanced] > summary'))
-    const editor = section.querySelector('[data-ccg-zdr-exceptions]')
+    const advanced = section.querySelector('[data-ccg-zdr-advanced]')
+    assert.equal(advanced.getAttribute('aria-expanded'), 'false')
+    await user.click(advanced)
+    assert.equal(advanced.getAttribute('aria-expanded'), 'true')
+    const editorWrap = section.querySelector('[data-ccg-zdr-editor]')
+    assert.ok(editorWrap.id, 'the expanded editor has an id for aria-controls')
+    assert.equal(advanced.getAttribute('aria-controls'), editorWrap.id)
+    const editor = await waitFor(() => {
+      const node = section.querySelector('[data-ccg-zdr-exceptions]')
+      assert.ok(node)
+      return node
+    })
     assert.equal(editor.value, '')
     await user.type(editor, 'vendor/model=on\nbad line')
     await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
     assert.ok(await within(section).findByRole('alert'))
     assert.match(within(section).getByRole('alert').textContent, /格式错误/)
-    assert.equal(calls.some((call) => call.body?.action === 'options' && call.body.options.zdrModelExceptions !== undefined), false,
-      'an invalid line never reaches the host')
+    assert.equal(zdrOptionCalls().length, 0, 'an invalid line never reaches the host')
+
+    await user.clear(editor)
+    await user.type(editor, 'vendor/model=on=off')
+    await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
+    assert.match((await within(section).findByRole('alert')).textContent, /格式错误/)
+    assert.equal(zdrOptionCalls().length, 0, 'an extra equals sign is not reinterpreted as part of the key')
+
+    await user.clear(editor)
+    await user.type(editor, 'vendor/model=on\nvendor/model=off')
+    await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
+    assert.match((await within(section).findByRole('alert')).textContent, /格式错误/)
+    assert.equal(zdrOptionCalls().length, 0, 'duplicate model keys are rejected instead of silently overwriting')
+
+    await user.clear(editor)
+    await user.type(editor, 'vendor/other=off')
+    rejectZdrSave = true
+    await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
+    const hostRefusal = await within(section).findByRole('alert')
+    assert.match(hostRefusal.textContent, /host rejects ZDR exceptions|保存失败/)
+    assert.equal(editor.value, 'vendor/other=off', 'the refused draft stays editable')
+    assert.equal(section.querySelector('[data-ccg-zdr-saved]'), null)
+    assert.equal(zdrOptionCalls().length, 1)
+    rejectZdrSave = false
 
     await user.clear(editor)
     await user.type(editor, 'vendor/model=on\nvendor/other=off')
     await user.click(within(section).getByRole('button', { name: '保存模型例外' }))
     await waitFor(() => assert.ok(section.querySelector('[data-ccg-zdr-saved]')))
-    assert.deepEqual(calls.filter((call) => call.body?.action === 'options' && call.body.options.zdrModelExceptions !== undefined)
-      .map((call) => call.body.options.zdrModelExceptions), [{ 'vendor/model': 'on', 'vendor/other': 'off' }])
+    assert.equal(zdrOptionCalls().length, 2)
+    assert.deepEqual(zdrOptionCalls().at(-1).body.options.zdrModelExceptions, { 'vendor/model': 'on', 'vendor/other': 'off' })
     assert.equal(editor.value, 'vendor/model=on\nvendor/other=off')
     assert.equal(within(section).getByRole('button', { name: '保存模型例外' }).disabled, true)
   })
@@ -3071,8 +3365,8 @@ describe('real React DOM: lazy, visible-only polling', () => {
     const section = document.querySelector('[data-ccg-section="goCompat"]')
     assert.ok(section)
     assert.equal(section.hidden, false)
-    assert.match(section.textContent, /官方只允许在 Command Code 自家的 CLI/)
-    assert.match(section.textContent, /可能随时失效，并可能导致账号受限或封禁/)
+    assert.doesNotMatch(section.textContent, /官方只允许在 Command Code 自家的 CLI/, 'settings keeps the consent prompt concise and puts detail in the consent dialog')
+    assert.doesNotMatch(section.textContent, /可能随时失效，并可能导致账号受限或封禁/)
     assert.equal(within(section).getByRole('button', { name: '同意并启用' }).disabled, true)
     const consent = within(section).getByRole('checkbox', { name: /我已知晓这是非官方兼容/ })
     assert.equal(consent.checked, false, 'consent is never pre-checked')
@@ -3082,7 +3376,8 @@ describe('real React DOM: lazy, visible-only polling', () => {
     await user.click(enable)
     await waitFor(() => assert.equal(section.querySelector('[data-ccg-go-status]').textContent, '实验兼容已启用'))
     assert.deepEqual(calls.filter((call) => call.op === 'enable').map((call) => call.accepted), [true])
-    assert.match(section.textContent, /host provider 路由已注册/)
+    assert.doesNotMatch(section.textContent, /host provider 路由已注册/)
+    assert.equal(section.querySelector('[data-ccg-go-status]').getAttribute('title'), 'host provider 路由已注册。')
 
     await user.click(within(section).getByRole('button', { name: '立即停用（Kill Switch）' }))
     await waitFor(() => assert.match(section.textContent, /Kill Switch 已开启/))
@@ -3143,7 +3438,7 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.equal(calls.filter((call) => call.op === 'status').length >= 1, true)
   })
 
-  it('adds a pooled account, stores its API key write-only, and enables multi-account routing', async () => {
+  it('auto-imports the current account, adds a backup from only its API key, and groups accounts by plan', async () => {
     const user = userEvent.setup({ document: win.document })
     const calls = []
     const secret = 'sk-pool-backup-never-echo'
@@ -3151,7 +3446,24 @@ describe('real React DOM: lazy, visible-only polling', () => {
     let enabled = false
     let registered = false
     let reason = 'disabled'
-    const poolView = () => ({ multiAccount: { enabled, registered, reason, routeId: 'commandcode-pool', accounts } })
+    let activePlan = 'go'
+    const poolView = () => ({
+      multiAccount: {
+        enabled, registered, reason, routeId: 'commandcode-pool', activePlan,
+        currentAccountId: accounts.find((account) => account.current === true)?.id ?? null, accounts,
+      },
+    })
+    const backupUsage = {
+      account: { userName: 'backup-user' },
+      plan: { name: 'GOAT', tier: 'goat', tierKnown: true, activePlanKnown: true },
+      credits: {
+        monthlyCredits: 40, purchasedCredits: 0, freeCredits: 0,
+        fiveHour: { used: 2, cap: 14, usedKnown: true, capKnown: true, remaining: 12, resetAt: Date.now() + 600000 },
+        weekly: { used: 10, cap: 35, usedKnown: true, capKnown: true, remaining: 25, resetAt: Date.now() + 3600000 },
+      },
+      monthly: { known: true, used: 30, remaining: 40, usedPercent: 42.86, cap: 70 },
+      fetchedAt: new Date().toISOString(),
+    }
     await mountDom({
       handler: (path, body) => {
         if (path === '/describe') return DESCRIBE
@@ -3159,19 +3471,38 @@ describe('real React DOM: lazy, visible-only polling', () => {
         if (path === '/manage' && body.action === 'state') return EMPTY_STATE
         if (path === '/manage' && body.action === 'account-pool') {
           calls.push(body)
-          if (body.op === 'set-enabled') {
-            enabled = body.enabled === true
-            registered = enabled && accounts.length > 0
-            reason = enabled ? (registered ? 'active' : 'no-accounts') : 'disabled'
-          } else if (body.op === 'save-credential') {
+          if (body.op === 'usage' || body.op === 'status') {
             return poolView()
-          } else if (body.op === 'add') {
+          } else if (body.op === 'import-current') {
+            if (!accounts.some((account) => account.credentialRef === 'COMMANDCODE_API_KEY')) {
+              accounts = [{
+                id: 'primary', label: 'Current', credentialRef: 'COMMANDCODE_API_KEY',
+                priority: 0, enabled: true, modelRules: '*', status: { state: 'ready' },
+                accountPlan: 'go', current: true,
+                usage: {
+                  account: { userName: 'current-user' },
+                  plan: { name: 'Go', tier: 'go', tierKnown: true, activePlanKnown: true },
+                  credits: {
+                    monthlyCredits: 10, purchasedCredits: 0, freeCredits: 0,
+                    fiveHour: { used: 0.1, cap: 3, usedKnown: true, capKnown: true, remaining: 2.9, resetAt: Date.now() + 600000 },
+                    weekly: { used: 0.2, cap: 6, usedKnown: true, capKnown: true, remaining: 5.8, resetAt: Date.now() + 3600000 },
+                  },
+                  monthly: { known: true, used: 1, remaining: 9, usedPercent: 10, cap: 10 },
+                },
+              }]
+              enabled = true
+              registered = true
+              reason = 'active'
+            }
+          } else if (body.op === 'add-account') {
             accounts = [...accounts, {
-              id: body.account.id, label: body.account.label, credentialRef: body.account.credentialRef,
-              priority: 0, enabled: true, modelRules: body.account.modelRules, status: { state: 'ready' },
+              id: 'backup-1', label: 'Plocr', credentialRef: 'COMMANDCODE_ACCOUNT_1_API_KEY',
+              priority: 1, enabled: true, modelRules: '*', status: { state: 'ready' },
+              accountPlan: 'goat', current: false, usage: backupUsage,
             }]
-            registered = enabled === true
-            reason = enabled ? (registered ? 'active' : 'no-accounts') : 'disabled'
+            enabled = true
+            registered = true
+            reason = 'active'
           }
           return poolView()
         }
@@ -3185,28 +3516,154 @@ describe('real React DOM: lazy, visible-only polling', () => {
       assert.ok(node)
       return node
     })
-    await waitFor(() => assert.ok(section.querySelector('[data-ccg-account-pool-state]')))
     await user.click(section.querySelector('details > summary'))
-    await user.click(within(section).getByRole('button', { name: '启用多账户' }))
-    await waitFor(() => assert.equal(calls.some((call) => call.op === 'set-enabled' && call.enabled === true), true))
-    const field = (name) => section.querySelector(`[data-ccg-account-input="${name}"]`)
-    await user.click(within(section).getByRole('button', { name: '添加当前账号' }))
     await waitFor(() => assert.ok(section.querySelector('[data-ccg-account-id="primary"]')))
-    await user.type(field('label'), 'Backup')
+    const field = (name) => section.querySelector(`[data-ccg-account-input="${name}"]`)
     await user.type(field('apiKey'), secret)
     await user.click(section.querySelector('[data-ccg-account-add]'))
-    await waitFor(() => assert.ok(section.querySelector('[data-ccg-account-id="backup-2"]')))
-    const ops = calls.map((call) => call.op)
-    assert.equal(ops.includes('save-credential'), true)
-    assert.ok(ops.indexOf('save-credential') < ops.lastIndexOf('add'), 'the secret is stored before the backup account is added')
-    assert.equal(calls.find((call) => call.op === 'save-credential').credentialRef, 'COMMANDCODE_ACCOUNT_2_API_KEY')
-    assert.equal(calls.find((call) => call.op === 'save-credential').apiKey, secret)
-    const backupAdd = calls.find((call) => call.op === 'add' && call.account.credentialRef === 'COMMANDCODE_ACCOUNT_2_API_KEY')
-    assert.equal(backupAdd.account.id, 'backup-2')
-    assert.equal(backupAdd.account.label, 'Backup')
-    assert.equal(backupAdd.account.modelRules, '*')
+    await waitFor(() => assert.ok(section.querySelector('[data-ccg-account-id="backup-1"]')))
+    const backupAdd = calls.find((call) => call.op === 'add-account')
+    assert.equal(backupAdd.apiKey, secret)
+    assert.equal('account' in backupAdd, false, 'the UI sends only the API key')
+    assert.equal(calls.some((call) => call.op === 'save-credential'), false)
+    assert.equal(calls.some((call) => call.op === 'set-enabled'), false, 'no separate enable step is required')
+    assert.equal(calls.some((call) => call.op === 'add'), false, 'no separate add-current step is required')
+    assert.equal(calls.filter((call) => call.op === 'import-current').length >= 1, true)
     assert.equal(section.textContent.includes(secret), false, 'the write-only key never returns to the DOM')
     assert.equal(field('apiKey').value, '')
+    assert.equal(section.querySelector('[data-ccg-account-input="label"]'), null)
+    assert.ok(section.querySelector('[data-ccg-account-group="go"]'))
+    assert.ok(section.querySelector('[data-ccg-account-group="goat"]'))
+    assert.ok(section.querySelector('[data-ccg-account-id="primary"] [data-ccg-account-current]'))
+    const backupRow = section.querySelector('[data-ccg-account-id="backup-1"]')
+    assert.equal(backupRow.querySelector('[data-ccg-account-current]'), null)
+    assert.match(backupRow.textContent, /GOAT/)
+    assert.match(backupRow.textContent, /backup-user/)
+    assert.ok(backupRow.querySelector('[data-ccg-account-quota="fiveHour"]'))
+    assert.ok(backupRow.querySelector('[data-ccg-account-quota="weekly"]'))
+    assert.ok(backupRow.querySelector('[data-ccg-account-quota="monthly"]'))
+  })
+
+  it('groups accounts by plan in the top multi-account selector and switches groups without summing quotas', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const calls = []
+    let activePlan = 'go'
+    let currentId = 'primary'
+    const accountUsage = (userName, credits, percentage) => ({
+      account: { userName },
+      plan: { name: 'Go', tier: 'go', tierKnown: true, activePlanKnown: true },
+      credits: {
+        monthlyCredits: credits,
+        fiveHour: { used: 1, cap: 10, usedKnown: true, capKnown: true, remaining: 9 },
+        weekly: { used: 1, cap: 10, usedKnown: true, capKnown: true, remaining: 9 },
+      },
+      monthly: { known: true, used: percentage, usedPercent: percentage, remaining: 100 - percentage, cap: 100 },
+    })
+    const baseAccounts = [
+      {
+        id: 'primary', label: 'Primary', credentialRef: 'COMMANDCODE_API_KEY', priority: 0,
+        enabled: true, modelRules: '*', status: { state: 'ready' }, accountPlan: 'go',
+        usage: accountUsage('primary-user', 10, 10),
+      },
+      {
+        id: 'plocr', label: 'Plocr', credentialRef: 'COMMANDCODE_ACCOUNT_1_API_KEY', priority: 1,
+        enabled: true, modelRules: '*', status: { state: 'ready' }, accountPlan: 'goat',
+        usage: {
+          ...accountUsage('plocr-user', 40, 50),
+          plan: { name: 'GOAT', tier: 'goat', tierKnown: true, activePlanKnown: true },
+        },
+      },
+    ]
+    const poolView = () => ({
+      multiAccount: {
+        enabled: true, registered: true, reason: 'active', routeId: 'commandcode-pool',
+        activePlan, currentAccountId: currentId,
+        accounts: baseAccounts.map((account) => ({ ...account, current: account.id === currentId })),
+      },
+    })
+    await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        if (path === '/manage' && body.action === 'account-pool') {
+          calls.push(body)
+          if (body.op === 'select') {
+            currentId = body.id
+            activePlan = body.id === 'plocr' ? 'goat' : 'go'
+            const result = poolView()
+            result.multiAccount.modelSwitch = { from: 'vendor/missing', to: 'vendor/b', changed: true }
+            return result
+          }
+          return poolView()
+        }
+        return {}
+      },
+    })
+    const trigger = await screen.findByText('多账户 · Primary')
+    const callsBeforeOpen = calls.length
+    await user.click(trigger.closest('summary'))
+    const details = document.querySelector('[data-ccg-account-selector]')
+    await waitFor(() => assert.equal(details.open, true))
+    assert.equal(calls.length, callsBeforeOpen, 'opening the account selector does not start a refresh')
+    const menu = await waitFor(() => {
+      const node = document.querySelector('.ccg-accountSwitchMenu')
+      assert.ok(node)
+      return node
+    })
+    assert.ok(menu.querySelector('[data-ccg-account-group="go"]'))
+    assert.ok(menu.querySelector('[data-ccg-account-select="primary"]'))
+    assert.ok(menu.querySelector('[data-ccg-account-select="plocr"]'))
+    const primaryItem = menu.querySelector('[data-ccg-account-select="primary"]')
+    const goatItem = menu.querySelector('[data-ccg-account-select="plocr"]')
+    assert.match(primaryItem.textContent, /10%/)
+    assert.match(goatItem.textContent, /50%/)
+    assert.doesNotMatch(goatItem.textContent, /60%/, 'the selector shows per-account quota, not a sum')
+    await user.click(document.querySelector('.ccg-consoleTitle'))
+    await waitFor(() => assert.equal(details.open, false), 'clicking outside closes the account selector')
+    await user.click(trigger.closest('summary'))
+    await waitFor(() => assert.equal(details.open, true))
+    await user.keyboard('{Escape}')
+    await waitFor(() => assert.equal(details.open, false), 'Escape closes the account selector')
+    assert.equal(document.activeElement, trigger.closest('summary'))
+    await user.click(trigger.closest('summary'))
+    await waitFor(() => assert.equal(details.open, true))
+    await waitFor(() => assert.equal(goatItem.disabled, false))
+    await user.click(goatItem)
+    await waitFor(() => assert.equal(calls.some((call) => call.op === 'select' && call.id === 'plocr'), true))
+    await waitFor(() => assert.ok(screen.getByText(/当前账号：Plocr · GOAT/)))
+    assert.match(screen.getByText(/当前账号：Plocr · GOAT/).textContent, /模型已切到 vendor\/b/)
+    await screen.findByText('多账户 · Plocr')
+  })
+
+  it('marks the page for duplicate-provider hiding only while the host reports pooled routing active', async () => {
+    let active = true
+    const mounted = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') {
+          return {
+            ...DESCRIBE,
+            multiAccount: { enabled: active, registered: active, active },
+          }
+        }
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+        if (path === '/manage' && body.action === 'account-pool') {
+          return {
+            multiAccount: {
+              enabled: active, registered: active, reason: active ? 'active' : 'disabled',
+              activePlan: 'go', accounts: [], currentAccountId: null,
+            },
+          }
+        }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await waitFor(() => assert.equal(document.body.classList.contains('ccg-multi-account-active'), true))
+    active = false
+    await mounted.actions.refreshStatus()
+    await waitFor(() => assert.equal(document.body.classList.contains('ccg-multi-account-active'), false))
   })
 
   it('shows the current peak/off-peak pricing window and countdown on the overview', async () => {
@@ -3238,9 +3695,9 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.equal(strip.getAttribute('data-ccg-peak-status'), 'peak')
     assert.match(strip.textContent, /峰谷价格/)
     assert.match(strip.textContent, /当前高峰价/)
-    assert.match(strip.textContent, /高峰时段：\d{2}:\d{2}–\d{2}:\d{2} & \d{2}:\d{2}–\d{2}:\d{2}/)
-    assert.match(strip.textContent, /本地时间/)
-    assert.doesNotMatch(strip.textContent, /01–04 & 06–10 UTC, Mon–Fri/)
+    assert.match(strip.getAttribute('title'), /高峰时段：\d{2}:\d{2}–\d{2}:\d{2} & \d{2}:\d{2}–\d{2}:\d{2}/)
+    assert.match(strip.getAttribute('title'), /本地时间/)
+    assert.doesNotMatch(strip.getAttribute('title'), /01–04 & 06–10 UTC, Mon–Fri/)
     assert.match(strip.textContent, /距离恢复非高峰价约/)
   })
 
@@ -3283,14 +3740,11 @@ describe('real React DOM: lazy, visible-only polling', () => {
     assert.match(mini.getAttribute('title'), /本地时间/)
   })
 
-  it('applies search replacement, dashboard style, quota visibility, and feature toggles from onboarding', async () => {
+  it('replaces the shared DSH search provider from Settings and disables unavailable providers', async () => {
     const user = userEvent.setup({ document: win.document })
     const fresh = {
-      value: {
-        plan: 'goat', webSearch: false, autoSync: false, enableUsageTool: false,
-        showSidebarQuota: true, showComposerQuota: true, dashboardStyle: 'terminal', onboardingCompleted: false,
-      },
-      user: { onboardingCompleted: false }, base: {}, revision: 1,
+      value: { plan: 'goat', webSearch: false, autoSync: false, enableUsageTool: true, onboardingCompleted: true },
+      user: {}, base: {}, revision: 1,
     }
     const calls = []
     let status = {
@@ -3299,9 +3753,10 @@ describe('real React DOM: lazy, visible-only polling', () => {
       providers: [
         { id: 'commandcode', title: 'Command Code', available: false },
         { id: 'deepseek-search-api', title: 'DeepSeek Search API', available: true },
+        { id: 'deepseek-official', title: 'DeepSeek official', available: false },
       ],
     }
-    const { context } = await mountDom({
+    await mountDom({
       acceptWrites: true, scopeValue: fresh,
       handler: (path, body) => {
         if (path === '/describe') return DESCRIBE
@@ -3321,45 +3776,32 @@ describe('real React DOM: lazy, visible-only polling', () => {
       },
     })
     await screen.findByText('ada')
-    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    for (let step = 1; step <= 3; step += 1) {
-      await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-      await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step)))
-    }
-    assert.ok(within(dialog).getByRole('heading', { name: '个性化与功能设置' }))
-    assert.equal(dialog.querySelectorAll('.ccg-stylePreview').length, 3, 'style choices keep their visual previews')
-    const select = within(dialog).getByRole('combobox', { name: '搜索提供方' })
+    assert.equal(screen.queryByRole('dialog'), null, 'settings work no longer depends on completing the guide')
+    await user.click(pageTab('设置'))
+    const section = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-section="search"]')
+      assert.ok(node)
+      return node
+    })
+    const select = within(section).getByRole('combobox', { name: '搜索提供方' })
     await waitFor(() => assert.equal(select.disabled, false))
     assert.equal(within(select).getByRole('option', { name: 'Command Code 搜索' }).disabled, false)
     assert.equal(within(select).getByRole('option', { name: 'DeepSeek Search API' }).disabled, false)
+    assert.equal(within(select).getByRole('option', { name: /DeepSeek 服务端搜索.*不可用/ }).disabled, true)
     await user.selectOptions(select, 'deepseek-search-api')
     await waitFor(() => assert.equal(calls.some((call) => call.op === 'set-provider' && call.provider === 'deepseek-search-api'), true))
-    await waitFor(() => assert.ok(within(dialog).getByText('已更新。')))
+    await waitFor(() => assert.ok(within(section).getByText('已更新。')))
     assert.equal(calls.some((call) => call.op === 'status'), true)
-
-    const gauge = dialog.querySelector('[data-ccg-style-option="gauge"]')
-    assert.ok(gauge)
-    await user.click(gauge)
-    await waitFor(() => assert.equal(context.scopeValue.value.dashboardStyle, 'gauge'))
-
-    const sidebarSwitch = within(dialog.querySelector('[data-ccg-sidebar-quota-pref]')).getByRole('switch')
-    await user.click(sidebarSwitch)
-    await waitFor(() => assert.equal(context.scopeValue.value.showSidebarQuota, false))
-
-    await user.click(within(dialog).getByRole('checkbox', { name: '自动创建与同步' }))
-    await waitFor(() => assert.equal(context.scopeValue.value.autoSync, true))
-    await user.click(within(dialog).getByRole('checkbox', { name: '对话中查询套餐与额度' }))
-    await waitFor(() => assert.equal(context.scopeValue.value.enableUsageTool, true))
   })
 
-  it('allows selecting Command Code search on the Go route when the user enables it', async () => {
+  it('allows selecting Command Code search from Settings on the Go route when enabled', async () => {
     const user = userEvent.setup({ document: win.document })
     const fresh = {
       value: {
         plan: 'go', webSearch: true, autoSync: true, enableUsageTool: true,
-        showSidebarQuota: true, showComposerQuota: true, dashboardStyle: 'terminal', onboardingCompleted: false,
+        showSidebarQuota: true, showComposerQuota: true, dashboardStyle: 'terminal', onboardingCompleted: true,
       },
-      user: { onboardingCompleted: false }, base: {}, revision: 1,
+      user: {}, base: {}, revision: 1,
     }
     const calls = []
     await mountDom({
@@ -3385,16 +3827,17 @@ describe('real React DOM: lazy, visible-only polling', () => {
       },
     })
     await screen.findByText('ada')
-    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    for (let step = 1; step <= 3; step += 1) {
-      await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-      await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step)))
-    }
-    const select = within(dialog).getByRole('combobox', { name: '搜索提供方' })
+    await user.click(pageTab('设置'))
+    const section = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-section="search"]')
+      assert.ok(node)
+      return node
+    })
+    const select = within(section).getByRole('combobox', { name: '搜索提供方' })
     await waitFor(() => assert.equal(select.disabled, false))
     const option = within(select).getByRole('option', { name: 'Command Code 搜索' })
     assert.equal(option.disabled, false)
-    assert.doesNotMatch(dialog.textContent, /Go 不可用|Go 路由不能使用/)
+    assert.doesNotMatch(section.textContent, /Go 不可用|Go 路由不能使用/)
     await user.selectOptions(select, 'commandcode')
     await waitFor(() => assert.equal(calls.some((call) => call.op === 'set-provider' && call.provider === 'commandcode'), true))
   })
@@ -3424,8 +3867,10 @@ describe('real React DOM: lazy, visible-only polling', () => {
     await screen.findByText('ada')
     await user.click(pageTab('设置'))
     assert.ok(screen.getByRole('switch', { name: '用本账户密钥联网搜索' }))
-    assert.ok(screen.getByRole('switch', { name: '自动创建与同步' }))
-    assert.match(screen.getByText('按间隔刷新 Go 状态与价格；关闭后仅手动更新。').textContent, /Go 状态与价格/)
+    const autoSync = screen.getByRole('switch', { name: '自动创建与同步' })
+    assert.equal(autoSync.getAttribute('aria-describedby'), null)
+    assert.match(autoSync.getAttribute('title'), /按间隔刷新 Go 状态与价格；关闭后仅手动更新。/)
+    assert.equal(screen.queryByText('按间隔刷新 Go 状态与价格；关闭后仅手动更新。'), null)
     assert.equal(screen.queryByRole('switch', { name: '新模型默认启用' }), null)
     assert.equal(screen.queryByRole('switch', { name: '网络瞬断自动重试' }), null)
     assert.equal(screen.queryByRole('switch', { name: '提供 Low / Medium / High / Max 档位' }), null)
@@ -3490,8 +3935,8 @@ describe('real React DOM: lazy, visible-only polling', () => {
   it('asks for a restart instead of showing a raw unknown action when the host is older than the client', async () => {
     const user = userEvent.setup({ document: win.document })
     const fresh = {
-      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: false },
-      user: { onboardingCompleted: false }, base: {}, revision: 1,
+      value: { plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true, onboardingCompleted: true },
+      user: {}, base: {}, revision: 1,
     }
     await mountDom({
       scopeValue: fresh,
@@ -3504,13 +3949,207 @@ describe('real React DOM: lazy, visible-only polling', () => {
       },
     })
     await screen.findByText('ada')
-    const dialog = await screen.findByRole('dialog', { name: '欢迎使用 Command Code for DSH' })
-    for (let step = 1; step <= 3; step += 1) {
-      await user.click(within(dialog).getByRole('button', { name: '下一步' }))
-      await waitFor(() => assert.equal(document.querySelector('[data-ccg-onboarding]').getAttribute('data-ccg-onboarding-step'), String(step)))
-    }
-    assert.match(dialog.textContent, /当前 DSH 宿主尚未加载最新插件，请重启 DSH 后再试/)
-    assert.doesNotMatch(dialog.textContent, /unknown management action/)
+    await user.click(pageTab('设置'))
+    const section = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-section="search"]')
+      assert.ok(node)
+      return node
+    })
+    const alert = await within(section).findByRole('alert')
+    assert.match(alert.textContent, /当前 DSH 宿主尚未加载最新插件，请重启 DSH 后再试/)
+    assert.doesNotMatch(section.textContent, /unknown management action/)
   })
 
+})
+
+describe('real React DOM: settings redesign', () => {
+  it('renders interval and reasoning choices as radio bars, supports roving focus and saves the selection', async () => {
+    const user = userEvent.setup({ document: win.document })
+    const fresh = {
+      value: {
+        plan: 'goat', webSearch: false, autoSync: true, enableUsageTool: true,
+        autoSyncIntervalMs: 15 * 60 * 1000, defaultReasoningEffort: 'medium', onboardingCompleted: true,
+      },
+      user: {}, base: {}, revision: 1,
+    }
+    const { context } = await mountDom({ acceptWrites: true, scopeValue: fresh })
+    await screen.findByText('ada')
+    await user.click(pageTab('设置'))
+    const intervalGroup = screen.getByRole('radiogroup', { name: '同步间隔' })
+    let radios = within(intervalGroup).getAllByRole('radio')
+    assert.deepEqual(radios.map((radio) => radio.textContent), ['1h', '3h', '6h', '12h', '24h', '15m'])
+    assert.equal(within(intervalGroup).getByRole('radio', { name: '15m' }).getAttribute('aria-checked'), 'true')
+    assert.equal(within(intervalGroup).getByRole('radio', { name: '15m' }).getAttribute('tabindex'), '0')
+    assert.equal(within(intervalGroup).getByRole('radio', { name: '6h' }).getAttribute('tabindex'), '-1')
+    assert.equal(screen.queryByRole('combobox', { name: '同步间隔' }), null)
+    radios.at(-1).focus()
+    await user.keyboard('{Home}')
+    await waitFor(() => assert.equal(within(intervalGroup).getAllByRole('radio')[0].getAttribute('aria-checked'), 'true'))
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => assert.equal(within(intervalGroup).getAllByRole('radio')[1].getAttribute('aria-checked'), 'true'))
+    assert.equal(document.activeElement === within(intervalGroup).getAllByRole('radio')[1], true, 'focus follows the bar selection')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.autoSyncIntervalMs, 3 * 60 * 60 * 1000))
+
+    const reasoningGroup = screen.getByRole('radiogroup', { name: '默认思考强度' })
+    assert.deepEqual(within(reasoningGroup).getAllByRole('radio').map((radio) => radio.textContent), ['自动', '关闭', '低', '中', '高', '最高'])
+    assert.equal(within(reasoningGroup).getByRole('radio', { name: '中' }).getAttribute('aria-checked'), 'true')
+    assert.equal(within(reasoningGroup).getByRole('radio', { name: '中' }).getAttribute('tabindex'), '0')
+    assert.equal(screen.queryByRole('combobox', { name: '默认思考强度' }), null)
+    await user.click(within(reasoningGroup).getByRole('radio', { name: '最高' }))
+    await waitFor(() => assert.equal(within(reasoningGroup).getByRole('radio', { name: '最高' }).getAttribute('aria-checked'), 'true'))
+    await user.keyboard('{ArrowLeft}')
+    await waitFor(() => assert.equal(within(reasoningGroup).getByRole('radio', { name: '高' }).getAttribute('aria-checked'), 'true'))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => assert.equal(context.scopeValue.value.defaultReasoningEffort, 'high'))
+  })
+
+  it('renders boolean alert and context switches as switches rather than checkboxes', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let state = structuredClone(EMPTY_STATE)
+    const { calls } = await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return state
+        if (path === '/manage' && body.action === 'options') {
+          const { recoverUpstreamOverflow, ...rest } = body.options
+          state = {
+            ...state, ...rest,
+            ...(recoverUpstreamOverflow === undefined ? {} : {
+              contextOptions: { ...state.contextOptions, recoverUpstreamOverflow },
+            }),
+          }
+          return state
+        }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('用量与提醒'))
+    const alerts = document.querySelector('[data-ccg-section="alerts"]')
+    assert.match(alerts.textContent, /通知与提醒/)
+    assert.ok(alerts.querySelector('.ccg-noticeGrid'))
+    assert.ok(alerts.querySelector('.ccg-noticeEmpty'))
+    assert.equal(alerts.querySelector('details'), null, 'reminder rules are no longer hidden inside a fold')
+    let alertSwitch = await within(alerts).findByRole('switch', { name: '额度提醒' })
+    assert.equal(alertSwitch.getAttribute('aria-checked'), 'false')
+    assert.equal(within(alerts).queryByRole('checkbox', { name: '额度提醒' }), null)
+    await user.click(alertSwitch)
+    await waitFor(() => assert.equal(alertSwitch.getAttribute('aria-checked'), 'true'))
+    assert.ok(calls.some((call) => call.body?.action === 'options' && call.body.options.alertThresholds?.enabled === true))
+    const notifySwitch = within(alerts).getByRole('switch', { name: '模型变化' })
+    assert.equal(notifySwitch.getAttribute('aria-checked'), 'true')
+    await user.click(notifySwitch)
+    await waitFor(() => assert.equal(notifySwitch.getAttribute('aria-checked'), 'false'))
+    assert.ok(calls.some((call) => call.body?.action === 'options' && call.body.options.modelChangeNotifications === false))
+
+    const numberFields = [...alerts.querySelectorAll('.ccg-numberField')]
+    assert.equal(numberFields.length, 3)
+    assert.match(numberFields[0].querySelector('.ccg-numberUnit')?.textContent ?? '', /^%$/)
+    assert.match(numberFields[1].querySelector('.ccg-numberUnit')?.textContent ?? '', /^%$/)
+    assert.equal(numberFields[2].querySelector('.ccg-numberUnit')?.textContent, '积分')
+    const fiveHourInput = within(numberFields[0]).getByRole('spinbutton')
+    const optionsBefore = calls.filter((call) => call.body?.action === 'options' && call.body.options.alertThresholds !== undefined).length
+    await user.clear(fiveHourInput)
+    await user.type(fiveHourInput, '101')
+    await user.tab()
+    assert.equal(fiveHourInput.getAttribute('aria-invalid'), 'true')
+    assert.match(within(numberFields[0]).getByRole('alert').textContent, /不能大于 100/)
+    assert.equal(calls.filter((call) => call.body?.action === 'options' && call.body.options.alertThresholds !== undefined).length, optionsBefore,
+      'a threshold above 100 never reaches the host')
+    await user.clear(fiveHourInput)
+    await user.type(fiveHourInput, '65')
+    await user.tab()
+    await waitFor(() => assert.equal(calls.some((call) => call.body?.action === 'options' && call.body.options.alertThresholds?.fiveHourPercent === 65), true))
+    await waitFor(() => {
+      assert.equal(fiveHourInput.value, '65')
+      assert.equal(fiveHourInput.getAttribute('aria-invalid'), null)
+      assert.equal(within(numberFields[0]).queryByRole('alert'), null)
+    })
+
+    await user.click(pageTab('设置'))
+    const context = document.querySelector('[data-ccg-section="context"]')
+    await user.click(context.querySelector('details > summary'))
+    const protectionSwitch = await within(context).findByRole('switch', { name: '启用网关超限恢复' })
+    assert.equal(protectionSwitch.getAttribute('aria-checked'), 'true')
+    assert.equal(within(context).queryByRole('checkbox', { name: '启用网关超限恢复' }), null)
+    await user.click(protectionSwitch)
+    await waitFor(() => assert.equal(protectionSwitch.getAttribute('aria-checked'), 'false'))
+    assert.ok(calls.some((call) => call.body?.action === 'options' && call.body.options.recoverUpstreamOverflow === false))
+  })
+
+  it('edits the official shared auxiliary model in Settings and preserves a current provider outside the generated route', async () => {
+    const user = userEvent.setup({ document: win.document })
+    let status = {
+      available: true, writable: true, reasoningEffort: 'medium',
+      current: { provider: 'deepseek-official', model: 'deepseek/deepseek-v4.1-flash' },
+      provider: 'commandcode-goat-autosync',
+      models: [{ id: 'alpha/model', name: 'Alpha' }, { id: 'beta/model', name: 'Beta' }],
+    }
+    const setCalls = []
+    await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'auxiliary-model') {
+          if (body.op === 'status') return status
+          if (body.op === 'set') {
+            setCalls.push(structuredClone(body.model))
+            status = { ...status, current: body.model }
+            return status
+          }
+        }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('设置'))
+    const section = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-section="auxiliary"]')
+      assert.ok(node)
+      return node
+    })
+    const select = await within(section).findByRole('combobox', { name: '默认辅助模型' })
+    await waitFor(() => assert.equal(select.disabled, false))
+    assert.deepEqual(within(select).getAllByRole('option').map((option) => option.textContent), [
+      '自动（官方顺序）',
+      'Alpha · commandcode-goat-autosync',
+      'Beta · commandcode-goat-autosync',
+      'deepseek/deepseek-v4.1-flash · deepseek-official',
+    ])
+    assert.equal(select.value, 'deepseek-official\u0001deepseek/deepseek-v4.1-flash')
+
+    await user.selectOptions(select, 'automatic')
+    await waitFor(() => assert.deepEqual(setCalls, ['automatic']))
+    await waitFor(() => assert.equal(select.value, 'automatic'))
+    await waitFor(() => assert.ok(within(section).getByText('辅助模型已更新。')))
+
+    await user.selectOptions(select, within(select).getByRole('option', { name: 'Beta · commandcode-goat-autosync' }))
+    await waitFor(() => assert.deepEqual(setCalls.at(-1), { provider: 'commandcode-goat-autosync', model: 'beta/model' }))
+    await waitFor(() => assert.equal(select.value, 'commandcode-goat-autosync\u0001beta/model'))
+    assert.equal(status.reasoningEffort, 'medium', 'editing the model leaves DSH reasoning effort untouched')
+  })
+
+  it('shows the auxiliary model card as unavailable when the host has no official auxiliary-model row', async () => {
+    const user = userEvent.setup({ document: win.document })
+    await mountDom({
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'auxiliary-model') return { available: false, reason: 'unavailable' }
+        return {}
+      },
+    })
+    await screen.findByText('ada')
+    await user.click(pageTab('设置'))
+    const section = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-section="auxiliary"]')
+      assert.ok(node)
+      return node
+    })
+    await waitFor(() => assert.ok(section.querySelector('[data-ccg-auxiliary-model="unavailable"]')))
+    assert.match(section.textContent, /当前 DSH 宿主没有提供可修改的辅助模型设置/)
+    assert.equal(within(section).queryByRole('combobox', { name: '默认辅助模型' }), null)
+  })
 })

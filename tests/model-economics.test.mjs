@@ -102,6 +102,8 @@ describe('Command Code model economics', () => {
     assert.ok(Math.abs(offpeak.peakMultiplier - 0.552) < 1e-12)
     assert.equal(offpeak.isPeak, false)
     assert.equal(offpeak.peakKnown, true)
+    const goOffpeak = quotaBurnRate(pricing, { monthlyValue: modelPlanValue('go', undefined, entry.name), at: MONDAY_OFFPEAK })
+    assert.ok(Math.abs(goOffpeak.multiplier - 2.76) < 1e-12, 'Go has its own official monthly credits table and quota rate')
     const peak = quotaBurnRate(pricing, { monthlyValue: 100, at: MONDAY_PEAK })
     assert.ok(Math.abs(peak.multiplier - 0.552) < 1e-12, 'current burn rate follows the active peak')
     assert.ok(Math.abs(peak.baseMultiplier - 0.276) < 1e-12, 'off-peak remains the stable cheapness comparison')
@@ -139,6 +141,8 @@ describe('Command Code model economics', () => {
   })
 
   it('reads each model monthly allowance from the dated official plan tables', () => {
+    assert.equal(modelPlanValue('go', undefined, 'DeepSeek V4.1 Flash 1214 (latest)'), 10)
+    assert.equal(modelPlanValue('go', undefined, 'Not a listed Go model'), 6)
     assert.equal(modelPlanValue('goat', undefined, 'DeepSeek V4.1 Flash 1214 (latest)'), 100)
     assert.equal(modelPlanValue('pro', undefined, 'DeepSeek V4.1 Flash 1214 (latest)'), 110)
     assert.equal(modelPlanValue('max', { monthly: 300 }, 'DeepSeek V4.1 Flash 1214 (latest)'), 300)

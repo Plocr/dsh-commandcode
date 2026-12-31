@@ -11,22 +11,20 @@
      */
     function Row(props) {
       const overridden = props.overridden === true
-      const hintId = props.id === undefined ? undefined : `${props.id}-hint`
       return h('div', { className: 'ccg-field' },
         h('div', { className: 'ccg-fieldHead' },
           // A real `<label for>` where the caller gave the control an id, as the
           // shell's own settings fields do: a sibling span leaves the input with
           // no accessible name at all, and "edit text, blank" is what a screen
           // reader then announces for every field in this section.
-          props.id === undefined
+          props.id === undefined || props.group === true
             ? h('span', { className: 'ccg-fieldLabel' }, props.label)
             : h('label', { className: 'ccg-fieldLabel', htmlFor: props.id }, props.label),
           overridden ? h(Tag, { tone: 'neutral' }, props.t.overridden) : null,
           overridden
             ? h('button', { type: 'button', className: 'ccg-fieldReset', disabled: props.disabled === true, onClick: props.onReset }, props.t.reset)
             : null),
-        h('div', { className: 'ccg-fieldControl' }, props.children),
-        props.hint === undefined ? null : h('p', { className: 'ccg-fieldHint', id: hintId }, props.hint))
+        h('div', { className: 'ccg-fieldControl' }, props.children))
     }
 
     /**
@@ -393,19 +391,23 @@
         className: 'ccg-card', 'data-ccg-usage': true,
         'aria-busy': busy ? 'true' : undefined,
       },
-        h('div', { className: 'ccg-cardHead' },
-          h(cardHeading, { className: 'ccg-cardTitle' }, t.usage),
-          fetchedKnown ? h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)) : null,
-          fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
-          h('span', { className: 'ccg-spacer' }),
-          h(Button, {
-            variant: 'outline',
-            size: 'sm',
-            icon: IconRefresh === undefined ? null : h(IconRefresh, null),
-            disabled: busy,
-            'aria-busy': busy ? 'true' : undefined,
-            onClick: props.onRefresh,
-          }, busy ? t.usageLoading : t.usageRefresh)),
+        h('div', { className: 'ccg-cardHead ccg-cardHeadStack' },
+          h('div', { className: 'ccg-cardHeadMain' },
+            h(cardHeading, { className: 'ccg-cardTitle' }, t.usage),
+            h('span', { className: 'ccg-spacer' }),
+            h(Button, {
+              variant: 'outline',
+              size: 'sm',
+              icon: IconRefresh === undefined ? null : h(IconRefresh, null),
+              disabled: busy,
+              'aria-busy': busy ? 'true' : undefined,
+              onClick: props.onRefresh,
+            }, busy ? t.usageLoading : t.usageRefresh)),
+          fetchedKnown || fetchedStale
+            ? h('div', { className: 'ccg-cardMetaRow' },
+              fetchedKnown ? h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)) : null,
+              fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null)
+            : null),
         // `role="alert"` so a failure that arrives while the reader is looking
         // somewhere else is announced rather than only painted.
         usage.error === undefined || usage.error === null
@@ -428,7 +430,6 @@
             // monthly pool is the slowest-moving number and reads last.
             windowMeter(credits?.fiveHour, t.usageFiveHour),
             windowMeter(credits?.weekly, t.usageWeekly),
-            windowCount > 0 ? h('p', { className: 'ccg-hint' }, t.usageWindowNote) : null,
             monthly === undefined
               ? null
               : monthly.known
@@ -638,7 +639,6 @@
             ? h(Button, { variant: 'outline', size: 'sm', disabled: auth.phase === 'completing', onClick: () => { void cancel() } }, t.browserLoginCancel)
             : h(Button, { variant: 'outline', size: 'sm', disabled: props.disabled === true || auth.phase === 'starting', 'aria-busy': auth.phase === 'starting' ? 'true' : undefined, onClick: () => { void begin() } },
               auth.phase === 'starting' ? t.browserLoginStarting : t.browserLoginStart)),
-        props.compact === true ? null : h('p', { className: 'ccg-hint' }, t.browserLoginHint),
         auth.phase === 'waiting'
           ? h('div', { className: 'ccg-row' },
             auth.url === null ? null : h('a', { className: 'ccg-authLink', href: auth.url, target: '_blank', rel: 'noopener noreferrer', 'data-ccg-browser-open': true }, t.browserLoginOpen),
@@ -665,7 +665,7 @@
       const [reveal, setReveal] = React.useState(false)
       const [editing, setEditing] = React.useState(false)
       const alive = React.useRef(true)
-      React.useEffect(() => () => { alive.current = false }, [])
+      React.useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
       const value = draft.trim()
       const busy = keyState.phase === 'saving' || keyState.phase === 'clearing' || keyState.phase === 'verifying' || props.saving === true
       const writable = knownStatus && status.keyWritable === true
@@ -685,18 +685,6 @@
         }
         return saved === true
       }
-      const submitRef = React.useRef(null)
-      submitRef.current = submit
-      React.useEffect(() => {
-        if (typeof props.registerSubmit !== 'function') return undefined
-        props.registerSubmit(async () => {
-          // Clicking Next with a typed key saves it first; an empty draft or
-          // an already-configured key advances without an extra save click.
-          if (value === '' || !showInput) return true
-          return await submitRef.current()
-        })
-        return () => props.registerSubmit(null)
-      }, [value, showInput, props.registerSubmit])
       const resetFeedback = () => {
         if (typeof actions.clearKeyFeedback === 'function') actions.clearKeyFeedback()
       }
@@ -714,15 +702,13 @@
             : null),
         knownStatus
           ? h(React.Fragment, null,
-            compact ? null : h('p', { className: 'ccg-hint' }, t.apiKeyHint(envName)),
-            envKey && !compact ? h('p', { className: 'ccg-hint' }, t.apiKeyEnvironmentActive(envName)) : null,
-            hasKey && status.keySource !== 'environment' && typeof status.keyMasked === 'string' && status.keyMasked !== ''
+            !compact && hasKey && status.keySource !== 'environment' && typeof status.keyMasked === 'string' && status.keyMasked !== ''
               ? h('div', { className: 'ccg-row ccg-apiKeyRow' },
                 h('span', { className: 'ccg-muted' }, t.apiKeyStoredPreview),
                 h('code', { className: 'ccg-mono ccg-apiKeyMask' }, status.keyMasked))
               : null,
             !writable && !hasKey ? h('p', { className: 'ccg-hint' }, t.apiKeyUnavailable) : null,
-            hasKey && !editing
+            !compact && hasKey && !editing
               ? h('div', { className: 'ccg-row' },
                 writable
                   ? h(Button, {
@@ -803,7 +789,7 @@
               ? null
               : h('p', { className: 'ccg-ok', role: 'status', 'aria-live': 'polite' }, notice))
           : h('p', { className: 'ccg-hint' }, props.statusError ?? t.apiKeyLoading),
-        writable
+        writable && (!compact || !hasKey)
           ? h(BrowserAuthControl, {
             t, disabled: busy, compact,
             onAuthorized: async () => {
@@ -908,14 +894,12 @@
         key: spec.key,
         id: fieldId(spec.key),
         label: t[spec.copy ?? spec.key],
-        hint: spec.hint === undefined ? undefined : t[spec.hint],
         t,
         overridden: state.overrides[spec.key] === true,
         disabled: locked,
         onReset: () => actions.reset(spec.key),
       }, h(Input, {
         id: fieldId(spec.key),
-        'aria-describedby': spec.hint === undefined ? undefined : `${fieldId(spec.key)}-hint`,
         value: fields[spec.key] ?? '',
         placeholder: spec.fallback ?? '',
         disabled: locked,
@@ -930,8 +914,7 @@
       const planPicker = () => {
         if (detectedPlan !== null) {
           return h('div', { className: 'ccg-row ccg-planAuto', 'data-ccg-plan-auto': detectedPlan },
-            h(Tag, { tone: 'info' }, t.planAutoDetected(planTitle(detectedPlan))),
-            h('span', { className: 'ccg-muted' }, t.planAutoHint))
+            h(Tag, { tone: 'info' }, t.planAutoDetected(planTitle(detectedPlan))))
         }
         const movePlan = (event, index) => {
           let next
@@ -965,6 +948,49 @@
       }
 
       /**
+       * A wide segmented bar for a small fixed set of choices. It is a real
+       * radio group with roving focus and the arrow/Home/End walk, so the
+       * current value is visible at a glance and can be changed in one click.
+       */
+      const choiceBar = (name, label, value, choices, onSelect) => {
+        const activeIndex = Math.max(0, choices.findIndex((choice) => choice.value === value))
+        const move = (event, index) => {
+          let next
+          switch (event.key) {
+            case 'ArrowRight': case 'ArrowDown': next = (index + 1) % choices.length; break
+            case 'ArrowLeft': case 'ArrowUp': next = (index - 1 + choices.length) % choices.length; break
+            case 'Home': next = 0; break
+            case 'End': next = choices.length - 1; break
+            default: return
+          }
+          event.preventDefault()
+          event.stopPropagation()
+          const buttons = event.currentTarget.parentElement?.querySelectorAll?.('[role="radio"]')
+          const target = buttons?.[next]
+          if (target === undefined || target === null) return
+          target.focus?.()
+          if (choices[next].value !== value) onSelect(choices[next].value)
+        }
+        return h('div', {
+          id: fieldId(name),
+          className: 'ccg-choiceBar',
+          role: 'radiogroup',
+          'aria-label': label,
+          'data-ccg-choice-bar': name,
+        }, choices.map((choice, index) => h('button', {
+          key: String(choice.value),
+          type: 'button',
+          role: 'radio',
+          className: 'ccg-choiceBarItem',
+          'aria-checked': choice.value === value,
+          tabIndex: index === activeIndex ? 0 : -1,
+          disabled: locked,
+          onClick: () => { if (choice.value !== value) onSelect(choice.value) },
+          onKeyDown: (event) => move(event, index),
+        }, choice.title)))
+      }
+
+      /**
        * One switch: its dictionary entry, the sentence explaining it, and the
        * control. The field name and the copy key differ wherever they would not
        * read the same (`webSearch` is labelled by `search`), so the mapping
@@ -972,19 +998,17 @@
        */
       const toggle = (key) => {
         const copy = BOOL_COPY[key] ?? key
-        const hintId = `${uid}-hint-${key}`
         const hint = key === 'autoSync' && fields.plan === 'go' && typeof t.autoSyncHintGo === 'string'
           ? t.autoSyncHintGo
           : t[`${copy}Hint`]
         const hasHint = typeof hint === 'string' && hint.trim() !== ''
-        return h('div', { className: 'ccg-switch', key },
+        return h('div', { className: 'ccg-switch', key, title: hasHint ? hint : undefined },
           h('div', { className: 'ccg-switchText' },
-            h('span', { className: 'ccg-switchTitle' }, t[copy]),
-            hasHint ? h('p', { className: 'ccg-hint', id: hintId }, hint) : null),
+            h('span', { className: 'ccg-switchTitle' }, t[copy])),
           h(Switch, {
             checked: fields[key] === true,
             label: t[copy],
-            describedBy: hasHint ? hintId : undefined,
+            title: hasHint ? hint : undefined,
             disabled: locked,
             onChange: (next) => { void actions.setBooleanOption?.(key, next) },
           }))
@@ -1081,7 +1105,6 @@
        * code path copies the saved value back into the field or into state.
        */
       const apiKeyCard = () => {
-        const hintId = `${uid}-api-key-hint`
         const errorId = `${uid}-api-key-error`
         const knownStatus = status !== undefined && status !== null
         const english = t.lang === 'en'
@@ -1097,17 +1120,8 @@
               : null,
             verifiedAt === null ? null : h(Tag, { tone: 'info' }, t.apiKeyVerified)),
           h('div', { className: 'ccg-cardBody' },
-            h('p', { className: 'ccg-hint', id: hintId }, t.apiKeyHint(apiKeyEnv)),
-            verifiedAt === null
-              ? null
-              : h('p', { className: 'ccg-ok', role: 'status' }, t.apiKeyVerifiedAt(
-                formatClockTime(verifiedAt, english), status.keyVerifiedPlan, status.keyVerifiedAccount)),
-            knownStatus && status.hasKey === true && status.keySource === 'environment'
-              ? h('p', { className: 'ccg-hint' }, t.apiKeyEnvironmentActive(apiKeyEnv))
-              : null,
             knownStatus && status.hasKey === true && status.keySource !== 'environment' && typeof status.keyMasked === 'string' && status.keyMasked !== ''
               ? h('div', { className: 'ccg-row ccg-apiKeyRow' },
-                h('span', { className: 'ccg-muted' }, t.apiKeyStoredPreview),
                 h('code', { className: 'ccg-mono ccg-apiKeyMask' }, status.keyMasked))
               : null,
             !knownStatus
@@ -1149,7 +1163,7 @@
                     autoCorrect: 'off',
                     spellCheck: false,
                     'aria-label': t.apiKey,
-                    'aria-describedby': keyState.error === null || keyState.error === undefined ? hintId : `${hintId} ${errorId}`,
+                    'aria-describedby': keyState.error === null || keyState.error === undefined ? undefined : errorId,
                     'aria-invalid': keyState.error === null || keyState.error === undefined ? undefined : 'true',
                     disabled: keyBusy || saving,
                     onChange: (event) => {
@@ -1326,10 +1340,7 @@
             h('span', { className: 'ccg-muted' }, t.protocol),
             h('span', { className: 'ccg-mono' }, api)),
         created ? h('span', { className: 'ccg-muted' }, t.models(Number.isFinite(target.models) ? target.models : 0)) : null,
-        h('p', { className: 'ccg-hint' }, t.keyWhere),
-        status.hasKey === true
-          ? h('p', { className: 'ccg-hint' }, t.keyWhereEnv(status.apiKeyEnv ?? DEFAULT_API_KEY_ENV))
-          : null)
+        null)
       }
 
       /**
@@ -1387,7 +1398,6 @@
                   busy: state.prune.phase === 'running',
                   onClick: () => actions.prune(),
                 }, state.prune.phase === 'running' ? t.pruning : t.prune)),
-              h('p', { className: 'ccg-hint' }, t.staleHint),
               rows.map((row) => h('div', { key: row.key, className: 'ccg-staleRow' },
                 h('span', { className: 'ccg-mono' }, row.key),
                 h(Tag, { tone: 'outline' }, t.staleTier(row.title)),
@@ -1452,17 +1462,8 @@
           // own dollar figures for that pool — a range, because which model
           // the credits land on is the reader's choice, dated, because the
           // table is a capture rather than a live reading.
-          tierVariants(tier).flatMap((variant, index) => {
-            const quota = h('p', { key: variant.label ?? index, className: 'ccg-quota' }, quotaLine(t, variant))
-            const dollar = variant.dollar
-            const min = Number(dollar?.min)
-            const max = Number(dollar?.max)
-            const capturedAt = typeof dollar?.capturedAt === 'string' ? dollar.capturedAt : ''
-            if (!Number.isFinite(min) || !Number.isFinite(max) || capturedAt === '') return [quota]
-            const range = t.dollarRange(formatDollars(min), formatDollars(max))
-            return [quota, h('p', { key: `${variant.label ?? index}:dollar`, className: 'ccg-quota ccg-muted' },
-              t.dollarNote(range, capturedAt))]
-          }),
+          tierVariants(tier).map((variant, index) =>
+            h('p', { key: variant.label ?? index, className: 'ccg-quota' }, quotaLine(t, variant))),
           docURL === ''
             ? null
             : h('div', { className: 'ccg-tierFoot' },
@@ -1517,14 +1518,7 @@
       /** Status-first overview: onboarding before a key exists, account glance after. */
       const overviewDashboard = () => {
         if (props.pageView !== 'overview' || status === undefined || status === null) return null
-        if (status.hasKey !== true) {
-          return h('section', { className: 'ccg-card', 'data-ccg-dashboard': 'onboarding' },
-            h('div', { className: 'ccg-cardHead' }, h(cardHeading, { className: 'ccg-cardTitle' }, t.setupTitle)),
-            h('div', { className: 'ccg-cardBody' },
-              h('ol', { className: 'ccg-onboardingSteps' },
-                h('li', null, t.setupStep1), h('li', null, t.setupStep2), h('li', null, t.setupStep3)),
-              h(Button, { variant: 'primary', size: 'sm', onClick: () => management?.actions?.navigate?.('settings') }, t.setupAction)))
-        }
+        if (status.hasKey !== true) return null
         const go = (view) => management?.actions?.navigate?.(view)
         const dashboardStyle = resolveDashboardStyle(fields.dashboardStyle ?? props.dashboardStyle)
         const report = state.usage.report !== undefined && state.usage.report !== null && typeof state.usage.report === 'object'
@@ -1538,12 +1532,16 @@
           className: 'ccg-card ccg-consoleCard ccg-dashboardCard', 'data-ccg-dashboard': 'ready',
           'data-ccg-dashboard-style': dashboardStyle,
         },
-          h('div', { className: 'ccg-cardHead' },
-            h(cardHeading, { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
-            fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
-            fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
-            h('span', { className: 'ccg-spacer' }),
-            Number.isFinite(status.keyVerifiedAt) ? h(Tag, { tone: 'success' }, t.apiKeyVerified) : null),
+          h('div', { className: 'ccg-cardHead ccg-cardHeadStack' },
+            h('div', { className: 'ccg-cardHeadMain' },
+              h(cardHeading, { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
+              h('span', { className: 'ccg-spacer' }),
+              Number.isFinite(status.keyVerifiedAt) ? h(Tag, { tone: 'success' }, t.apiKeyVerified) : null),
+            fetchedLabel !== null || fetchedStale
+              ? h('div', { className: 'ccg-cardMetaRow' },
+                fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
+                fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null)
+              : null),
           h('div', { className: 'ccg-cardBody ccg-dashboardBody' },
             h(QuotaGlance, {
               t,
@@ -1562,11 +1560,11 @@
               return h('div', {
                 className: 'ccg-peakStrip',
                 'data-ccg-peak-status': peak.isPeak === true ? 'peak' : 'off-peak',
+                title: t.modelPeakSchedule(localPeakSchedule(windows ?? '', t.lang === 'en' ? 'en' : 'zh')),
               },
                 h('strong', { className: 'ccg-peakTitle' }, t.modelPeakTitle),
                 h(Tag, { tone: peak.isPeak === true ? 'warning' : 'success' },
                   peak.isPeak === true ? t.modelPeakActive : t.modelPeakOffPeak),
-                h('span', { className: 'ccg-muted' }, t.modelPeakSchedule(localPeakSchedule(windows ?? '', t.lang === 'en' ? 'en' : 'zh'))),
                 target === undefined ? null : h(PeakCountdown, {
                   target, isPeak: peak.isPeak === true, modelId: 'dashboard', t,
                 }))
@@ -1667,13 +1665,6 @@
                   onClick: () => actions.edit('plan', subscribedPlan),
                 }, t.tierSwitchSubscribed))),
 
-        // The explanation for a missing key stays in the open: it is the one
-        // detail a reader needs while something is actually wrong, and the
-        // disclosure further down is exactly where they would not look.
-        status !== undefined && status !== null && status.hasKey !== true
-          ? h('p', { className: 'ccg-hint' }, t.keyMissingHint(status.apiKeyEnv ?? DEFAULT_API_KEY_ENV))
-          : null,
-
         // A host that cannot describe its tiers is the same class of state, one
         // version later: the card renders, the tiers it lists are real, and the
         // figures that belong beside them can only appear after a restart. This
@@ -1724,7 +1715,6 @@
             }, managementBusy ? t.working : running ? t.syncing : t.sync)),
           h('div', { className: 'ccg-cardBody' },
             planPicker(),
-            h('p', { className: 'ccg-hint' }, t.planHint),
             // The chosen tier's own figures sit directly under the control that
             // chose them, which is the one place the reader looks after moving
             // the selection.
@@ -1737,6 +1727,16 @@
 
         // ── API key: write-only input backed by DSH's credential store ──────
         surface('settings', apiKeyCard()),
+
+        surface('settings', h('section', { className: 'ccg-card', 'data-ccg-section': 'auxiliary' },
+          h('div', { className: 'ccg-cardHead' }, h(cardHeading, { className: 'ccg-cardTitle' }, t.auxiliaryTitle)),
+          h('div', { className: 'ccg-cardBody' },
+            h(AuxiliaryModelSetting, { t, management })))),
+
+        surface('settings', h('section', { className: 'ccg-card', 'data-ccg-section': 'search' },
+          h('div', { className: 'ccg-cardHead' }, h(cardHeading, { className: 'ccg-cardTitle' }, t.onboardingPrefSearch)),
+          h('div', { className: 'ccg-cardBody' },
+            h(SearchProviderSetting, { t, management })))),
 
         // ── the switches ───────────────────────────────────────────────────
         surface('settings', h('section', { className: 'ccg-card' },
@@ -1751,33 +1751,36 @@
                 id: fieldId('autoSyncIntervalMs'),
                 label: t.autoSyncInterval,
                 t,
+                group: true,
                 overridden: state.overrides.autoSyncIntervalMs === true,
                 disabled: locked,
                 onReset: () => actions.reset('autoSyncIntervalMs'),
-              }, h('select', {
-                id: fieldId('autoSyncIntervalMs'),
-                className: 'ccg-select',
-                value: String(fields.autoSyncIntervalMs),
-                disabled: locked,
-                onChange: (event) => actions.edit('autoSyncIntervalMs', Number(event.target.value)),
-              }, intervalChoices(fields.autoSyncIntervalMs)))
+              }, choiceBar(
+                'autoSyncIntervalMs', t.autoSyncInterval, fields.autoSyncIntervalMs,
+                intervalChoiceList(fields.autoSyncIntervalMs),
+                (value) => actions.edit('autoSyncIntervalMs', Number(value)),
+              ))
               : null,
             fields.plan === 'go' ? null : h(Row, {
               id: fieldId('defaultReasoningEffort'),
               label: t.defaultReasoningEffort,
-              hint: t.defaultReasoningEffortHint,
               t,
+              group: true,
               overridden: state.overrides.defaultReasoningEffort === true,
               disabled: locked,
               onReset: () => actions.reset('defaultReasoningEffort'),
-            }, h('select', {
-              id: fieldId('defaultReasoningEffort'),
-              className: 'ccg-select',
-              value: fields.defaultReasoningEffort ?? 'medium',
-              disabled: locked,
-              onChange: (event) => actions.edit('defaultReasoningEffort', event.target.value),
-            }, ...[['auto', t.effortAuto], ['off', t.effortOff], ['low', t.effortLow], ['medium', t.effortMedium], ['high', t.effortHigh], ['max', t.effortMax]]
-              .map(([value, label]) => h('option', { key: value, value }, label)))),
+            }, choiceBar(
+              'defaultReasoningEffort', t.defaultReasoningEffort, fields.defaultReasoningEffort ?? 'medium',
+              [
+                { value: 'auto', title: t.effortChoiceAuto },
+                { value: 'off', title: t.effortChoiceOff },
+                { value: 'low', title: t.effortChoiceLow },
+                { value: 'medium', title: t.effortChoiceMedium },
+                { value: 'high', title: t.effortChoiceHigh },
+                { value: 'max', title: t.effortChoiceMax },
+              ],
+              (value) => actions.edit('defaultReasoningEffort', value),
+            )),
             h('details', { className: 'ccg-fold' }, h('summary', null, t.lang === 'en' ? 'More options' : '更多选项'),
               h('div', { className: 'ccg-cardBody' }, toggle('pruneOtherPlans'),
                 fields.plan === 'go' ? null : toggle('includeReasoningEfforts'),
@@ -1803,7 +1806,7 @@
                     .map(textRow)))),
               h('p', { className: 'ccg-muted' }, `dsh-commandcode v${version ?? '?'}`))))),
 
-        state.dirty === true
+        state.dirty === true && (props.pageView === undefined || props.pageView === 'settings' || props.pageView === 'overview')
           ? h('div', { className: 'ccg-foot' },
             h(Button, { variant: 'primary', size: 'sm', disabled: saving || !writable, 'aria-busy': saving ? 'true' : undefined, onClick: () => actions.save() },
             t.save),
@@ -2080,7 +2083,6 @@
       const value = props.value !== false
       const [pending, setPending] = React.useState(false)
       const [error, setError] = React.useState(null)
-      const hintId = `${domUid(React.useId())}-sidebar-quota-hint`
       const change = async (next) => {
         if (props.disabled === true || pending || next === value) return
         setPending(true)
@@ -2098,14 +2100,13 @@
         className: 'ccg-sideQuotaPreference', 'data-ccg-sidebar-quota-pref': true,
         'aria-busy': pending ? 'true' : undefined,
       },
-        h('div', { className: 'ccg-switch' },
+        h('div', { className: 'ccg-switch', title: t.sidebarCardHint },
           h('div', { className: 'ccg-switchText' },
-            h('span', { className: 'ccg-switchTitle' }, t.sidebarCardShow),
-            h('p', { className: 'ccg-hint', id: hintId }, t.sidebarCardHint)),
+            h('span', { className: 'ccg-switchTitle' }, t.sidebarCardShow)),
           h(Switch, {
             checked: value,
             label: t.sidebarCardShow,
-            describedBy: hintId,
+            title: t.sidebarCardHint,
             disabled: props.disabled === true || pending,
             className: 'ccg-squareSwitch',
             onChange: (next) => { void change(next) },
@@ -2124,7 +2125,6 @@
       const value = props.value !== false
       const [pending, setPending] = React.useState(false)
       const [error, setError] = React.useState(null)
-      const hintId = `${domUid(React.useId())}-composer-quota-hint`
       const change = async (next) => {
         if (props.disabled === true || pending || next === value) return
         setPending(true)
@@ -2142,14 +2142,13 @@
         className: 'ccg-sideQuotaPreference', 'data-ccg-composer-quota-pref': true,
         'aria-busy': pending ? 'true' : undefined,
       },
-        h('div', { className: 'ccg-switch' },
+        h('div', { className: 'ccg-switch', title: t.composerCardHint },
           h('div', { className: 'ccg-switchText' },
-            h('span', { className: 'ccg-switchTitle' }, t.composerCardShow),
-            h('p', { className: 'ccg-hint', id: hintId }, t.composerCardHint)),
+            h('span', { className: 'ccg-switchTitle' }, t.composerCardShow)),
           h(Switch, {
             checked: value,
             label: t.composerCardShow,
-            describedBy: hintId,
+            title: t.composerCardHint,
             disabled: props.disabled === true || pending,
             className: 'ccg-squareSwitch',
             onChange: (next) => { void change(next) },
@@ -2178,7 +2177,7 @@
     }
 
     /** Subscribe to the workspace mirror and load it once for global widgets. */
-    function useManagementPeak(management) {
+    function useManagementSnapshot(management) {
       const managementState = React.useSyncExternalStore(
         management?.store?.subscribe ?? noopStoreSubscribe,
         management?.store?.getSnapshot ?? noopStoreSnapshot,
@@ -2186,6 +2185,11 @@
       React.useEffect(() => {
         if (typeof management?.actions?.refresh === 'function') void management.actions.refresh()
       }, [management])
+      return managementState
+    }
+
+    function useManagementPeak(management) {
+      const managementState = useManagementSnapshot(management)
       return managementPeak(managementState)
     }
 
@@ -2401,7 +2405,6 @@
       }
       return h('div', { className: 'ccg-sidebarStyleChooser', 'data-ccg-sidebar-style-chooser': true },
         h('strong', { className: 'ccg-sidebarStyleTitle' }, t.sidebarCardStyleTitle),
-        h('p', { className: 'ccg-hint ccg-sidebarStyleHint' }, t.sidebarCardStyleHint),
         error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error),
         h('div', { className: 'ccg-styleGrid', role: 'radiogroup', 'aria-label': t.sidebarCardStyleTitle },
           ...SIDEBAR_QUOTA_STYLES.map((id, index) => {
@@ -2420,7 +2423,7 @@
             srOnly(t[tagKeys[id]]),
             pending === id ? h('span', { className: 'ccg-stylePending', 'aria-hidden': 'true' }, h('span', { className: 'ccg-spinner' })) : null)
           })),
-        h('p', { className: 'ccg-hint ccg-appearanceNote' }, t.appearancePreview))
+        null)
     }
 
     function DashboardStyleChooser(props) {
@@ -2493,7 +2496,6 @@
       const nameKeys = { terminal: 'appearanceStyleTerminal', segmented: 'appearanceStyleSegmented', gauge: 'appearanceStyleGauge' }
       const tagKeys = { terminal: 'appearanceStyleTerminalTag', segmented: 'appearanceStyleSegmentedTag', gauge: 'appearanceStyleGaugeTag' }
       return h('div', { className: 'ccg-appearance', 'data-ccg-appearance': true },
-        h('p', { className: 'ccg-hint ccg-appearanceHint' }, t.appearanceHint),
         error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, error),
         h('div', { className: 'ccg-styleGrid', role: 'radiogroup', 'aria-label': t.appearanceTitle },
           ...DASHBOARD_STYLES.map((id, index) => {
@@ -2541,10 +2543,7 @@
           h('div', { className: 'ccg-consoleTitleWrap' },
             h('span', { className: 'ccg-consoleMark' }, h(CommandCodeMark, { size: 22 })),
             h('div', null,
-              h('h2', { className: 'ccg-consoleTitle' }, t.consoleTitle),
-              typeof t.consoleSubtitle === 'string' && t.consoleSubtitle.trim() !== ''
-                ? h('p', { className: 'ccg-hint' }, t.consoleSubtitle)
-                : null)),
+              h('h2', { className: 'ccg-consoleTitle' }, t.consoleTitle))),
           h('div', { className: 'ccg-row ccg-consoleActions' },
             status?.plan ? h(Tag, { tone: 'info' }, status.plan.toUpperCase()) : null,
             status?.hasKey === true
@@ -2557,23 +2556,24 @@
               'aria-busy': busy ? 'true' : undefined,
               onClick: () => { void props.actions.refreshUsage() },
             }, busy ? t.usageLoading : t.usageRefresh))),
-        status?.hasKey !== true
-          ? h('p', { className: 'ccg-hint' }, t.keyMissingHint(status?.apiKeyEnv ?? DEFAULT_API_KEY_ENV))
-          : null,
         usage.error === undefined || usage.error === null
           ? null
           : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${usage.error}`),
         h('section', { className: 'ccg-card ccg-consoleCard' },
-          h('div', { className: 'ccg-cardHead' },
-            h('h3', { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
-            fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
-            fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
-            h('span', { className: 'ccg-spacer' })),
+          h('div', { className: 'ccg-cardHead ccg-cardHeadStack' },
+            h('div', { className: 'ccg-cardHeadMain' },
+              h('h3', { className: 'ccg-cardTitle' }, t.quotaGlanceTitle),
+              h('span', { className: 'ccg-spacer' })),
+            fetchedLabel !== null || fetchedStale
+              ? h('div', { className: 'ccg-cardMetaRow' },
+                fetchedLabel === null ? null : h('span', { className: 'ccg-muted' }, t.usageUpdatedAt(fetchedLabel)),
+                fetchedStale ? h(Tag, { tone: 'warning' }, t.usageStale) : null)
+              : null),
           h('div', { className: 'ccg-cardBody' }, h(QuotaGlance, {
             t, report, loading: busy,
             onRetry: () => { void props.actions.refreshUsage() },
           }))),
-        h('p', { className: 'ccg-hint ccg-consoleFoot' }, t.consoleOpenSettingsHint)
+        null
       )
     }
 
@@ -2584,17 +2584,14 @@
      * action. The header's Quick start button can reopen it at any time.
      */
     /**
-     * Personalization and feature choices embedded directly in the guide.
-     * Appearance toggles save through the main controller; search provider
-     * changes go through the management bridge so Command Code can release or
-     * take the shared `web.searchProvider` setting safely. Go routes never
-     * permit Command Code search, and unavailable providers stay disabled.
+     * Search-provider replacement lives in Settings, not inside the guide.
+     * It goes through the management bridge so Command Code can safely release
+     * or take the shared `web.searchProvider` setting. Unavailable providers
+     * stay disabled.
      */
-    function OnboardingPreferences(props) {
+    function SearchProviderSetting(props) {
       const t = props.t
-      const actions = props.actions
       const management = props.management
-      const fields = props.fields ?? {}
       const [searchState, setSearchState] = React.useState({ phase: 'loading', data: null, error: null })
       const [pending, setPending] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
@@ -2603,7 +2600,7 @@
         const raw = failure instanceof Error ? failure.message : String(failure)
         return /unknown management action/i.test(raw) ? t.onboardingPrefSearchHostOutdated : raw
       }
-      React.useEffect(() => () => { alive.current = false }, [])
+      React.useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
       const loadSearch = React.useCallback(async () => {
         if (typeof management?.actions?.searchProviderStatus !== 'function') {
           setSearchState({ phase: 'error', data: null, error: t.onboardingPrefSearchUnavailable })
@@ -2655,204 +2652,311 @@
         if (entry?.id === 'deepseek-official') return t.searchProviderDeepseekOfficial
         return typeof entry?.title === 'string' && entry.title.trim() !== '' ? entry.title : String(entry?.id ?? '')
       }
-      const searchHint = searchState.error !== null
+      const searchMessage = searchState.error !== null
         ? searchState.error
         : notice !== null
           ? notice
-          : t.onboardingPrefSearchHint
+          : searchState.phase === 'loading'
+            ? t.onboardingPrefSearchLoading
+            : null
       const needsMissing = typeof selected === 'string' && selected !== ''
         && !providers.some((entry) => entry?.id === selected)
-      return h('div', { className: 'ccg-onboardingPrefs', 'data-ccg-onboarding-preferences': true },
-        h('div', { className: 'ccg-onboardingPrefBlock', 'data-ccg-onboarding-search': true },
-          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefSearch),
-          h('select', {
-            className: 'ccg-onboardingSelect', 'aria-label': t.onboardingPrefSearch,
-            'data-ccg-onboarding-search-select': true,
-            value: selected, disabled: pending || searchState.phase === 'loading',
-            onChange: (event) => { void chooseSearch(event) },
-          },
-          h('option', { value: '' }, t.searchProviderAuto),
-          needsMissing ? h('option', { value: selected }, selected) : null,
-          ...providers.map((entry) => {
-            const unavailable = entry?.id !== 'commandcode' && entry?.available === false
-            const suffix = unavailable ? ` · ${t.searchProviderUnavailable}` : ''
-            return h('option', {
-              key: entry?.id ?? '', value: entry?.id ?? '',
-              disabled: unavailable,
-            }, `${providerName(entry)}${suffix}`)
-          })),
-          h('p', {
+      return h('div', { className: 'ccg-settingBlock', 'data-ccg-search-provider': true },
+        h('select', {
+          className: 'ccg-settingSelect', 'aria-label': t.onboardingPrefSearch,
+          'data-ccg-search-provider-select': true,
+          value: selected, disabled: pending || searchState.phase === 'loading',
+          onChange: (event) => { void chooseSearch(event) },
+        },
+        h('option', { value: '' }, t.searchProviderAuto),
+        needsMissing ? h('option', { value: selected }, selected) : null,
+        ...providers.map((entry) => {
+          const unavailable = entry?.id !== 'commandcode' && entry?.available === false
+          const suffix = unavailable ? ` · ${t.searchProviderUnavailable}` : ''
+          return h('option', {
+            key: entry?.id ?? '', value: entry?.id ?? '',
+            disabled: unavailable,
+          }, `${providerName(entry)}${suffix}`)
+        })),
+        searchMessage === null
+          ? null
+          : h('p', {
             className: searchState.error !== null ? 'ccg-error' : 'ccg-hint',
             role: searchState.error !== null ? 'alert' : undefined,
-            'data-ccg-onboarding-search-hint': true,
-          }, searchState.phase === 'loading' ? t.onboardingPrefSearchLoading : searchHint)),
-        h('div', { className: 'ccg-onboardingPrefBlock' },
-          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefAppearance),
-          h(DashboardStyleChooser, {
-            t, value: resolveDashboardStyle(fields.dashboardStyle),
-            onSelect: actions?.setDashboardStyle,
-            disabled: props.appearanceDisabled === true,
-          })),
-        h('div', { className: 'ccg-onboardingPrefBlock' },
-          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefQuota),
-          h(SidebarQuotaPreference, {
-            t, value: fields.showSidebarQuota !== false,
-            onChange: actions?.setSidebarQuotaVisible,
-            disabled: props.appearanceDisabled === true,
-          }),
-          h(ComposerQuotaPreference, {
-            t, value: fields.showComposerQuota !== false,
-            onChange: actions?.setComposerQuotaVisible,
-            disabled: props.appearanceDisabled === true,
-          })),
-        h('div', { className: 'ccg-onboardingPrefBlock' },
-          h('span', { className: 'ccg-onboardingPrefLabel' }, t.onboardingPrefFeatures),
-          h('div', { className: 'ccg-onboardingPrefChecks' },
-            h('label', { className: 'ccg-check' },
-              h('input', {
-                className: 'ccg-checkbox', type: 'checkbox',
-                checked: fields.autoSync === true, disabled: props.appearanceDisabled === true,
-                'data-ccg-onboarding-autosync': true,
-                onChange: (event) => { void actions?.setAutoSync?.(event.target.checked) },
-              }),
-              h('span', null, t.autoSync)),
-            h('label', { className: 'ccg-check' },
-              h('input', {
-                className: 'ccg-checkbox', type: 'checkbox',
-                checked: fields.enableUsageTool === true, disabled: props.appearanceDisabled === true,
-                'data-ccg-onboarding-usage-tool': true,
-                onChange: (event) => { void actions?.setEnableUsageTool?.(event.target.checked) },
-              }),
-              h('span', null, t.usageTool)))))
+            'data-ccg-search-provider-hint': true,
+          }, searchMessage))
     }
 
-    function OnboardingGuide(props) {
+    /**
+     * Edit DSH's official shared auxiliary-model row from this settings page.
+     * The host bridge validates the value and writes the same `auxiliary-model`
+     * entry that DSH Settings → Models exposes, so titles, timeline reports and
+     * other auxiliary tasks switch together without leaving Command Code.
+     */
+    function AuxiliaryModelSetting(props) {
       const t = props.t
-      const [step, setStep] = React.useState(0)
-      const dialogRef = React.useRef(null)
-      const titleId = `${domUid(React.useId())}-onboarding-title`
-      React.useEffect(() => { dialogRef.current?.focus?.() }, [])
+      const management = props.management
+      const [state, setState] = React.useState({ phase: 'loading', data: null, error: null })
+      const [pending, setPending] = React.useState(false)
+      const [notice, setNotice] = React.useState(null)
+      const alive = React.useRef(true)
+      React.useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+      const load = React.useCallback(async () => {
+        if (typeof management?.actions?.auxiliaryModelStatus !== 'function') {
+          setState({ phase: 'ready', data: { available: false, reason: 'unavailable' }, error: null })
+          return
+        }
+        setState((previous) => ({ phase: 'loading', data: previous.data, error: null }))
+        try {
+          const data = await management.actions.auxiliaryModelStatus()
+          if (alive.current) setState({ phase: 'ready', data: data !== null && typeof data === 'object' ? data : null, error: null })
+        } catch (failure) {
+          if (alive.current) setState({ phase: 'ready', data: null, error: failure instanceof Error ? failure.message : String(failure) })
+        }
+      }, [management])
+      React.useEffect(() => { void load() }, [load])
+      const data = state.data
+      const available = data?.available === true
+      const writable = data?.writable !== false
+      const encode = (value) => typeof value === 'string' ? value : `${value.provider}\u0001${value.model}`
+      const current = available ? data.current : 'automatic'
+      const currentValue = encode(current)
+      const candidates = available && Array.isArray(data.models) ? data.models : []
+      const target = available && typeof data.provider === 'string' ? data.provider : ''
+      const targetOf = (model) => ({ provider: target, model: model.id })
+      const hasCurrent = current === 'automatic'
+        || candidates.some((model) => target === current.provider && model.id === current.model)
+      const choose = async (event) => {
+        const raw = event.target.value
+        if (pending || typeof management?.actions?.auxiliaryModelSet !== 'function') return
+        const separator = raw.indexOf('\u0001')
+        const next = raw === 'automatic' ? 'automatic'
+          : separator > 0 ? { provider: raw.slice(0, separator), model: raw.slice(separator + 1) }
+            : undefined
+        if (next === undefined) return
+        setPending(true)
+        setNotice(null)
+        try {
+          const updated = await management.actions.auxiliaryModelSet(next)
+          if (alive.current) {
+            setState({ phase: 'ready', data: updated !== null && typeof updated === 'object' ? updated : null, error: null })
+            setNotice(t.auxiliarySaved)
+          }
+        } catch (failure) {
+          if (alive.current) setNotice(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          if (alive.current) setPending(false)
+        }
+      }
+      if (!available) {
+        return h('div', { className: 'ccg-settingBlock', 'data-ccg-auxiliary-model': 'unavailable' },
+          h('p', { className: 'ccg-hint' }, state.phase === 'loading' ? t.auxiliaryLoading : t.auxiliaryUnavailable))
+      }
+      const message = state.error ?? notice ?? (writable ? null : t.settingsReadOnly)
+      return h('div', { className: 'ccg-settingBlock', 'data-ccg-auxiliary-model': 'available' },
+        h('label', { className: 'ccg-settingLabel' },
+          h('span', null, t.auxiliaryModelLabel),
+          h('select', {
+            className: 'ccg-settingSelect', 'aria-label': t.auxiliaryModelLabel,
+            value: currentValue, disabled: pending || !writable || state.phase === 'loading',
+            onChange: (event) => { void choose(event) },
+          },
+          h('option', { value: 'automatic' }, t.auxiliaryAuto),
+          ...candidates.map((model) => {
+            const value = targetOf(model)
+            return h('option', { key: encode(value), value: encode(value) },
+              `${model.name ?? model.id} · ${target}`)
+          }),
+          !hasCurrent && current !== 'automatic'
+            ? h('option', { value: currentValue }, `${current.model} · ${current.provider}`)
+            : null)),
+        message === null
+          ? null
+          : h('p', {
+            className: state.error !== null || (notice !== null && notice !== t.auxiliarySaved) ? 'ccg-error' : 'ccg-hint',
+            role: notice !== null && notice !== t.auxiliarySaved ? 'alert' : undefined,
+            'data-ccg-auxiliary-model-hint': true,
+          }, message))
+    }
+
+    /**
+     * Inline, action-driven setup card on Overview. Each row completes a real
+     * step — connect, publish, choose a default model — instead of describing
+     * where the reader should go.
+     */
+    function SetupGuide(props) {
+      const t = props.t
+      const actions = props.actions ?? {}
+      const management = props.management
+      const [modelState, setModelState] = React.useState({ phase: 'loading', data: null, error: null })
+      const [selecting, setSelecting] = React.useState(false)
+      const [actionError, setActionError] = React.useState(null)
+      const alive = React.useRef(true)
+      React.useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+      const hasKey = props.hasKey === true
+      const syncing = props.syncing === true
+      const models = Number.isFinite(props.modelsFound) ? props.modelsFound : 0
+      const catalog = Number.isFinite(props.catalogCount) ? props.catalogCount : 0
       const planInfo = PLANS.find((entry) => entry.value === props.plan)
       const plan = planInfo?.title ?? (typeof props.plan === 'string' && props.plan !== '' ? props.plan : 'GOAT')
-      const models = Number.isFinite(props.modelsFound) ? props.modelsFound : 0
-      const steps = [
-        {
-          title: t.onboardingStep1Title, body: t.onboardingStep1Body,
-          tip: props.hasKey === true ? t.onboardingStep1Ready : t.onboardingStep1Todo,
-          tone: props.hasKey === true ? 'ready' : 'info',
-          short: t.onboardingStep1Short,
-        },
-        {
-          title: t.onboardingStep2Title, body: t.onboardingStep2Body,
-          tip: props.hasKey === true ? t.onboardingStep2Tip(plan) : t.onboardingStep2Pending,
-          tone: props.hasKey === true ? 'ready' : 'info',
-          short: t.onboardingStep2Short,
-        },
-        {
-          title: t.onboardingStep3Title, body: t.onboardingStep3Body,
-          tip: models > 0 ? t.onboardingStep3Ready(models) : t.onboardingStep3Todo,
-          tone: models > 0 ? 'ready' : 'info',
-          short: t.onboardingStep3Short,
-        },
-        {
-          title: t.onboardingStep4Title, body: t.onboardingStep4Body,
-          tip: t.onboardingStep4Tip, tone: 'info',
-          short: t.onboardingStep4Short,
-        },
-        {
-          title: t.onboardingStep5Title, body: t.onboardingStep5Body,
-          tip: t.onboardingStep5Tip, tone: 'info',
-          short: t.onboardingStep5Short,
-        },
-      ]
-      const [advancing, setAdvancing] = React.useState(false)
-      const connectSubmitRef = React.useRef(null)
-      const registerConnectSubmit = React.useCallback((fn) => { connectSubmitRef.current = fn }, [])
-      const current = steps[step]
-      const last = step === steps.length - 1
-      const finish = () => { if (typeof props.onFinish === 'function') props.onFinish() }
-      const goNext = async () => {
-        if (advancing || last) return
-        if (step === 0 && typeof connectSubmitRef.current === 'function') {
-          setAdvancing(true)
-          let saved = true
-          try { saved = (await connectSubmitRef.current()) !== false } catch { saved = false } finally { setAdvancing(false) }
-          if (!saved) return
+      const accountName = typeof props.usage?.account?.userName === 'string' && props.usage.account.userName !== ''
+        ? props.usage.account.userName
+        : null
+      const keySource = props.status?.keySource === 'environment' ? t.setupSourceEnvironment : t.setupSourceCredential
+      const loadModelStatus = React.useCallback(async () => {
+        if (typeof management?.actions?.defaultModelStatus !== 'function') {
+          setModelState({ phase: 'ready', data: { available: false, selected: false, current: null, recommended: null, selectedName: null }, error: null })
+          return
         }
-        setStep((value) => Math.min(steps.length - 1, value + 1))
+        setModelState((previous) => ({ phase: 'loading', data: previous.data, error: null }))
+        try {
+          const data = await management.actions.defaultModelStatus()
+          if (alive.current) setModelState({ phase: 'ready', data: data !== null && typeof data === 'object' ? data : null, error: null })
+        } catch (failure) {
+          if (alive.current) {
+            setModelState({
+              phase: 'ready', data: null,
+              error: /unknown management action/i.test(failure instanceof Error ? failure.message : String(failure))
+                ? t.setupModelUnavailable
+                : failure instanceof Error ? failure.message : String(failure),
+            })
+          }
+        }
+      }, [management, t])
+      React.useEffect(() => { void loadModelStatus() }, [loadModelStatus, hasKey, models])
+      const modelData = modelState.data
+      const modelSelected = modelData?.selected === true
+      const modelRecommended = modelData?.recommended ?? null
+      const modelReady = hasKey && models > 0
+      const modelAvailable = modelData?.available === true && modelRecommended !== null
+      // Only a host that explicitly lacks agentDefaultModel (or reports the
+      // official section unavailable) may skip this optional step. A transient
+      // read failure must stay visible and retryable instead of pretending the
+      // whole checklist is ready and persisting onboardingCompleted.
+      const modelUnsupported = modelState.phase === 'ready'
+        && (modelState.error === t.setupModelUnavailable || modelData?.available === false)
+      const modelLoadFailed = modelState.phase === 'ready' && modelData === null
+        && modelState.error !== null && !modelUnsupported
+      const modelStepDone = modelReady && (modelSelected || modelUnsupported)
+      const allDone = modelStepDone
+      const completed = (hasKey ? 1 : 0) + (models > 0 ? 1 : 0) + (modelStepDone ? 1 : 0)
+      const publish = async () => {
+        if (!hasKey || syncing || typeof actions.sync !== 'function') return
+        setActionError(null)
+        try { await actions.sync() } catch (failure) {
+          setActionError(failure instanceof Error ? failure.message : String(failure))
+        }
       }
-      const onKeyDown = (event) => {
-        if (event.key === 'Escape') { event.preventDefault(); finish(); return }
-        const target = event.target
-        const tag = typeof target?.tagName === 'string' ? target.tagName.toLowerCase() : ''
-        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable === true) return
-        if (event.key === 'ArrowRight' && !last) { event.preventDefault(); void goNext(); return }
-        if (event.key === 'ArrowLeft' && step > 0 && !advancing) { event.preventDefault(); setStep((value) => value - 1) }
+      const selectModel = async () => {
+        if (!modelReady || selecting || !modelAvailable || typeof management?.actions?.defaultModelSelect !== 'function') return
+        setActionError(null)
+        setSelecting(true)
+        try {
+          const updated = await management.actions.defaultModelSelect()
+          if (alive.current) setModelState({ phase: 'ready', data: updated !== null && typeof updated === 'object' ? updated : null, error: null })
+        } catch (failure) {
+          if (alive.current) {
+            const raw = failure instanceof Error ? failure.message : String(failure)
+            const code = typeof failure?.code === 'string' ? failure.code : ''
+            setActionError(code === 'default-model-unavailable' || /default model settings are not available/i.test(raw)
+              ? t.setupModelUnavailable
+              : raw || t.setupError)
+          }
+        } finally {
+          if (alive.current) setSelecting(false)
+        }
       }
-      return h('div', { className: 'ccg-onboardingBackdrop', 'data-ccg-onboarding': true, 'data-ccg-onboarding-step': step },
-        h('section', {
-          className: 'ccg-onboardingDialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId,
-          tabIndex: -1, ref: dialogRef, onKeyDown,
-        },
-          h('header', { className: 'ccg-onboardingHead' },
-            h('span', { className: 'ccg-onboardingMark', 'aria-hidden': 'true' }, h(CommandCodeMark, { size: 22 })),
-            h('div', { className: 'ccg-onboardingBrand' },
-              h('span', { className: 'ccg-onboardingKicker' }, 'COMMAND CODE FOR DSH'),
-              h('h2', { id: titleId, className: 'ccg-onboardingTitle' }, t.onboardingTitle)),
-            h('button', { type: 'button', className: 'ccg-onboardingSkip', onClick: finish }, t.onboardingSkip)),
-          h('p', { className: 'ccg-onboardingIntro' }, t.onboardingIntro),
-          h('div', {
-            className: 'ccg-onboardingProgress', role: 'progressbar', 'aria-label': t.onboardingProgress(step + 1, steps.length),
-            'aria-valuemin': 1, 'aria-valuemax': steps.length, 'aria-valuenow': step + 1,
-          }, ...steps.map((_, index) => h('span', {
-            key: index, 'aria-hidden': 'true',
-            className: `ccg-onboardingPip${index === step ? ' ccg-onboardingPipActive' : ''}${index < step ? ' ccg-onboardingPipDone' : ''}`,
-          }))),
-          h('ol', { className: 'ccg-onboardingRail', 'aria-hidden': 'true' },
-            ...steps.map((entry, index) => h('li', {
-              key: entry.short ?? index,
-              className: `ccg-onboardingRailStep${index === step ? ' ccg-onboardingRailStepActive' : ''}${index < step ? ' ccg-onboardingRailStepDone' : ''}`,
-            }, h('span', { className: 'ccg-onboardingRailNum' }, String(index + 1)), h('span', { className: 'ccg-onboardingRailLabel' }, entry.short ?? '')))),
-          h('div', { className: 'ccg-onboardingStep', key: step },
-            h('span', { className: 'ccg-onboardingCount' }, t.onboardingProgress(step + 1, steps.length)),
-            h('h3', { className: 'ccg-onboardingStepTitle' }, current.title),
-            h('p', { className: 'ccg-onboardingBody' }, current.body),
-            step === 0 && props.actions !== undefined
-              ? h(OnboardingAccountConnect, {
-                t, actions: props.actions, status: props.status, statusError: props.statusError,
-                keyState: props.keyState, saving: props.saving === true,
-                registerSubmit: registerConnectSubmit, compact: true,
+      const later = () => { if (typeof props.onLater === 'function') props.onLater() }
+      const finish = () => { if (typeof props.onFinish === 'function') props.onFinish() }
+      const failure = actionError ?? props.syncError ?? (modelState.error === t.setupModelUnavailable ? null : modelState.error) ?? null
+      if (allDone && props.onboardingCompleted !== true) {
+        return h('section', { className: 'ccg-card ccg-setup ccg-setupReady', 'data-ccg-onboarding': true, 'data-ccg-setup': 'ready' },
+          h('div', { className: 'ccg-setupHead' },
+            h('h3', { className: 'ccg-cardTitle' }, t.setupReady),
+            h(Button, { variant: 'primary', onClick: finish }, t.setupFinish)))
+      }
+      const stepClass = (done, active) => done ? 'done' : active ? 'active' : 'pending'
+      const step1 = stepClass(hasKey, !hasKey)
+      const step2 = stepClass(hasKey && models > 0, hasKey && models === 0)
+      const step3 = stepClass(modelStepDone, modelReady && !modelSelected && !modelUnsupported)
+      const stepIcon = (done, icon) => h('span', { className: 'ccg-stepIcon', 'aria-hidden': 'true' },
+        done ? h(IconCheck, { size: 22 }) : icon)
+      const modelDescription = modelSelected
+        ? t.setupSelectedMeta(modelData?.selectedName ?? modelData?.current?.model ?? '')
+        : modelUnsupported
+          ? t.setupModelUnavailable
+          : modelLoadFailed
+            ? t.setupModelError
+            : modelRecommended
+              ? t.setupSelectRecommended(modelRecommended.name ?? modelRecommended.model)
+              : modelState.phase === 'ready'
+                ? t.setupNoModel
+                : t.setupSelectMeta
+      return h('section', { className: 'ccg-card ccg-setup', 'data-ccg-onboarding': true, 'data-ccg-setup': 'steps' },
+        h('div', { className: 'ccg-setupHead' },
+          h('h3', { className: 'ccg-cardTitle' }, t.setupTitle),
+          h(Tag, { tone: 'success', className: 'ccg-tagIcon' }, [
+            h(IconCheck, { key: 'icon', size: 14 }),
+            t.setupProgress(completed, 3),
+          ])),
+        h('p', { className: 'ccg-setupSub' }, t.setupSubtitle),
+        h('div', { className: 'ccg-steps' },
+          h('div', { className: `ccg-step ccg-step-${step1}`, 'data-ccg-setup-step': 'account' },
+            stepIcon(hasKey, h(IconKey, { size: 22 })),
+            h('div', { className: 'ccg-stepBody' },
+              h('h4', { className: 'ccg-stepTitle' }, hasKey ? t.setupAccountTitle : t.onboardingStep1Title),
+              h('p', { className: 'ccg-stepDesc' }, hasKey
+                ? t.setupAccountMeta(accountName, plan, keySource)
+                : t.onboardingStep1Body)),
+            hasKey
+              ? h('div', { className: 'ccg-stepActions' },
+                h(Button, { variant: 'outline', onClick: () => { if (typeof props.onChangeAccount === 'function') props.onChangeAccount() } }, t.setupChangeAccount))
+              : null),
+          !hasKey
+            ? h(OnboardingAccountConnect, {
+                t, actions, status: props.status, statusError: props.statusError,
+                keyState: props.keyState, saving: props.saving === true, compact: true,
               })
-              : null,
-            step === 2 && props.hasKey === true && models === 0 && typeof props.actions?.sync === 'function'
-              ? h('div', { className: 'ccg-onboardingAction' },
+            : null,
+          h('div', { className: `ccg-step ccg-step-${step2}`, 'data-ccg-setup-step': 'publish' },
+            stepIcon(hasKey && models > 0, h(IconUpload, { size: 22 })),
+            h('div', { className: 'ccg-stepBody' },
+              h('h4', { className: 'ccg-stepTitle' }, t.setupPublishTitle),
+              h('p', { className: 'ccg-stepDesc' }, models > 0 ? t.setupPublishedMeta(models) : t.setupPublishMeta(plan, catalog))),
+            hasKey && models === 0
+              ? h('div', { className: 'ccg-stepActions' },
                 h(Button, {
-                  variant: 'outline', size: 'sm',
-                  disabled: props.syncing === true,
-                  'aria-busy': props.syncing === true ? 'true' : undefined,
-                  onClick: () => { void props.actions.sync() },
-                }, props.syncing === true ? t.onboardingStep3Syncing : t.onboardingStep3SyncNow))
-              : null,
-            step === 3
-              ? h(OnboardingPreferences, {
-                t, fields: props.fields, actions: props.actions, management: props.management,
-                appearanceDisabled: props.appearanceDisabled === true,
-              })
-              : null,
-            h('p', { className: `ccg-onboardingTip ccg-onboardingTip-${current.tone}`, role: 'status' },
-              h('span', { className: 'ccg-onboardingTipDot', 'aria-hidden': 'true' }), current.tip)),
-          h('footer', { className: 'ccg-onboardingFoot' },
-            h(Button, {
-              variant: 'ghost', disabled: step === 0, onClick: () => setStep((value) => Math.max(0, value - 1)),
-            }, t.onboardingBack),
-            h('span', { className: 'ccg-spacer' }),
-            last
-              ? h(Button, { variant: 'primary', autoFocus: true, onClick: finish }, t.onboardingDone)
-              : h(Button, {
-                variant: 'primary', disabled: advancing,
-                'aria-busy': advancing ? 'true' : undefined,
-                onClick: () => { void goNext() },
-              }, t.onboardingNext))))
+                  variant: 'primary', size: 'lg', icon: h(IconUpload, { size: 18 }),
+                  busy: syncing, disabled: syncing,
+                  onClick: () => { void publish() },
+                }, syncing ? t.setupPublishing : t.setupPublishAction))
+              : null),
+          h('div', { className: `ccg-step ccg-step-${step3}`, 'data-ccg-setup-step': 'model' },
+            stepIcon(modelStepDone, h(IconSparkles, { size: 22 })),
+            h('div', { className: 'ccg-stepBody' },
+              h('h4', { className: 'ccg-stepTitle' }, t.setupSelectTitle),
+              h('p', { className: 'ccg-stepDesc' }, modelDescription)),
+            modelReady && !modelSelected && !modelUnsupported
+              ? h('div', { className: 'ccg-stepActions' },
+                modelLoadFailed
+                  ? h(Button, {
+                    variant: 'outline', size: 'lg', disabled: selecting,
+                    onClick: () => { void loadModelStatus() },
+                  }, t.setupRetry)
+                  : h(Button, {
+                    variant: 'primary', size: 'lg', icon: h(IconSparkles, { size: 18 }),
+                    busy: selecting, disabled: selecting || modelState.phase === 'loading' || !modelAvailable,
+                    title: modelAvailable || modelState.phase === 'loading' ? undefined : t.setupNoModel,
+                    onClick: () => { void selectModel() },
+                  }, selecting ? t.setupSelecting : t.setupSelectAction))
+              : null)),
+        failure === null
+          ? null
+          : h('p', { className: 'ccg-error ccg-setupError', role: 'alert' }, failure),
+        h('div', { className: 'ccg-setupFoot' },
+          allDone
+            ? h(Button, { variant: 'primary', onClick: finish }, t.setupFinish)
+            : h(Button, { variant: 'outline', onClick: later }, t.setupLater)))
     }
 
     /**
@@ -2870,13 +2974,91 @@
      * Personalization. Unknown periods stay an em dash, never a fabricated
      * zero. While hidden the pill renders nothing and initiates no requests.
      */
+    /**
+     * The mini's second-level sheet answers the question the three percentages
+     * cannot: how many typical turns the current model can still consume from
+     * this account's remaining monthly credits. It uses the same quotaRate and
+     * synthetic-turn basis as the Models page, and never turns missing data
+     * into a confident zero.
+     */
+    function ComposerModelEstimateView(props) {
+      const t = props.t
+      const selection = props.selection
+      const chosen = selection?.next ?? selection?.lastUsed
+      const providerId = typeof chosen?.provider === 'string' ? chosen.provider : ''
+      const modelId = typeof chosen?.model === 'string' ? chosen.model : ''
+      const model = findQuotaModel(props.managementState?.data?.models, providerId, modelId)
+      const quota = model?.quotaRate
+      const modelName = typeof model?.name === 'string' && model.name !== '' ? model.name : modelId || undefined
+      const rateText = quota !== undefined && Number.isFinite(quota.multiplier)
+        ? formatQuotaMultiplier(quota.multiplier) : undefined
+      const estimate = estimateRemainingTurns(props.monthly, quota)
+      const quotaTitle = quota === undefined ? undefined
+        : quota.kind === 'free' ? t.usageModelEstimateNoCharge
+          : rateText === undefined ? undefined
+            : t.modelQuotaRateTooltip(rateText,
+                Number.isFinite(quota.monthlyValue) ? formatMoney(quota.monthlyValue) : '—',
+                quota.isPeak === true,
+                quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier))
+      let state
+      let value
+      let hint
+      if (modelId === '') {
+        state = 'unknown'; value = '—'; hint = t.usageModelEstimateUnknownModel
+      } else if (quota === undefined) {
+        state = 'unknown'; value = '—'; hint = t.usageModelEstimateUnknownRate
+      } else if (estimate?.kind === 'free') {
+        state = 'free'; value = t.usageModelEstimateNoChargeShort; hint = t.usageModelEstimateNoCharge
+      } else if (estimate?.kind === 'turns') {
+        state = 'known'
+        value = estimate.turns === 0 ? t.usageModelEstimateZero
+          : estimate.turns < 1 ? t.usageModelEstimateLessThanOne
+            : t.usageModelEstimateTurns(formatCount(Math.floor(estimate.turns)))
+        hint = t.usageModelEstimateBasis
+      } else {
+        state = 'unknown'; value = '—'; hint = t.usageModelEstimateUnknownMonthly
+      }
+      const estimateTitle = state === 'unknown' ? hint
+        : state === 'free' ? t.usageModelEstimateNoCharge : t.usageModelEstimateBasis
+      return h('section', {
+        className: 'ccg-dockQuotaEstimate', 'aria-label': t.usageModelEstimate, title: estimateTitle,
+        'data-ccg-composer-model-estimate': state, 'data-state': state,
+      },
+        h('div', { className: 'ccg-dockQuotaEstimateHead' },
+          h('span', { className: 'ccg-dockQuotaEstimateLabel' }, t.usageModelEstimate),
+          h('span', {
+            className: 'ccg-dockQuotaEstimateRate', 'data-ccg-composer-model-rate': true, title: quotaTitle,
+          }, rateText ?? '—')),
+        h('div', { className: 'ccg-dockQuotaEstimateMain' },
+          h('strong', { className: 'ccg-dockQuotaEstimateValue', 'data-ccg-composer-model-turns': true }, value),
+          modelName === undefined ? null : h('span', {
+            className: 'ccg-dockQuotaEstimateModel', 'data-ccg-composer-model-name': true, title: modelName,
+          }, modelName)),
+        state === 'unknown'
+          ? h('p', { className: 'ccg-dockQuotaEstimateHint', 'data-ccg-composer-model-hint': true }, t.usageModelEstimateUnknownShort)
+          : null)
+    }
+
+    /** `useProjection` is a host-provided hook, so only the live wrapper calls it. */
+    function ComposerModelEstimateLive(props) {
+      const selection = props.useProjection('modelSelection')
+      return h(ComposerModelEstimateView, { ...props, selection })
+    }
+
+    function ComposerModelEstimate(props) {
+      return typeof props.useProjection === 'function'
+        ? h(ComposerModelEstimateLive, props)
+        : h(ComposerModelEstimateView, props)
+    }
+
     function ComposerQuotaPill(props) {
       const t = props.t
       const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
       const status = state.status
       const actions = props.actions
       const visible = state.fields?.showComposerQuota !== false
-      const peak = useManagementPeak(props.management)
+      const managementState = useManagementSnapshot(props.management)
+      const peak = managementPeak(managementState)
       const [open, setOpen] = React.useState(false)
       const rootRef = React.useRef(null)
       const triggerRef = React.useRef(null)
@@ -3081,6 +3263,7 @@
             ? null : h('p', { className: 'ccg-dockQuotaDetailsError', role: 'alert' }, `${t.usageFailed}: ${state.usage.error}`),
           h('div', { className: 'ccg-dockQuotaDetailsList', 'aria-busy': busy ? 'true' : undefined },
             ...detailItems.map(detailRow)),
+          h(ComposerModelEstimate, { t, monthly, managementState, useProjection: props.useProjection }),
           fetchedLabel === null ? null : h('p', { className: 'ccg-dockQuotaDetailsUpdated', 'data-ccg-composer-detail-updated': fetchedStale ? 'stale' : 'fresh' },
             t.usageUpdatedAt(fetchedLabel), fetchedStale ? ` · ${t.usageStale}` : null))
         : null)
@@ -3240,7 +3423,6 @@
             disabled: busy, 'aria-busy': busy ? 'true' : undefined,
             onClick: () => { void props.actions.refreshUsage() },
           }, busy ? t.usageLoading : t.usageRefresh)),
-        h('p', { className: 'ccg-hint' }, t.quotaPaneHint),
         usage.error === undefined || usage.error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, `${t.usageFailed}: ${usage.error}`),
         Number.isFinite(Date.parse(report?.fetchedAt)) && Date.now() - Date.parse(report.fetchedAt) > USAGE_REFRESH_MS * 2
           ? h(Tag, { tone: 'warning' }, t.usageStale) : null,
@@ -3372,7 +3554,6 @@
           }, t.taskUsageExport),
           h(Button, { variant: 'outline', size: 'sm', disabled: loading, 'aria-busy': loading ? 'true' : undefined,
             onClick: () => setReload((value) => value + 1) }, loading ? t.usageLoading : t.taskUsageRefresh)),
-        h('p', { className: 'ccg-hint' }, t.taskUsageHint),
         state.error === null ? null : h('p', { className: 'ccg-error', role: 'alert' }, `${t.taskUsageFailed}: ${state.error}`),
         report === undefined
           ? (loading ? (delayed ? h(LoadingSkeleton, { lines: 3 }) : null) : null)
@@ -3424,7 +3605,6 @@
                     rangeFrom !== '' || rangeTo !== '' ? h(Button, {
                       variant: 'ghost', size: 'sm', onClick: () => { setRangeFrom(''); setRangeTo('') },
                     }, t.taskUsageRangeClear) : null),
-                  h('p', { className: 'ccg-hint' }, t.taskUsageRangeNote),
                   rangeInvalid !== undefined ? h('p', { className: 'ccg-error', role: 'alert', 'data-ccg-session-range-invalid': true },
                     t.taskUsageRangeInvalid) : null,
                   rangeValid === undefined ? null : rangeValid.days === 0
@@ -3560,10 +3740,13 @@
         store !== undefined && typeof store.subscribe === 'function' ? store.subscribe : noopSubscribe,
         store !== undefined && typeof store.getSnapshot === 'function' ? store.getSnapshot : nullSnapshot,
         store !== undefined && typeof store.getSnapshot === 'function' ? store.getSnapshot : nullSnapshot)
+      const managementState = useManagementSnapshot(props.management)
       const zdrPolicy = state?.status?.zdr
       const zdrException = zdrPolicy?.exceptions?.[`${providerId}/${model.id}`] ?? zdrPolicy?.exceptions?.[model.id]
       const zdrOn = zdrException === 'on' || (zdrPolicy?.enabled === true && zdrException !== 'off')
-      if (!/^commandcode-(?:go|goat|pro|max)(?:-|$)/.test(providerId)) return h('span', { className: 'ccg-pickerPlain' }, model.name ?? model.id ?? '')
+      const supportedProvider = /^commandcode-(?:go|goat|pro|max)(?:-|$)/.test(providerId)
+        || /^commandcode-pool(?:-acct-.+)?$/.test(providerId)
+      if (!supportedProvider) return h('span', { className: 'ccg-pickerPlain' }, model.name ?? model.id ?? '')
       const rawName = typeof model.name === 'string' && model.name !== '' ? model.name : model.id
       const free = / · Free$/.test(rawName)
       const baseName = free ? rawName.replace(/ · Free$/, '') : rawName
@@ -3577,9 +3760,21 @@
       const badge = (key, text, tone, title) => h('span', {
         key, className: 'ccg-pickBadge', 'data-tone': tone, 'aria-hidden': 'true', title,
       }, text)
+      const quota = findQuotaModel(managementState?.data?.models, providerId, model.id)?.quotaRate
+      const quotaText = quota?.kind === 'paid' && Number.isFinite(quota.multiplier)
+        ? formatQuotaMultiplier(quota.multiplier) : null
+      const quotaTitle = quotaText === null ? undefined : props.t?.modelQuotaRateTooltip?.(
+        quotaText,
+        Number.isFinite(quota.monthlyValue) ? formatMoney(quota.monthlyValue) : '—',
+        quota.isPeak === true,
+        quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier))
       return h('span', { className: 'ccg-pickerLabel', 'data-ccg-picker-label': providerId },
         h('span', { className: 'ccg-pickerName' }, baseName),
         free ? badge('free', 'FREE', 'free') : null,
+        quotaText === null ? null : h('span', {
+          key: 'rate', className: 'ccg-pickBadge', 'data-tone': 'rate',
+          'data-ccg-picker-rate': true, title: quotaTitle,
+        }, quotaText),
         vision ? badge('vision', lang === 'en' ? 'Vision' : '视觉', 'quiet') : null,
         zdrOn ? badge('zdr', 'ZDR', 'quiet', props.t?.zdrPriceNotice) : null,
         reasoning && props.placement !== 'trigger' ? badge('reasoning', lang === 'en' ? 'Reasoning' : '推理', 'quiet') : null,

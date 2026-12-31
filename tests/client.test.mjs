@@ -256,10 +256,10 @@ describe('bundle shape and stylesheet', () => {
     const css = entry.meta().stylesheets['client.css'].text({ asset: () => '' })
     const bundleBytes = Buffer.byteLength(source)
     const cssBytes = Buffer.byteLength(css)
-    assert.ok(bundleBytes <= 720_000, `client bundle grew past budget: ${bundleBytes} bytes`)
-    assert.ok(gzipSync(Buffer.from(source)).length <= 165_000, 'client bundle gzip grew past budget')
-    assert.ok(cssBytes <= 155_000, `generated CSS grew past budget: ${cssBytes} bytes`)
-    assert.ok(gzipSync(Buffer.from(css)).length <= 23_000, 'generated CSS gzip grew past budget')
+    assert.ok(bundleBytes <= 782_000, `client bundle grew past budget: ${bundleBytes} bytes`)
+    assert.ok(gzipSync(Buffer.from(source)).length <= 175_500, 'client bundle gzip grew past budget')
+    assert.ok(cssBytes <= 168_000, `generated CSS grew past budget: ${cssBytes} bytes`)
+    assert.ok(gzipSync(Buffer.from(css)).length <= 24_000, 'generated CSS gzip grew past budget')
     for (const serverOnly of [
       'COMMAND CODE // TERMINAL USAGE',
       'createAccountPool',
@@ -1128,7 +1128,7 @@ describe('pure helpers and copy', () => {
       '.ccg-select:focus-visible', '.ccg-textarea:focus-visible', '.ccg-checkbox:focus-visible',
       '.ccg-pageTab:focus-visible', '.ccg-tab:focus-visible', '.ccg-fbSwitch:focus-visible',
       '.ccg-disclosure:focus-visible', '.ccg-modelList:focus-visible', '.ccg-pillBtn:focus-visible',
-      '.ccg-onboardingDialog:focus-visible', '.ccg-onboardingSkip:focus-visible',
+      '.ccg-onboardingDialog:focus-visible', '.ccg-privacyRow:focus-visible',
     ]) {
       assert.ok(css.includes(selector), `missing visible focus rule: ${selector}`)
     }
@@ -1165,6 +1165,42 @@ describe('pure helpers and copy', () => {
     assert.equal(percentOf({ cap: 60, usedKnown: false, capKnown: true }), undefined)
     assert.equal(percentOf({ cap: 0, used: 0, usedKnown: true, capKnown: true }), undefined)
     assert.equal(percentOf(undefined), undefined)
+  })
+
+  it('maps model quota multipliers by protocol route and estimates remaining typical turns', async () => {
+    const { exports } = await loadBundle()
+    const { findQuotaModel, estimateRemainingTurns, TYPICAL_TURNS_PER_MONTH_AT_BASE } = exports.__internals
+    assert.equal(TYPICAL_TURNS_PER_MONTH_AT_BASE, 50_000)
+    const models = [
+      { id: 'vendor/a', route: 'openai', name: 'Vendor A', quotaRate: { kind: 'paid', multiplier: 1.38 } },
+      { id: 'vendor/a', route: 'anthropic', name: 'Vendor A', quotaRate: { kind: 'paid', multiplier: 2.5 } },
+      { id: 'vendor/free', route: 'responses', name: 'Vendor Free', quotaRate: { kind: 'free', multiplier: 0 } },
+      { id: 'vendor/no-rate', route: 'openai', name: 'No rate' },
+      { id: 'vendor/a-no-rate', route: 'openai', name: 'First without rate' },
+      { id: 'vendor/a-no-rate', route: 'anthropic', name: 'Second with rate', quotaRate: { kind: 'paid', multiplier: 4.2 } },
+    ]
+    assert.equal(findQuotaModel(models, 'commandcode-goat-autosync', 'vendor/a').quotaRate.multiplier, 1.38)
+    assert.equal(findQuotaModel(models, 'commandcode-goat-anthropic', 'vendor/a').quotaRate.multiplier, 2.5)
+    assert.equal(findQuotaModel(models, 'commandcode-goat-responses', 'vendor/a').quotaRate.multiplier, 1.38, 'unknown route falls back to same-id entries')
+    assert.equal(findQuotaModel(models, 'commandcode-pool', 'vendor/a').quotaRate.multiplier, 1.38)
+    assert.equal(findQuotaModel(models, 'commandcode-pool-acct-primary', 'vendor/a').quotaRate.multiplier, 1.38)
+    assert.equal(findQuotaModel(models, 'commandcode-pool', 'vendor/a-no-rate').quotaRate.multiplier, 4.2, 'prefer entries that actually carry quotaRate')
+    assert.equal(findQuotaModel(models, 'commandcode-pool', 'missing'), undefined)
+    assert.equal(findQuotaModel(null, 'commandcode-pool', 'vendor/a'), undefined)
+
+    const monthly = { known: true, remaining: 56, cap: 70 }
+    const quota = { kind: 'paid', multiplier: 1.38 }
+    const estimate = estimateRemainingTurns(monthly, quota)
+    assert.equal(estimate.kind, 'turns')
+    assert.ok(Math.abs(estimate.turns - (56 / 70) * 50_000 / 1.38) < 1e-9)
+    assert.deepEqual(estimateRemainingTurns({ known: true, remaining: 0, cap: 70 }, quota), { kind: 'turns', turns: 0 })
+    assert.deepEqual(estimateRemainingTurns(monthly, { kind: 'free', multiplier: 0 }), { kind: 'free' })
+    assert.deepEqual(estimateRemainingTurns(monthly, { kind: 'paid', multiplier: 0 }), { kind: 'free' })
+    assert.equal(estimateRemainingTurns({ known: false, remaining: 56, cap: 70 }, quota), undefined)
+    assert.equal(estimateRemainingTurns({ known: true, cap: 70 }, quota), undefined)
+    assert.equal(estimateRemainingTurns({ known: true, remaining: 56, cap: 0 }, quota), undefined)
+    assert.equal(estimateRemainingTurns(monthly, { kind: 'paid', multiplier: -1 }), undefined)
+    assert.equal(estimateRemainingTurns(monthly, undefined), undefined)
   })
 
   it('exports session usage to CSV with date/turn rows and textually unknown costs', async () => {

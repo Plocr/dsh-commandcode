@@ -12,7 +12,7 @@ import { collectTables, dollars, parseMaxAgeDays, renderModule } from '../script
  */
 describe('dollar equivalents', () => {
   it('quotes a positive, ordered range for every plan the pages publish', () => {
-    for (const [plan, pool] of [['goat', 70], ['pro', 80]]) {
+    for (const [plan, pool] of [['go', 10], ['goat', 70], ['pro', 80]]) {
       const dollar = planDollar(plan, { monthly: pool })
       assert.ok(dollar, `${plan} has a table`)
       assert.equal(dollar.pool, pool)
@@ -40,7 +40,6 @@ describe('dollar equivalents', () => {
   })
 
   it('answers nothing for a plan this build has no table for', () => {
-    assert.equal(planDollar('go'), null)
     assert.equal(planDollar('enterprise'), null)
     assert.equal(planDollar(undefined), null)
   })
@@ -136,6 +135,8 @@ describe('dollar table builder', () => {
 
   it('finds columns by header and keeps the paid duplicate of a Max model', () => {
     const pages = {
+      go: table([header, ['Go premium', '$0.15', '$0.60', '$0.003', '-', 'x', '$10']])
+        + table([header, ['Go standard', '$0.15', '$0.60', '$0.003', '-', 'x', '$6']]),
       goat: table([header, ['Goat model', '$0.15', '$0.60', '$0.003', '-', 'x', '$70']]),
       pro: table([header, ['Pro model', '$0.15', '$0.60', '$0.003', '-', 'x', '$80']]),
       max: table([
@@ -145,7 +146,9 @@ describe('dollar table builder', () => {
       ]),
     }
     const tables = collectTables(pages)
-    assert.equal('go' in tables, false)
+    assert.equal(tables.go.values['Go premium'], 10)
+    assert.equal(tables.go.values['Go standard'], 6)
+    assert.equal(tables.go.pool, 10)
     assert.equal(tables.goat.values['Goat model'], 70)
     assert.equal(tables.pro.values['Pro model'], 80)
     assert.equal(tables['max-10x'].values['Muse Promo'], 150)
@@ -156,6 +159,7 @@ describe('dollar table builder', () => {
 
   it('renders a module whose generated API keeps the host-facing invariants', () => {
     const pages = {
+      go: table([header, ['Go model', '$0.15', '$0.60', '$0.003', '-', 'x', '$10']]),
       goat: table([header, ['Goat model', '$0.15', '$0.60', '$0.003', '-', 'x', '$70']]),
       pro: table([header, ['Pro model', '$0.15', '$0.60', '$0.003', '-', 'x', '$80']]),
       max: table([
@@ -173,6 +177,7 @@ describe('dollar table builder', () => {
 
   it('renders the strict dollarRange into the generated module', async () => {
     const pages = {
+      go: table([header, ['Go model', '$0.15', '$0.60', '$0.003', '-', 'x', '$10']]),
       goat: table([header, ['Goat model', '$0.15', '$0.60', '$0.003', '-', 'x', '$70']]),
       pro: table([header, ['Pro model', '$0.15', '$0.60', '$0.003', '-', 'x', '$80']]),
       max: table([
@@ -200,7 +205,7 @@ describe('dollar table builder', () => {
   it('fails closed when a required page/table is missing', () => {
     assert.throws(() => collectTables({}), /no page captured/)
     assert.throws(() => collectTables({
-      goat: '<table></table>', pro: '<table></table>', max: '<table></table>',
+      go: '<table></table>', goat: '<table></table>', pro: '<table></table>', max: '<table></table>',
     }), /no dollar table captured/)
   })
 

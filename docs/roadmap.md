@@ -1,8 +1,16 @@
 # 路线图 · Roadmap
 
-> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.16.0 发行说明](../RELEASE_NOTES_0.16.0.md) 为准。
+> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.17.0 发行说明](../RELEASE_NOTES_0.17.0.md) 为准。
 
-## 0.16.0（当前版本：已落地范围）
+## 0.17.0（当前版本）
+
+0.17.0 统一方正设计语言、把「开始使用」改为概览内联清单、合并通知与提醒并把 ZDR 移到「设置 → 访问与隐私」、接入 DSH 官方统一辅助模型，并收口多账户按套餐分组与三协议组合路由。发布前修复了候选模型只取已发布/实际可服务模型、Go 多账户真实同意门禁与撤销清理、旧宿主「开始使用」兼容，以及通知按钮、ZDR 校验和 StrictMode 细节。离线 **987 tests / 133 suites / 987 pass**，`verify:client` 774,320 bytes（gzip 172,296），本机 DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项通过。
+
+- [x] **界面与接入** — 方正控件、图标与全局小字清理；概览内联清单连接/发布/选默认模型；通知与提醒单卡；ZDR 与模型例外移至设置页。
+- [x] **宿主与路由** — 官方 `auxiliary-model`、官方供应商行可见且内部账号路由隐藏、多账户按套餐分组/三协议组合路由、模型倍率/mini 估算、候选模型发布状态过滤、Go `guard.canUse` 撤销清理。
+- [ ] **发布与后续** — 等待推送 `v0.17.0` tag 触发的 CI/Release 结果；继续验证双真实账号网关换号、Go 完整错误/取消/多模态矩阵、真实读屏/人工 WCAG、真实账单与逐版本设备复验。
+
+## 0.16.0（历史版本：已落地范围）
 
 0.16.0 将包名切到 `@plocr/dsh-commandcode` 并发布到 npm（`latest`，带 provenance），同时纳入此前 post-0.15 main 的 Go provider、多账号、成本/模型分析、TUI、隐私可靠性与无障碍验证成果。main CI [run `52342138752`](https://github.com/Plocr/dsh-commandcode/actions/runs/52342138752) **8/8 job success**；tag Release workflow [run `52342138476`](https://github.com/Plocr/dsh-commandcode/actions/runs/52342138476) **10/10 job success**。离线 **900 tests / 127 suites / 900 pass**，`verify:client` 通过（655,289 bytes），本地 packed `verify:host --packed --no-ui` **21 项通过**；真实 Go 账户 2 次最小 `/v1/generate` HTTP 200；真实 DSH + Chrome axe-core 五视图 dark/light 扫描 0 WCAG A/AA 违规；干净 npm 安装、GitHub 附件与 npm tarball SHA-256 一致（2,245,929 bytes / `b85e2f8d…7029`）、临时 DSH profile `dsh plugin add`/`--dump-config` 成功。详见 [compatibility](compatibility.md) 与 [RELEASE_NOTES_0.16.0.md](../RELEASE_NOTES_0.16.0.md)。
 

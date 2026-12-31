@@ -148,6 +148,15 @@
     const IconWarning = icon(h('path', { key: 'triangle', d: 'M8 2.5 14 13H2L8 2.5Z' }), h('path', { key: 'stem', d: 'M8 6.5v3' }), h('circle', { key: 'dot', cx: 8, cy: 11, r: 0.6, fill: 'currentColor', stroke: 'none' }))
     const IconCheck = icon(h('path', { key: 'tick', d: 'm3.5 8.5 3 3 6-7' }))
     const IconChevronRight = icon(h('path', { key: 'chevron', d: 'm6 3.5 4.5 4.5L6 12.5' }))
+    const IconBell = icon(h('path', { key: 'bell', d: 'M3.5 11V7a4.5 4.5 0 0 1 9 0v4l1.3 1.3H2.2L3.5 11Z' }), h('path', { key: 'clapper', d: 'M6.3 13.2h3.4' }))
+    const IconTrash = icon(h('path', { key: 'lid', d: 'M2.8 4.5h10.4M6.2 4.5V2.8h3.6v1.7M4.2 4.5l.7 9h6.2l.7-9M6.6 7v4M9.4 7v4' }))
+    const IconCheckAll = icon(h('path', { key: 'first', d: 'm2 8.2 2.6 2.6 4.1-4.8' }), h('path', { key: 'second', d: 'm6.8 10.1 1.5 1.5 5.2-6' }))
+    const IconKey = icon(h('circle', { key: 'bow', cx: 5.2, cy: 10.2, r: 2.4 }), h('path', { key: 'shaft', d: 'm7 8.5 5.7-5.7M10.2 5l1.6 1.6M12.3 2.9l1.6 1.6' }))
+    const IconUpload = icon(h('path', { key: 'stem', d: 'M8 10.5V2.8M5.2 5.5 8 2.8l2.8 2.7M2.8 10.5v2.7h10.4v-2.7' }))
+    const IconSparkles = icon(h('path', { key: 'star', d: 'm8 2 1.1 3.2L12.2 6.3l-3.1 1.1L8 10.5 6.9 7.4 3.8 6.3l3.1-1.1L8 2Z' }), h('path', { key: 'spark', d: 'm12.5 9.7.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z' }))
+    const IconShield = icon(h('path', { key: 'shield', d: 'M8 2 3.4 3.8v3.7c0 2.8 1.6 4.8 4.6 6 3-1.2 4.6-3.2 4.6-6V3.8L8 2Z' }), h('path', { key: 'tick', d: 'm5.9 7.6 1.4 1.4 2.8-2.8' }))
+    const IconSliders = icon(h('path', { key: 'lines', d: 'M2.8 5h5.4M10.2 5h3M2.8 11h2.8M8.4 11h4.8' }), h('circle', { key: 'upper', cx: 9, cy: 5, r: 1.2 }), h('circle', { key: 'lower', cx: 7, cy: 11, r: 1.2 }))
+    const IconLayers = icon(h('path', { key: 'top', d: 'M8 2.2 13.5 5 8 7.8 2.5 5 8 2.2Z' }), h('path', { key: 'middle', d: 'm2.5 7.6 5.5 2.8 5.5-2.8' }), h('path', { key: 'bottom', d: 'm2.5 10.2 5.5 2.8 5.5-2.8' }))
 
     /**
      * Loading that stays quiet for short reads.

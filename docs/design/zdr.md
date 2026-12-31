@@ -1,6 +1,6 @@
 # ZDR 策略与请求头设计（P1）
 
-**状态（0.15.0）**：**已由 lead 接入插件主路径**。`lib/zdr.js` 是策略与纯函数模块（[测试](../../tests/zdr.test.mjs) 27 项）；lead 随后在 `lib/index.js` 接入 `zdrEnabled` / `zdrModelExceptions` 配置与 `llm-pi-ai/request-headers` 监听器，在 `lib/managementState()` / `lib/bridge.js` 的 `/describe` 暴露策略，在 `src/client/controller.js` 的「用量与提醒」加入状态/开关/模型例外编辑，模型选择器显示 `ZDR` 徽标，`lib/configuration-transfer.js` 纳入便携导出/导入。ZDR 是默认关闭的正式功能，不是实验开关。
+**状态（0.17.0 界面）**：**已由 lead 接入插件主路径**。`lib/zdr.js` 是策略与纯函数模块（[测试](../../tests/zdr.test.mjs) 27 项）；`lib/index.js` 接入 `zdrEnabled` / `zdrModelExceptions` 配置与 `llm-pi-ai/request-headers` 监听器，在 `lib/managementState()` / `lib/bridge.js` 的 `/describe` 暴露策略，`src/client/controller.js` 的「设置 → 访问与隐私」提供开关与模型例外编辑，模型选择器显示 `ZDR` 徽标，`lib/configuration-transfer.js` 纳入便携导出/导入。ZDR 是默认关闭的正式功能，不是实验开关。
 
 ## 1. 结论与用户要求
 
@@ -65,7 +65,7 @@
 
 ## 4. 已接入的 UI、管理态与桥接
 
-- **用量与提醒 → ZDR（零数据保留）**：显示当前状态标签（`ZDR 已开启` / `ZDR 已关闭`）与“模型能力尚未由目录确认，不代表已支持 ZDR”；全局开关写入 `zdrEnabled`；按模型例外文本域（每行 `模型=on` 或 `provider/模型=off`）经解析校验后写入 `zdrModelExceptions`，支持放弃未保存修改与保存提示；提示同时包含价格与 422 不去头重试说明。
+- **设置 → 访问与隐私**：一整行 ZDR 方形开关与一句风险说明，不再显示重复的状态标签，也不折叠；同卡片「模型例外」行点击后在卡片内展开编辑区。全局开关写入 `zdrEnabled`；按模型例外文本域（每行 `模型=on` 或 `provider/模型=off`）经解析校验后写入 `zdrModelExceptions`，支持放弃未保存修改与保存提示；说明包含价格与 422 不去头重试。客户端正常显示图片不需要开启 ZDR 或任何隐私模式。
 - **模型选择器徽标**：`ModelPickerLabel` 使用 `state.status.zdr` 的 enabled + 例外计算当前模型是否实际启用 ZDR，启用时显示 `ZDR` 徽标与价格提示 title；该显示不声称模型能力为 supported。管理态中的每个模型也附带 `zdrStatus`（由 `zdrStateFor` 计算）。
 - **Host 管理态**：`managementState()` 返回 `zdr: { enabled, exceptions, priceNotice, status: 'on' | 'off', capability: 'unknown' }`；桥接 `/describe` 返回 `zdr: { enabled, exceptions }`。
 - **便携配置**：`configuration-transfer.js` 的 `PORTABLE_FIELDS` 已包含 `zdrEnabled`、`zdrModelExceptions`，导入时用 `validateZdrConfig` 校验 `exceptions`。
@@ -73,7 +73,7 @@
 
 ## 5. 测试、未做与边界
 
-- 已验证：`tests/zdr.test.mjs` **27 项通过**（默认关闭、显式能力三态、全局与例外优先级、provider 限定键、配置校验/序列化、422 识别与 `retryWithoutHeader: false`、五种中英文状态与价格提示）；插件与客户端测试中另覆盖 `zdrEnabled`/`zdrModelExceptions`/`x-cmd-zdr`/`request-headers`/徽标与导出（`tests/plugin.test.mjs`、`tests/client.dom-ui.test.mjs`）。全量离线 **796 tests / 114 suites / 796 pass**。
+- 已验证：`tests/zdr.test.mjs` **27 项通过**（默认关闭、显式能力三态、全局与例外优先级、provider 限定键、配置校验/序列化、422 识别与 `retryWithoutHeader: false`、五种中英文状态与价格提示）；插件与客户端测试中另覆盖 `zdrEnabled`/`zdrModelExceptions`/`x-cmd-zdr`/`request-headers`/徽标、客户端格式/重复/宿主拒绝与导出（`tests/plugin.test.mjs`、`tests/client.dom-ui.test.mjs`）。0.17.0 全量离线回归以根目录 `npm test` 为准（**987 tests / 133 suites / 987 pass**）。
 - 仍未做/未验证：
   1. 目录尚无明确的 ZDR 能力声明来源，`supported`/`unsupported` 只能用显式输入或测试覆盖；
   2. 真实 Command Code 请求带 `x-cmd-zdr` 的线上验证与真实 422 拒绝重试验证未执行；

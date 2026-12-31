@@ -34,9 +34,8 @@ npm run verify:live           # 可选的真实网络/宿主验证；按需运�
 - `verify:live` 可能接触真实网络/账户端点，只在自己的环境按需运行，不要把输出（含账户名等）贴到 issue；不要用真实 Key 生成测试夹具。
 - 测试使用合成凭据、隔离 `DSH_HOME` 或 fixture 服务；默认 `npm test` 必须保持离线可重复。
 - CI 的 dollar 步骤使用 `npm run verify:dollar -- --allow-drift`：实时目录漂移只输出 warning、不阻断发布；快照超过 **14 天**仍失败。本地 strict `npm run verify:dollar` 通过；PR 中只跑 strict 命令即可，不要改成忽略过期。
-- 0.15.0 当前离线套件为 **796 tests / 114 suites**（以实际 `npm test` 输出为准；最近细分为 DOM 69、plugin 83、dsh-go native 13、account-pool 29、go-compatibility 20、zdr 27、host-updates 9、reliability 15、dollar 14）。GitHub Actions main CI [run `52197020355`](https://github.com/Plocr/dsh-commandcode/actions/runs/52197020355) **8/8 job success**、tag Release workflow [run `52198160587`](https://github.com/Plocr/dsh-commandcode/actions/runs/52198160587) **10/10 job success**（npm job 虽 success 但实际跳过发布，日志确认 `NPM_TOKEN` 未配置、无假发布）。新增模块单测在 `tests/` 下独立可跑。
-- 0.15.0 本地最终 tarball 隔离宿主验证已通过：DSH 0.4.0-rc.1 `verify-host.mjs --packed --keep` 58 项；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 21 项；dsh-go 官方检查器中英文各 10 views / 0 fatal / 4 原生贡献，试验宿主动作通过。Actions runner 验证已全绿（见上），但这些都**不是真实 Desktop 会话或 Android 真机验证**；真实 Desktop 会话与 Android 真机 0.15 复验仍未做（待验证）。
-- 0.15.0 已于 **2026-12-28** 发布为 GitHub Release [`v0.15.0`](https://github.com/Plocr/dsh-commandcode/releases/tag/v0.15.0)（`publishedAt` 2026-12-28T00:58:16Z，非 draft / prerelease；tag `v0.15.0` 指向 commit `75e33851479cf056d1c9594aecfeffdc7d33445c`，与 main 相同）；资产 `dsh-commandcode-0.15.0.tgz`（1,344,325 bytes，SHA-256 `d1077837d3f9b599de0dee16d5d607a47041af1facade420994d4e7bc670b5b3`）、`dsh-commandcode-0.15.0.tgz.sha256`、`SHA256SUMS`。仅有 GitHub Release 分发，**npm 未发布**（NPM_TOKEN、包名归属与 `@plocr` scope 权属仍阻塞）。
+- 当前 0.17.0 离线套件为 **987 tests / 133 suites / 987 pass**（以实际 `npm test` 输出为准）；`verify:client` 774,320 bytes（gzip 172,296），CSS 167,088 bytes（gzip 23,813）。真实 DSH 0.4.1-alpha.1 隔离 profile：`verify:host -- --no-ui` 21 项、完整真实 Chrome UI 74 项通过；`verify:dollar -- --allow-drift` 通过。
+- 发布前验证与历史 0.15/0.16 的 CI、宿主和真机记录分别见 [RELEASE_NOTES_0.17.0.md](RELEASE_NOTES_0.17.0.md)、[docs/compatibility.md](docs/compatibility.md) 与 [docs/design/android-verification.md](docs/design/android-verification.md)。本地隔离宿主不等同于真实 Desktop、真机或真实账户；0.17.0 的 GitHub Actions / tag 发布由推送 `v0.17.0` 触发，结果以实际运行为准。
 
 ## 代码与文档约定
 
@@ -45,9 +44,9 @@ npm run verify:live           # 可选的真实网络/宿主验证；按需运�
 - 账户与用量读取要保留“缺失不是 0”的语义：拿不到的数字显示不可用，不伪造进度或估算。
 - 生成的供应商路由只清理本插件生成且不带用户 `modelOverrides` 的条目；退役档位路由要能被识别。
 - ZDR：配置字段为 `zdrEnabled`（默认 `false`）与 `zdrModelExceptions`（`on`/`off`）；请求头只通过 `llm-pi-ai/request-headers` 加到本插件生成 route 的推理请求，不发给无关 provider 或模型发现；全局开启时能力未知的模型也按用户选择发送，但 capability 仍为 `unknown`，不得改成宣称 supported；422 不去头重试。相关设计见 [docs/design/zdr.md](docs/design/zdr.md)。
-- 宿主插件管理更新：只经 DSH `pluginManager` 执行，仅限可写的 npm Registry 安装；GitHub/tgz 必须明确显示不是 npm Registry 安装并保留 GitHub Releases 只读后备；摘要不得返回安装日志、原始诊断或凭据。见 [docs/design/host-updates.md](docs/design/host-updates.md)。
-- `lib/account-pool.js` 与 `lib/go-compatibility.js` 目前只是未接线的内部基础模块，不要把它们描述为已注册 provider、已接入请求路径或真实账户已验收；文档状态用“基础模块已实现，provider/运行时集成未完成”。见 [docs/design/multi-account.md](docs/design/multi-account.md)、[docs/design/go-compat.md](docs/design/go-compat.md)。Go 方向按 [docs/experimental.md](docs/experimental.md) 的非官方、默认关闭、显式同意、可能违反上游条款处理。
-- 仍未实现的方向（成本分析新维度/CSV、价格快照自动过期、TUI、跨协议 Vision 审计、P2 截图/视频/无障碍）不要写成已完成；现状见 [docs/roadmap.md](docs/roadmap.md) 与 [docs/experimental.md](docs/experimental.md)。
+- 宿主插件管理更新：只经 DSH `pluginManager` 执行，仅限可写的 npm Registry 安装；GitHub/tgz 必须明确显示不是 npm Registry 安装，并引导到 DSH 插件管理或重新安装。0.16.2 起没有 GitHub Releases 只读后备；摘要不得返回安装日志、原始诊断或凭据。见 [docs/design/host-updates.md](docs/design/host-updates.md)。
+- `lib/account-pool.js`、多账户宿主/组合路由与 Go 实验适配器已经接入，但仍默认关闭且需满足各自同意/确认条件；不要写成默认启用、官方授权或已完成全量真实验收。文档状态以代码、测试和 [docs/experimental.md](docs/experimental.md) 的未验证边界为准。
+- 剩余未验证方向包括真实双账号网关换号、Go 完整错误/取消/多模态矩阵、真实读屏与人工 WCAG、真实账单对账以及逐版本真实 Desktop/设备复验；不要写成已完成。现状见 [docs/roadmap.md](docs/roadmap.md)、[docs/compatibility.md](docs/compatibility.md) 与 [docs/experimental.md](docs/experimental.md)。
 - 新增或修改界面时同步更新 `locale/zh.json`、`locale/en.json` 或客户端文案表，检查可访问性（键盘操作、焦点归还、对比度）与深浅主题。
 - 文档：新增/修改行为时更新相关 `docs/` 文档；相对链接必须指向存在的文件；中文为主，英文 `docs/DETAIL.md` 保持完整；不要在文档里粘贴邀请链接、联系方式或未脱敏数据。不要夸大验证状态：未跑的宿主/平台写“待验证”，不写“通过”。
 
@@ -60,7 +59,7 @@ npm run verify:live           # 可选的真实网络/宿主验证；按需运�
 ## 提交 Issue
 
 - **Bug**：使用仓库的 Bug 模板，给出最小复现：插件版本、DSH 或 dsh-go 版本、操作系统/设备、安装来源（Release `.tgz` / `github:`）、订阅档位、操作步骤、期望与实际结果、脱敏后的错误分类与截图。
-- **功能请求**：使用 Feature 模板，先说明使用场景与现状限制；多账号与 Go 档位实验兼容已有基础模块但未接线，请直接引用对应设计文档；ZDR 已在 0.15.0 接入（默认关闭），问题按 Bug/用法反馈；成本分析新维度/CSV、TUI 等未实现方向见路线图，不重复开新方向。
+- **功能请求**：使用 Feature 模板，先说明使用场景与现状限制；多账号与 Go 档位实验兼容已接入但仍是默认关闭的实验特性，请先阅读 [docs/experimental.md](docs/experimental.md) 与对应设计文档；ZDR 是默认关闭的正式功能；其余方向与已验证边界见路线图与兼容矩阵。
 - 不要在 issue/PR 中粘贴：API Key、`Authorization` / `x-api-key` 头、Cookie、完整对话、工具参数、附件内容或未脱敏日志。截图请遮挡账户名、邮箱与密钥。
 - 安全漏洞走私下的 [SECURITY](SECURITY.md) 渠道，不公开提交细节或 PoC。
 

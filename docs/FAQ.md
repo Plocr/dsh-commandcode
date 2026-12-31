@@ -52,10 +52,10 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 12. 能从 npm 安装吗？包名是什么？
 
-可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.16.1**（已适配 DSH 0.4.0-rc.2 / 0.4.1-alpha.1），安装方式：
+可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.17.0**（保持对 DSH 0.4.0-rc.2 / 0.4.1-alpha.1 的兼容），安装方式：
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
+dsh plugin --profile web add @plocr/dsh-commandcode@0.17.0
 ```
 
 旧的无 scope 名称 `dsh-commandcode` 仍属于另一位维护者 `code_tin` 的另一个项目（0.3.0），**不要**把它当作本插件。0.15.0 及更早版本只发布过 GitHub Release，没有发布到 npm；从旧 GitHub/tgz 安装迁移到 scoped 包时，先卸载旧的 `dsh-commandcode` bundle，再安装 `@plocr/dsh-commandcode`，不要在同一个 profile 同时启用两者。
@@ -80,7 +80,7 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 
 ### 17. 联网搜索默认开启吗？
 
-不默认开启（`webSearch: false`）。开启后 `web_search` 使用当前 Command Code 账户与 Key，按上游规则计入该账户用量/限额；该设置在各档位行为一致，是否可用以实际调用结果为准。当 `webSearch` 关闭时，profile 中残留的 `web.searchProvider: commandcode` 会在启动/释放时自动清除，避免报 configured provider unavailable；可在新手引导第 4 步或 DSH 搜索设置中替换为其他可用提供方（例如 DeepSeek 服务端搜索或 DeepSeek Search API）或自动选择。若设置了 `DSH_WEB_SEARCH_PROVIDER=commandcode` 环境变量，需要自行移除并重启 DSH。`commandcode_usage` 工具默认注册（`enableUsageTool: true`），模型调用它只会读取账户汇总，不发送模型请求，但仍以同一凭据访问账户端点。
+不默认开启（`webSearch: false`）。开启后 `web_search` 使用当前 Command Code 账户与 Key，按上游规则计入该账户用量/限额；该设置在各档位行为一致，是否可用以实际调用结果为准。当 `webSearch` 关闭时，profile 中残留的 `web.searchProvider: commandcode` 会在启动/释放时自动清除，避免报 configured provider unavailable；可在插件「设置」的搜索提供方选择器或 DSH 搜索设置中替换为其他可用提供方（例如 DeepSeek 服务端搜索或 DeepSeek Search API）或自动选择。若设置了 `DSH_WEB_SEARCH_PROVIDER=commandcode` 环境变量，需要自行移除并重启 DSH。`commandcode_usage` 工具默认注册（`enableUsageTool: true`），模型调用它只会读取账户汇总，不发送模型请求，但仍以同一凭据访问账户端点。
 
 ### 18. 为什么模型数量比官网少？
 
@@ -91,7 +91,7 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 逐项说明：
 
 - **ZDR**：**已接入**，默认关闭，详见下方第 22 问。
-- **多账号**：`lib/account-pool.js` 纯池、`lib/multi-account-router.js` 隔离组合流与 `lib/multi-account-host.js` 默认关闭的 opt-in 宿主集成已实现；通过 `piAiProviders` 内部账号路由和 `commandcode-pool` 组合 adapter 在首包前 429/quota/AUTH 换号（失败 usage 丢弃、已输出不重放、SERVER 不重试、凭据缺失零上游），有 `/manage` `account-pool` actions，新增 9 项集成测试。**设置页账号池 UI 已接入（Go 档每账号独立 commandcode-go adapter，支持只写 API Key）；仍仅支持首选协议 profile、未做双真实账号网关换号验收**；默认运行时仍单账号（见 [multi-account](design/multi-account.md)）。
+- **多账号**：实验性、默认关闭的 opt-in 宿主集成。当前主账号自动导入，新增账号只需 API Key；账号按 Go / GOAT / Pro / Max 套餐分组，只在当前组内按优先级在首包前 429/quota/AUTH 换号，跨套餐只允许主动切换。`commandcode-pool` 组合路由已接入当前套餐的 OpenAI / Anthropic / Responses 三套协议目录（Go 档每账号独立 `commandcode-go` adapter），顶部选择器按套餐列出账号及各自额度；侧栏、底栏和总览只显示当前账号自己的报告。仍缺双真实账号网关换号验收（见 [multi-account](design/multi-account.md)）。
 - **Go 档位实验兼容**：守门/同意/kill switch、`commandcode-go` runtime/adapter、设置页同意 UI 已接线；官方匿名目录端点筛出 70 个 Go 模型并冻结为快照，`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）只读分类与 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均通过 HTTP 200，NDJSON→StreamChunk/usage/finish 映射已验证。仍默认关闭且需显式同意；未测纯文本 text-delta、取消/超时、错误体、图片、长输出续跑、多轮 tool-result 回传与真实宿主 retry-coordinator；旧 GOAT 账户仍判非 Go（见第 3 问与 [go-provider](design/go-provider.md)）。
 - **成本/模型分析**：0.16.0 已包含 byDay/byTurn/byHour 汇总、显式 opt-in 的 byMinute（post-0.16 工作树已接线 `lib/index.js`/bridge/客户端请求并加 1440 行上限）、UTC 日期范围、范围 CSV 与面板明细、失败/重试/未上报调用事件、价格证据/新鲜度/14 天提示和条件性 `deal.expiresAt`；post-0.16 工作树补上可选后台价格快照刷新（`pricingRefreshEnabled`，默认关）；仍缺账户维度、真实延迟/TTFB、实际账单与节假日/特殊价格规则。
 - **TUI**：0.16.0 包含只读 `commandcode-tui`（env Key、`--once`/交互/`--snapshot`，模拟 raw-TTY 测试通过）；真实 OS PTY/ConPTY resize、DSH session/模型/go runtime 集成未做。
@@ -101,7 +101,7 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 
 ### 20. 插件有内置代理设置吗？
 
-没有独立的代理开关。网络请求复用宿主/运行时的网络能力，请配置操作系统、DSH 或运行环境的代理；确保能访问 `api.commandcode.ai`、`commandcode.ai` 与（手动检查更新时的）`api.github.com`。宿主插件管理更新由 DSH 宿主访问 npm Registry，需要宿主侧能到达所配置的 Registry。高级端点字段（`sourceURL`、`catalogURL`、`targetBaseURL`、`usageBaseURL`）用于受信任的替代地址，修改前请自行验证。
+没有独立的代理开关。网络请求复用宿主/运行时的网络能力，请配置操作系统、DSH 或运行环境的代理；确保能访问 `api.commandcode.ai` 与 `commandcode.ai`。宿主插件管理更新由 DSH 宿主访问 npm Registry 或插件市场，需要宿主侧能到达对应来源。高级端点字段（`sourceURL`、`catalogURL`、`targetBaseURL`、`usageBaseURL`）用于受信任的替代地址，修改前请自行验证。
 
 ### 21. 为什么 dsh-go 上有些界面不显示或显示旧数据？
 
@@ -109,9 +109,9 @@ dsh plugin --profile web add @plocr/dsh-commandcode@0.16.1
 
 ### 22. ZDR 默认开启吗？全局开启后为什么未知能力的模型也会发送请求头？
 
-ZDR 默认关闭（`zdrEnabled: false`）。在「用量与提醒 → ZDR（零数据保留）」中开启全局开关，或按模型设置 `zdrModelExceptions`（每行 `模型=on` 或 `provider/模型=off`）。请求头 `x-cmd-zdr: 1` 只加到本插件生成 route 的每次推理请求上（DSH 0.4 的 `llm-pi-ai/request-headers` waterfall），不发给无关 provider，也不发给模型发现请求。
+ZDR 默认关闭（`zdrEnabled: false`）。在「设置 → 访问与隐私」开启全局开关，或在同卡片展开「模型例外」按模型设置 `zdrModelExceptions`（每行 `模型=on` 或 `provider/模型=off`）。请求头 `x-cmd-zdr: 1` 只加到本插件生成 route 的每次推理请求上（DSH 0.4 的 `llm-pi-ai/request-headers` waterfall），不发给无关 provider，也不发给模型发现请求。
 
-全局开启后，模型能力未由目录明确声明时仍按你的选择发送请求头，但界面只显示「ZDR 已开启」，能力标记仍是 `unknown`，**不声称该模型支持 ZDR**；按模型 `off` 例外会阻止发送，`on` 例外强制发送。模型选择器在 ZDR 实际启用时显示 `ZDR` 徽标。上游拒绝（包括 422）不会自动去掉请求头重试。**ZDR 可能更贵，真实单价以 Studio 为准。** DSH 0.3 未验证支持该扩展点，0.3 上不应假定 ZDR 生效。
+全局开启后，模型能力未由目录明确声明时仍按你的选择发送请求头，但界面仅以开关显示开启状态，能力标记仍是 `unknown`，**不声称该模型支持 ZDR**；按模型 `off` 例外会阻止发送，`on` 例外强制发送。模型选择器在 ZDR 实际启用时显示 `ZDR` 徽标。上游拒绝（包括 422）不会自动去掉请求头重试。**ZDR 可能更贵，真实单价以 Studio 为准。** DSH 0.3 未验证支持该扩展点，0.3 上不应假定 ZDR 生效。
 
 ### 23. 0.15.0 的发布、Actions 与验证状态是什么？
 

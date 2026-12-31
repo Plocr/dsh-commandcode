@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 import { apply, Config, PLUGIN_VERSION } from '../lib/index.js'
 import { GO_PROVIDER_ID } from '../lib/go-provider.js'
 import { goProviderModels } from '../lib/go-models.js'
+import { MULTI_ACCOUNT_ROUTE_ID } from '../lib/multi-account-host.js'
 
 const mounted = []
 const nativeFetch = globalThis.fetch
@@ -14,6 +15,7 @@ afterEach(async () => {
 function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-key' }) }, services = {}) {
   const config = { plan: 'goat', autoSync: false, ...extra }
   const webConfig = structuredClone(services.webConfig ?? {})
+  const auxiliaryConfig = services.auxiliaryConfig === undefined ? null : structuredClone(services.auxiliaryConfig)
   const providers = {}, effects = [], routes = [], listeners = []
   let revision = 0
   const settings = {
@@ -22,11 +24,14 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
         { ns: 'commandcode', revision, value: config },
         { ns: 'llm-pi-ai', revision, value: { providers } },
         { ns: 'web', revision, value: webConfig },
+        ...(auxiliaryConfig === null ? [] : [{ ns: 'auxiliary-model', revision, value: auxiliaryConfig }]),
       ]
     },
     async mutate(ns, ops, expected) {
       assert.equal(expected, revision)
-      const next = structuredClone(ns === 'llm-pi-ai' ? { providers } : ns === 'web' ? webConfig : config)
+      const next = structuredClone(ns === 'llm-pi-ai' ? { providers }
+        : ns === 'web' ? webConfig
+          : ns === 'auxiliary-model' ? auxiliaryConfig : config)
       for (const op of ops) {
         let parent = next
         for (const key of op.path.slice(0, -1)) parent = parent[key] ??= {}
@@ -35,6 +40,7 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
       }
       if (ns === 'llm-pi-ai') { for (const key of Object.keys(providers)) delete providers[key]; Object.assign(providers, next.providers) }
       else if (ns === 'web') { for (const key of Object.keys(webConfig)) delete webConfig[key]; Object.assign(webConfig, next) }
+      else if (ns === 'auxiliary-model') { for (const key of Object.keys(auxiliaryConfig)) delete auxiliaryConfig[key]; Object.assign(auxiliaryConfig, next) }
       else { Config(next); for (const key of Object.keys(config)) delete config[key]; Object.assign(config, next) }
       revision++
     },
@@ -48,7 +54,7 @@ function mount(extra = {}, credentials = { resolve: async () => ({ value: 'fake-
     effect(fn) { const dispose = fn(); effects.push(dispose); return dispose },
   }
   apply(ctx, config)
-  const host = { config, webConfig, providers, listeners, dispose() { for (const fn of [...effects].reverse()) fn?.() },
+  const host = { config, webConfig, auxiliaryConfig, providers, listeners, dispose() { for (const fn of [...effects].reverse()) fn?.() },
     async call(path, body = {}) {
       let result
       const route = routes.find((route) => route.path.endsWith(path))
@@ -993,7 +999,376 @@ describe('API key configuration through the host bridge', () => {
     assert.equal(response.value.search.configured, 'deepseek-official')
   })
 
+  it('adds an account from only its API key, records identity, plan and quota, and rolls back rejected keys', async () => {
+    const store = refCredentialStore({})
+    const services = multiAccountServices()
+    const host = mount({ plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+    })
+    const previous = globalThis.fetch
+    globalThis.fetch = usageFetchFor({
+      'sk-backup': { id: 'u-backup', userName: 'backup-user', planId: 'individual-goat', monthlyCredits: 10, fiveUsed: 1, weeklyUsed: 3, totalCount: 40, completedCount: 40 },
+    })
+    try {
+      const saved = await host.call('/manage', {
+        action: 'account-pool', op: 'add-account',
+        apiKey: 'sk-backup',
+      })
+      assert.equal(saved.ok, true, JSON.stringify(saved))
+      assert.equal(saved.value.multiAccount.enabled, true)
+      const backup = saved.value.multiAccount.accounts.find((account) => account.id === 'backup-1')
+      assert.ok(backup, 'account id is allocated automatically')
+      assert.equal(backup.credentialRef, 'COMMANDCODE_ACCOUNT_1_API_KEY')
+      assert.equal(backup.label, 'backup-user')
+      assert.equal(backup.accountPlan, 'goat')
+      assert.equal(backup.current, true)
+      assert.equal(backup.usage.plan.tier, 'goat')
+      assert.equal(backup.usage.account.userName, 'backup-user')
+      assert.equal(backup.usage.credits.fiveHour.used, 1)
+      assert.equal(backup.usage.credits.monthlyCredits, 10)
+      assert.equal(store.stored.get('COMMANDCODE_ACCOUNT_1_API_KEY'), 'sk-backup')
+      assert.equal(JSON.stringify(saved).includes('sk-backup'), false)
+
+      const rejected = await host.call('/manage', {
+        action: 'account-pool', op: 'add-account',
+        apiKey: 'sk-invalid',
+      })
+      assert.equal(rejected.ok, false)
+      assert.equal(rejected.code, 'api-key-rejected')
+      assert.equal(store.stored.has('COMMANDCODE_ACCOUNT_2_API_KEY'), false, 'the rejected key is rolled back from the credential store')
+      const status = await host.call('/manage', { action: 'account-pool', op: 'status' })
+      assert.equal(status.value.multiAccount.accounts.length, 1)
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
+  it('serves only the selected account quota and switches accounts without summing same-plan usage', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-primary', CC_KEY_BACKUP: 'sk-backup' })
+    const services = multiAccountServices()
+    const host = mount({ plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+    })
+    const previous = globalThis.fetch
+    globalThis.fetch = usageFetchFor({
+      'sk-primary': { id: 'u-primary', userName: 'primary-user', planId: 'individual-goat', monthlyCredits: 20, fiveUsed: 2, weeklyUsed: 5, totalCount: 100, completedCount: 95 },
+      'sk-backup': { id: 'u-backup', userName: 'backup-user', planId: 'individual-goat', monthlyCredits: 10, fiveUsed: 1, weeklyUsed: 3, totalCount: 40, completedCount: 40 },
+    })
+    try {
+      const single = await host.call('/usage')
+      assert.equal(single.ok, true, JSON.stringify(single))
+      assert.equal(single.value.credits.fiveHour.used, 2)
+
+      let response = await host.call('/manage', {
+        action: 'account-pool', op: 'add', enable: true,
+        account: { id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY', enabled: true, modelRules: '*' },
+      })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      response = await host.call('/manage', {
+        action: 'account-pool', op: 'add-account',
+        account: { id: 'backup', label: 'Backup', credentialRef: 'CC_KEY_BACKUP', enabled: true, modelRules: '*' },
+        apiKey: 'sk-backup',
+      })
+      assert.equal(response.ok, true, JSON.stringify(response))
+
+      response = await host.call('/manage', { action: 'account-pool', op: 'usage' })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      assert.equal(response.value.multiAccount.activePlan, 'goat')
+      assert.equal(response.value.multiAccount.currentAccountId, 'primary')
+      for (const account of response.value.multiAccount.accounts) {
+        assert.ok(account.usage, `${account.id} has a quota snapshot`)
+        assert.equal(account.usage.plan.tier, 'goat')
+        assert.ok(account.usage.credits.fiveHour)
+        assert.ok(account.usage.monthly.known)
+      }
+
+      const primaryOnly = await host.call('/usage')
+      assert.equal(primaryOnly.ok, true, JSON.stringify(primaryOnly))
+      assert.equal(primaryOnly.value.multiAccount, undefined, 'the usage endpoint never returns a summed report')
+      assert.equal(primaryOnly.value.credits.monthlyCredits, 20)
+      assert.equal(primaryOnly.value.credits.fiveHour.used, 2)
+      assert.equal(primaryOnly.value.monthly.used, 50)
+
+      response = await host.call('/manage', { action: 'account-pool', op: 'select', id: 'backup' })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      assert.equal(response.value.multiAccount.currentAccountId, 'backup')
+      assert.equal(response.value.multiAccount.activePlan, 'goat')
+      const backupOnly = await host.call('/usage')
+      assert.equal(backupOnly.ok, true, JSON.stringify(backupOnly))
+      assert.equal(backupOnly.value.multiAccount, undefined)
+      assert.equal(backupOnly.value.credits.monthlyCredits, 10)
+      assert.equal(backupOnly.value.credits.fiveHour.used, 1)
+      assert.equal(backupOnly.value.monthly.used, 60)
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
+  it('keeps failover groups separate across tiers and switches the active tier and model when selecting an account', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-goat', CC_KEY_PRO: 'sk-pro' })
+    const services = multiAccountServices()
+    let selection = { provider: 'commandcode-pool', model: 'vendor/missing-model' }
+    const savedSelections = []
+    services.agentDefaultModel = {
+      currentSelection: () => ({ ...selection }),
+      saveSelection: async (next) => { selection = { ...next }; savedSelections.push({ ...next }) },
+    }
+    const host = mount({ plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+    })
+    const previous = globalThis.fetch
+    globalThis.fetch = usageFetchFor({
+      'sk-goat': { id: 'u-primary', userName: 'primary-user', planId: 'individual-goat', monthlyCredits: 20, fiveUsed: 2, weeklyUsed: 5, totalCount: 100, completedCount: 95 },
+      'sk-pro': { id: 'u-pro', userName: 'pro-user', planId: 'individual-pro', monthlyCredits: 30, fiveUsed: 4, weeklyUsed: 9, totalCount: 60, completedCount: 60 },
+    })
+    try {
+      const primaryUsage = await host.call('/usage')
+      assert.equal(primaryUsage.ok, true, JSON.stringify(primaryUsage))
+      let response = await host.call('/manage', {
+        action: 'account-pool', op: 'add', enable: true,
+        account: { id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY', enabled: true, modelRules: '*' },
+      })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      response = await host.call('/manage', {
+        action: 'account-pool', op: 'add-account',
+        account: { id: 'pro', label: 'Pro', credentialRef: 'CC_KEY_PRO', enabled: true, modelRules: '*' },
+        apiKey: 'sk-pro',
+      })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      assert.equal(response.value.multiAccount.activePlan, 'goat')
+      assert.equal(response.value.multiAccount.currentAccountId, 'primary')
+      assert.equal(response.value.multiAccount.accountCount, 1)
+      assert.equal(response.value.multiAccount.internalRoutes.length, 1)
+      assert.equal(response.value.multiAccount.internalRoutes[0].credentialRef, 'CC_KEY_PRIMARY')
+      assert.equal(response.value.multiAccount.accounts.find((account) => account.id === 'pro').accountPlan, 'pro')
+      assert.equal(response.value.multiAccount.accounts.find((account) => account.id === 'pro').current, false)
+      const described = await host.call('/describe')
+      assert.equal(described.value.multiAccount.enabled, true)
+      assert.equal(described.value.multiAccount.registered, true)
+      assert.equal(described.value.multiAccount.active, true)
+
+      response = await host.call('/manage', { action: 'account-pool', op: 'select', id: 'pro' })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      assert.equal(response.value.multiAccount.activePlan, 'pro')
+      assert.equal(response.value.multiAccount.currentAccountId, 'pro')
+      assert.equal(response.value.multiAccount.accountCount, 1)
+      assert.equal(response.value.multiAccount.internalRoutes[0].credentialRef, 'CC_KEY_PRO')
+      assert.equal(response.value.multiAccount.modelSwitch.changed, true)
+      assert.equal(selection.provider, 'commandcode-pool')
+      assert.equal(selection.model, 'vendor/a')
+      assert.ok(savedSelections.length >= 1)
+
+      const proUsage = await host.call('/usage')
+      assert.equal(proUsage.ok, true, JSON.stringify(proUsage))
+      assert.equal(proUsage.value.plan.name, 'Pro')
+      assert.equal(proUsage.value.credits.monthlyCredits, 30)
+      assert.equal(proUsage.value.credits.fiveHour.used, 4)
+      assert.equal(proUsage.value.multiAccount, undefined)
+
+      response = await host.call('/manage', { action: 'account-pool', op: 'select', id: 'primary' })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      assert.equal(response.value.multiAccount.activePlan, 'goat')
+      assert.equal(response.value.multiAccount.currentAccountId, 'primary')
+      assert.equal(response.value.multiAccount.internalRoutes[0].credentialRef, 'CC_KEY_PRIMARY')
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
+  it('imports the existing current key as the primary account without a separate add-current step', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-primary' })
+    const services = multiAccountServices()
+    const host = mount({ plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+    })
+    const previous = globalThis.fetch
+    globalThis.fetch = usageFetchFor({
+      'sk-primary': { id: 'u-primary', userName: 'primary-user', planId: 'individual-goat', monthlyCredits: 20, fiveUsed: 2, weeklyUsed: 5, totalCount: 100, completedCount: 95 },
+    })
+    try {
+      const imported = await host.call('/manage', { action: 'account-pool', op: 'import-current' })
+      assert.equal(imported.ok, true, JSON.stringify(imported))
+      assert.equal(imported.value.multiAccount.enabled, true)
+      assert.equal(imported.value.multiAccount.activePlan, 'goat')
+      assert.equal(imported.value.multiAccount.currentAccountId, 'primary')
+      const account = imported.value.multiAccount.accounts.find((entry) => entry.id === 'primary')
+      assert.equal(account.credentialRef, 'CC_KEY_PRIMARY')
+      assert.equal(account.label, 'primary-user')
+      assert.equal(account.accountPlan, 'goat')
+      assert.equal(account.current, true)
+      assert.equal(account.usage.credits.monthlyCredits, 20)
+
+      const again = await host.call('/manage', { action: 'account-pool', op: 'import-current' })
+      assert.equal(again.ok, true)
+      assert.equal(again.value.multiAccount.accounts.filter((entry) => entry.credentialRef === 'CC_KEY_PRIMARY').length, 1)
+      assert.equal(again.value.multiAccount.accounts.length, 1)
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
+  it('publishes every synced protocol under the single multi-account provider with per-protocol account routes', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-primary' })
+    const services = multiAccountServices()
+    let selection = { provider: 'deepseek-official', model: 'deepseek-flash' }
+    const savedSelections = []
+    services.agentDefaultModel = {
+      currentSelection: () => ({ ...selection }),
+      saveSelection: async (next) => { selection = { ...next }; savedSelections.push({ ...next }) },
+    }
+    services.auxiliaryConfig = { model: 'automatic' }
+    const multiModels = [
+      { id: 'vendor/openai', context_length: 100_000, supported_endpoints: ['/chat/completions'] },
+      { id: 'vendor/anthropic', context_length: 200_000, supported_endpoints: ['/messages'] },
+      { id: 'vendor/responses', context_length: 200_000, supported_endpoints: ['/responses'] },
+    ]
+    const multiEntries = multiModels.map((model) => ({
+      slug: model.id.replace('/', '-'), id: model.id, name: model.id, minPlanName: 'GOAT', vision: false, reasoning: true,
+    }))
+    const host = mount({ plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+    }, { list: () => multiModels, entries: multiEntries })
+    assert.equal(host.providers['commandcode-goat-autosync'].api, 'openai-completions')
+    assert.equal(host.providers['commandcode-goat-anthropic'].api, 'anthropic-messages')
+    assert.equal(host.providers['commandcode-goat-responses'].api, 'openai-responses')
+
+    const previous = globalThis.fetch
+    globalThis.fetch = usageFetchFor({
+      'sk-primary': { id: 'u-primary', userName: 'primary-user', planId: 'individual-goat', monthlyCredits: 20, fiveUsed: 2, weeklyUsed: 5, totalCount: 100, completedCount: 95 },
+    })
+    try {
+      const added = await host.call('/manage', {
+        action: 'account-pool', op: 'add', enable: true,
+        account: { id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY', enabled: true, modelRules: '*' },
+      })
+      assert.equal(added.ok, true, JSON.stringify(added))
+      assert.equal(added.value.multiAccount.sourceCount, 3)
+      assert.equal(added.value.multiAccount.internalRoutes.length, 3)
+      const protocols = new Set([...services.routes.values()].map((route) => route.profile.api))
+      assert.deepEqual([...protocols].sort(), ['anthropic-messages', 'openai-completions', 'openai-responses'])
+      for (const route of services.routes.values()) assert.equal(route.profile.apiKeyEnv, 'CC_KEY_PRIMARY')
+      const composite = services.registrations.find((entry) => entry.providers.includes('commandcode-pool')).adapter
+      const listed = await composite.listModels('commandcode-pool')
+      assert.deepEqual(listed.map((model) => model.id).sort(), ['vendor/anthropic', 'vendor/openai', 'vendor/responses'])
+
+      const defaults = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(defaults.ok, true, JSON.stringify(defaults))
+      assert.equal(defaults.value.recommended.provider, MULTI_ACCOUNT_ROUTE_ID)
+      assert.ok(listed.some((model) => model.id === defaults.value.recommended.model))
+      const auxiliary = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(auxiliary.ok, true, JSON.stringify(auxiliary))
+      assert.equal(auxiliary.value.provider, MULTI_ACCOUNT_ROUTE_ID)
+      assert.deepEqual(auxiliary.value.models.map((model) => model.id).sort(), ['vendor/anthropic', 'vendor/openai', 'vendor/responses'])
+      const auxiliaryWrite = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/responses' },
+      })
+      assert.equal(auxiliaryWrite.ok, true, JSON.stringify(auxiliaryWrite))
+      assert.deepEqual(host.auxiliaryConfig.model, { provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/responses' })
+      const notPool = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: 'commandcode-goat-autosync', model: 'vendor/openai' },
+      })
+      assert.equal(notPool.ok, false)
+      assert.equal(notPool.code, 'auxiliary-model-unavailable')
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
 })
+
+function refCredentialStore(initial = {}) {
+  const stored = new Map(Object.entries(initial))
+  return {
+    stored,
+    async resolve(ref) {
+      return stored.has(ref) ? { value: stored.get(ref), source: 'credentials' } : undefined
+    },
+    async describe(ref) {
+      return { configured: stored.has(ref), writable: true, ...(stored.has(ref) ? { source: 'credentials' } : {}) }
+    },
+    async set(ref, value) { stored.set(ref, value) },
+    async unset(ref) { stored.delete(ref) },
+  }
+}
+
+function multiAccountServices() {
+  const routes = new Map()
+  const registrations = []
+  const piAiProviders = {
+    register(provider, profile) {
+      if (routes.has(provider)) throw Object.assign(new Error(`duplicate provider ${provider}`), { code: 'DUPLICATE' })
+      const record = { provider, profile: structuredClone(profile), disposed: 0, replaced: 0 }
+      routes.set(provider, record)
+      const handle = () => {
+        record.disposed += 1
+        if (routes.get(provider) === record) routes.delete(provider)
+      }
+      handle.replace = (next) => {
+        record.replaced += 1
+        record.profile = structuredClone(next)
+      }
+      return handle
+    },
+  }
+  const llm = {
+    registerAdapter(providers, adapter) {
+      registrations.push({ providers: [...providers], adapter })
+      return () => {}
+    },
+    stream() { throw new Error('unit stream not used') },
+  }
+  return { llm, piAiProviders, routes, registrations }
+}
+
+function usageFetchFor(accounts) {
+  return async (url, init = {}) => {
+    const path = String(url)
+    if (path.includes('/models')) {
+      return { ok: true, status: 200, json: async () => ({ data: models }) }
+    }
+    if (path.includes('/docs/')) {
+      const escaped = JSON.stringify(entries).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+      return { ok: true, status: 200, text: async () => `<script>self.__next_f.push([1,"${escaped}"])</script>` }
+    }
+    const headers = init.headers ?? {}
+    const authorization = headers.authorization ?? headers.Authorization ?? ''
+    const key = String(authorization).replace(/^Bearer\s+/i, '')
+    const account = accounts[key]
+    if (account === undefined) {
+      return { ok: false, status: 401, statusText: 'Unauthorized', json: async () => ({}) }
+    }
+    if (path.includes('/alpha/whoami')) {
+      return { ok: true, status: 200, json: async () => ({ user: { id: account.id, userName: account.userName } }) }
+    }
+    if (path.includes('/alpha/usage/summary')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ totalCount: account.totalCount, completedCount: account.completedCount, successRate: 1 }),
+      }
+    }
+    if (path.includes('/alpha/billing/credits')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          credits: { monthlyCredits: account.monthlyCredits, purchasedCredits: 0, freeCredits: 0 },
+          windowLimits: {
+            fiveHour: { used: account.fiveUsed, cap: 14, resetAt: Date.now() + 3_600_000 },
+            weekly: { used: account.weeklyUsed, cap: 35, resetAt: Date.now() + 86_400_000 },
+          },
+        }),
+      }
+    }
+    if (path.includes('/alpha/billing/subscriptions')) {
+      return { ok: true, status: 200, json: async () => ({ data: { planId: account.planId, status: 'active' } }) }
+    }
+    return { ok: false, status: 404, json: async () => ({}) }
+  }
+}
 
 function fakeSearchWeb(extra = {}) {
   const searchProviders = new Map(Object.entries(extra))
@@ -1022,3 +1397,387 @@ async function waitFor(check, message) {
   }
   assert.fail(message)
 }
+
+describe('official shared auxiliary model settings', () => {
+  it('reads and writes the official auxiliary-model row while preserving the reasoning effort', async () => {
+    const auxiliary = { model: 'automatic', reasoningEffort: 'high' }
+    const host = mount({ plan: 'goat', autoSync: false }, undefined, { auxiliaryConfig: auxiliary })
+    await upstream(async () => {
+      const synced = await host.call('/sync')
+      assert.equal(synced.ok, true)
+      const before = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(before.ok, true)
+      assert.equal(before.value.available, true)
+      assert.equal(before.value.writable, true)
+      assert.equal(before.value.current, 'automatic')
+      assert.equal(before.value.reasoningEffort, 'high')
+      assert.equal(before.value.provider, 'commandcode-goat-autosync')
+      const ids = before.value.models.map((model) => model.id)
+      assert.ok(ids.includes('vendor/a'), 'the generated OpenAI-route model is offered')
+      assert.ok(ids.includes('vendor/b'))
+      assert.equal(new Set(ids).size, ids.length, 'models are de-duplicated by id')
+
+      const selected = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set',
+        model: { provider: 'commandcode-goat-autosync', model: 'vendor/b' },
+      })
+      assert.equal(selected.ok, true)
+      assert.deepEqual(selected.value.current, { provider: 'commandcode-goat-autosync', model: 'vendor/b' })
+      assert.deepEqual(host.auxiliaryConfig.model, { provider: 'commandcode-goat-autosync', model: 'vendor/b' })
+      assert.equal(host.auxiliaryConfig.reasoningEffort, 'high', 'the shared reasoning effort is left untouched')
+
+      const automatic = await host.call('/manage', { action: 'auxiliary-model', op: 'set', model: 'automatic' })
+      assert.equal(automatic.ok, true)
+      assert.equal(automatic.value.current, 'automatic')
+      assert.equal(host.auxiliaryConfig.model, 'automatic')
+
+      const invalid = await host.call('/manage', { action: 'auxiliary-model', op: 'set', model: { provider: '', model: '' } })
+      assert.equal(invalid.ok, false)
+      assert.equal(host.auxiliaryConfig.model, 'automatic', 'a malformed selection never reaches the settings store')
+    })
+  })
+
+  it('reports an unavailable official row and refuses writes when the host exposes no auxiliary-model section', async () => {
+    const host = mount({ plan: 'goat', autoSync: false })
+    const status = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+    assert.equal(status.ok, true)
+    assert.deepEqual(status.value, { available: false, reason: 'unavailable' })
+    const write = await host.call('/manage', { action: 'auxiliary-model', op: 'set', model: 'automatic' })
+    assert.equal(write.ok, false)
+    assert.equal(write.code, 'settings-unavailable')
+  })
+})
+
+describe('onboarding default model selection', () => {
+  it('reports and selects a published Command Code model through the official default-model service', async () => {
+    let selection = { provider: 'deepseek-official', model: 'deepseek-flash' }
+    const saved = []
+    const agentDefaultModel = {
+      currentSelection: () => selection,
+      saveSelection: async (next) => { selection = { ...next }; saved.push({ ...next }) },
+    }
+    const host = mount({ plan: 'goat', autoSync: false }, undefined, { agentDefaultModel, auxiliaryConfig: { model: 'automatic' } })
+    await upstream(async () => {
+      const empty = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(empty.ok, true)
+      assert.equal(empty.value.available, true)
+      assert.equal(empty.value.selected, false)
+      assert.equal(empty.value.recommended, null, 'nothing can be recommended before models are published')
+
+      assert.equal((await host.call('/sync')).ok, true)
+      const before = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(before.value.available, true)
+      assert.equal(before.value.selected, false)
+      assert.equal(before.value.current.provider, 'deepseek-official')
+      assert.equal(before.value.recommended.provider, 'commandcode-goat-autosync')
+      assert.ok(before.value.recommended.model)
+      assert.ok(before.value.recommended.name)
+
+      const selected = await host.call('/manage', { action: 'default-model', op: 'set' })
+      assert.equal(selected.ok, true)
+      assert.equal(selected.value.selected, true)
+      assert.equal(selected.value.current.provider, 'commandcode-goat-autosync')
+      assert.equal(selected.value.current.model, before.value.recommended.model)
+      assert.deepEqual(saved, [{ provider: 'commandcode-goat-autosync', model: before.value.recommended.model }])
+    })
+  })
+
+  it('reports default-model selection unavailable when the host has no agentDefaultModel service', async () => {
+    const host = mount({ plan: 'goat', autoSync: false })
+    const status = await host.call('/manage', { action: 'default-model', op: 'status' })
+    assert.equal(status.ok, true)
+    assert.equal(status.value.available, false)
+    assert.equal(status.value.selected, false)
+    const write = await host.call('/manage', { action: 'default-model', op: 'set' })
+    assert.equal(write.ok, false)
+    assert.equal(write.code, 'default-model-unavailable')
+  })
+})
+
+describe('published-model candidates and Go consent gates', () => {
+  it('offers no default or auxiliary candidates and refuses fixed writes when no model is published', async () => {
+    let selection = { provider: 'deepseek-official', model: 'deepseek-flash' }
+    const saved = []
+    const agentDefaultModel = {
+      currentSelection: () => selection,
+      saveSelection: async (next) => { selection = { ...next }; saved.push({ ...next }) },
+    }
+    const host = mount({ plan: 'goat', autoSync: false, onlyFavorites: true }, undefined, {
+      agentDefaultModel,
+      auxiliaryConfig: { model: { provider: 'deepseek-official', model: 'deepseek-flash' }, reasoningEffort: 'high' },
+    })
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      const state = (await host.call('/manage', { action: 'state' })).value
+      assert.equal(state.models.length, 2)
+      assert.equal(state.models.every((model) => model.published === false && model.selected === false), true)
+
+      const status = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(status.ok, true)
+      assert.equal(status.value.available, true)
+      assert.equal(status.value.recommended, null)
+      assert.equal(status.value.selected, false)
+      const write = await host.call('/manage', { action: 'default-model', op: 'set' })
+      assert.equal(write.ok, false)
+      assert.equal(write.code, 'default-model-unavailable')
+      assert.equal(saved.length, 0, 'no default write is attempted while nothing is published')
+
+      const auxiliary = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(auxiliary.value.available, true)
+      assert.equal(auxiliary.value.provider, 'commandcode-goat-autosync')
+      assert.deepEqual(auxiliary.value.models, [])
+      assert.deepEqual(auxiliary.value.current, { provider: 'deepseek-official', model: 'deepseek-flash' })
+      assert.equal(auxiliary.value.reasoningEffort, 'high')
+
+      const unpublished = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: 'commandcode-goat-autosync', model: 'vendor/a' },
+      })
+      assert.equal(unpublished.ok, false)
+      assert.equal(unpublished.code, 'auxiliary-model-unavailable')
+      assert.deepEqual(host.auxiliaryConfig.model, { provider: 'deepseek-official', model: 'deepseek-flash' })
+      assert.equal(host.auxiliaryConfig.reasoningEffort, 'high')
+
+      const foreign = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: 'deepseek-official', model: 'made-up' },
+      })
+      assert.equal(foreign.ok, false)
+      assert.equal(foreign.code, 'auxiliary-model-unavailable')
+
+      const keep = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: 'deepseek-official', model: 'deepseek-flash' },
+      })
+      assert.equal(keep.ok, true, 're-selecting the existing external-provider value stays a safe no-op')
+      assert.deepEqual(host.auxiliaryConfig.model, { provider: 'deepseek-official', model: 'deepseek-flash' })
+    })
+  })
+
+  it('does not resurrect hidden models through the multi-account fallback source builder', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-primary' })
+    const services = multiAccountServices()
+    services.auxiliaryConfig = { model: 'automatic' }
+    const host = mount({
+      plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false, onlyFavorites: true,
+    }, store, services)
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      const added = await host.call('/manage', {
+        action: 'account-pool', op: 'add', enable: true,
+        account: { id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY', enabled: true, modelRules: '*' },
+      })
+      assert.equal(added.ok, true, JSON.stringify(added))
+      assert.equal(added.value.multiAccount.registered, false)
+      assert.equal(added.value.multiAccount.reason, 'source-catalog-empty')
+      assert.equal(services.routes.size, 0, 'no internal pi-ai route is created for hidden models')
+      const status = (await host.call('/manage', { action: 'account-pool', op: 'status' })).value.multiAccount
+      assert.equal(status.registered, false)
+      assert.equal(status.reason, 'source-catalog-empty')
+    })
+  })
+
+  it('skips hidden preferred models and uses the provider key of the route that actually published the model', async () => {
+    const agentDefaultModel = {
+      currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
+      saveSelection: async () => {},
+    }
+    const host = mount({ plan: 'goat', autoSync: false, modelPreferences: { 'vendor/a': { hidden: true } } }, undefined, {
+      agentDefaultModel, auxiliaryConfig: { model: 'automatic' },
+    })
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      const status = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(status.value.recommended.provider, 'commandcode-goat-autosync')
+      assert.equal(status.value.recommended.model, 'vendor/b', 'the hidden first candidate is skipped')
+      const auxiliary = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.deepEqual(auxiliary.value.models.map((model) => model.id), ['vendor/b'])
+    })
+
+    const multiModels = [
+      { id: 'vendor/chat', context_length: 100_000, supported_endpoints: ['/chat/completions'] },
+      { id: 'vendor/claude', context_length: 200_000, supported_endpoints: ['/messages'] },
+      { id: 'vendor/gpt', context_length: 200_000, supported_endpoints: ['/responses'] },
+    ]
+    const multiEntries = multiModels.map((model) => ({
+      slug: model.id.replace('/', '-'), id: model.id, name: model.id, minPlanName: 'GOAT', vision: false, reasoning: true,
+    }))
+    const routed = mount({ plan: 'goat', autoSync: false, modelPreferences: { 'vendor/chat': { hidden: true } } }, undefined, {
+      agentDefaultModel, auxiliaryConfig: { model: 'automatic' },
+    })
+    await upstream(async () => {
+      assert.equal((await routed.call('/sync')).ok, true)
+      const status = await routed.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(status.value.recommended.provider, 'commandcode-goat-anthropic')
+      assert.equal(status.value.recommended.model, 'vendor/claude')
+      const auxiliary = await routed.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(auxiliary.value.provider, 'commandcode-goat-anthropic')
+      assert.deepEqual(auxiliary.value.models.map((model) => model.id), ['vendor/claude'])
+      const write = await routed.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: 'commandcode-goat-anthropic', model: 'vendor/claude' },
+      })
+      assert.equal(write.ok, true, JSON.stringify(write))
+      const wrongRoute = await routed.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: 'commandcode-goat-autosync', model: 'vendor/claude' },
+      })
+      assert.equal(wrongRoute.ok, false, 'a model published only on another protocol route cannot use the OpenAI provider key')
+      assert.equal(wrongRoute.code, 'auxiliary-model-unavailable')
+    }, { list: () => multiModels, entries: multiEntries })
+  })
+
+  it('offers no Go default or auxiliary models before consent and accepts them once Go is enabled', async () => {
+    let selection = { provider: 'deepseek-official', model: 'deepseek-flash' }
+    const saved = []
+    const agentDefaultModel = {
+      currentSelection: () => selection,
+      saveSelection: async (next) => { selection = { ...next }; saved.push({ ...next }) },
+    }
+    const llm = { registerAdapter() { return () => {} } }
+    const host = mount({ plan: 'go', autoSync: false }, undefined, {
+      llm, agentDefaultModel, auxiliaryConfig: { model: 'automatic' },
+    })
+    await upstream(async () => {
+      assert.equal((await host.call('/sync', { dryRun: true })).ok, true)
+      const state = (await host.call('/manage', { action: 'state' })).value
+      assert.equal(state.models.length, 70)
+      assert.equal(state.models.every((model) => model.published === false), true, 'without consent no Go model is published')
+      const status = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(status.value.available, true)
+      assert.equal(status.value.recommended, null)
+      assert.equal(status.value.selected, false)
+      const denied = await host.call('/manage', { action: 'default-model', op: 'set' })
+      assert.equal(denied.ok, false)
+      assert.equal(denied.code, 'default-model-unavailable')
+      assert.equal(saved.length, 0)
+
+      const auxiliary = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(auxiliary.value.available, true)
+      assert.equal(auxiliary.value.provider, GO_PROVIDER_ID)
+      assert.deepEqual(auxiliary.value.models, [])
+      const goModel = goProviderModels()[0].id
+      const auxDenied = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: GO_PROVIDER_ID, model: goModel },
+      })
+      assert.equal(auxDenied.ok, false)
+      assert.equal(auxDenied.code, 'auxiliary-model-unavailable')
+      assert.equal(host.auxiliaryConfig.model, 'automatic')
+      assert.equal((await host.call('/manage', { action: 'auxiliary-model', op: 'set', model: 'automatic' })).ok, true)
+
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.ok, true, JSON.stringify(enabled))
+      assert.equal(enabled.value.go.registered, true)
+      assert.equal((await host.call('/sync', { previewToken: 'go-runtime' })).ok, true)
+      const after = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(after.value.recommended.provider, GO_PROVIDER_ID)
+      assert.ok(goProviderModels().some((model) => model.id === after.value.recommended.model))
+      const written = await host.call('/manage', { action: 'default-model', op: 'set' })
+      assert.equal(written.ok, true, JSON.stringify(written))
+      assert.equal(selection.provider, GO_PROVIDER_ID)
+      const auxAfter = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(auxAfter.value.models.length, 70)
+      const auxSet = await host.call('/manage', {
+        action: 'auxiliary-model', op: 'set', model: { provider: GO_PROVIDER_ID, model: goModel },
+      })
+      assert.equal(auxSet.ok, true, JSON.stringify(auxSet))
+      assert.deepEqual(host.auxiliaryConfig.model, { provider: GO_PROVIDER_ID, model: goModel })
+    }, { subscription: () => 'individual-go' })
+  })
+
+  it('clears pool Go routes immediately when Go is revoked or kill-switched, and restores them only when allowed', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-go-host' })
+    const registrations = []
+    const llm = {
+      registerAdapter(providers, adapter) {
+        const record = { providers: [...providers], adapter, disposed: 0 }
+        registrations.push(record)
+        return () => { record.disposed += 1 }
+      },
+      stream() { throw new Error('unit stream not used') },
+    }
+    const services = multiAccountServices()
+    services.llm = llm
+    services.piAiProviders = { register() { throw new Error('Go pool must not create pi-ai providers') } }
+    services.auxiliaryConfig = { model: 'automatic' }
+    services.agentDefaultModel = {
+      currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
+      saveSelection: async () => {},
+    }
+    const host = mount({ plan: 'go', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    await upstream(async () => {
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.ok, true, JSON.stringify(enabled))
+      assert.equal(enabled.value.go.registered, true)
+      const added = await host.call('/manage', {
+        action: 'account-pool', op: 'add', enable: true,
+        account: { id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY', enabled: true, modelRules: '*' },
+      })
+      assert.equal(added.ok, true, JSON.stringify(added))
+      assert.equal(added.value.multiAccount.registered, true)
+      assert.equal(added.value.multiAccount.sourceCount, 1)
+      assert.equal(added.value.multiAccount.internalRoutes.length, 1)
+      assert.ok(registrations.some((record) => record.providers.includes(MULTI_ACCOUNT_ROUTE_ID)))
+      let described = (await host.call('/describe')).value
+      assert.equal(described.multiAccount.registered, true)
+      const defaults = await host.call('/manage', { action: 'default-model', op: 'status' })
+      assert.equal(defaults.value.recommended.provider, MULTI_ACCOUNT_ROUTE_ID)
+      const auxiliary = await host.call('/manage', { action: 'auxiliary-model', op: 'status' })
+      assert.equal(auxiliary.value.provider, MULTI_ACCOUNT_ROUTE_ID)
+      assert.equal(auxiliary.value.models.length, 70)
+
+      const killed = await host.call('/manage', { action: 'go-compat', op: 'kill-switch', enabled: true })
+      assert.equal(killed.ok, true, JSON.stringify(killed))
+      assert.equal(killed.value.go.registered, false)
+      described = (await host.call('/describe')).value
+      assert.equal(described.multiAccount.registered, false, 'the composite route is torn down immediately when the kill switch engages')
+      assert.equal(registrations.every((record) => record.disposed >= 1), true)
+      assert.equal((await host.call('/manage', { action: 'default-model', op: 'status' })).value.recommended, null)
+
+      const released = await host.call('/manage', { action: 'go-compat', op: 'kill-switch', enabled: false })
+      assert.equal(released.ok, true, JSON.stringify(released))
+      assert.equal(released.value.go.registered, true)
+      described = (await host.call('/describe')).value
+      assert.equal(described.multiAccount.registered, true, 'the composite route returns once the guard allows Go again')
+      assert.equal((await host.call('/manage', { action: 'account-pool', op: 'status' })).value.multiAccount.internalRoutes.length, 1)
+
+      const disabled = await host.call('/manage', { action: 'go-compat', op: 'disable' })
+      assert.equal(disabled.ok, true, JSON.stringify(disabled))
+      described = (await host.call('/describe')).value
+      assert.equal(described.multiAccount.registered, false, 'withdrawing consent tears down internal and composite Go routes immediately')
+      assert.equal(registrations.every((record) => record.disposed >= 1), true)
+      assert.equal((await host.call('/manage', { action: 'default-model', op: 'status' })).value.recommended, null)
+      assert.deepEqual((await host.call('/manage', { action: 'auxiliary-model', op: 'status' })).value.models, [])
+      const finalStatus = (await host.call('/manage', { action: 'account-pool', op: 'status' })).value.multiAccount
+      assert.equal(finalStatus.registered, false)
+      assert.equal(finalStatus.reason, 'GO_PROVIDER_UNAVAILABLE')
+    }, { subscription: () => 'individual-go' })
+  })
+
+  it('does not report a default-model write as successful when the host saves nothing', async () => {
+    const agentDefaultModel = {
+      currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
+      saveSelection: async () => {},
+    }
+    const host = mount({ plan: 'goat', autoSync: false }, undefined, { agentDefaultModel, auxiliaryConfig: { model: 'automatic' } })
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      const write = await host.call('/manage', { action: 'default-model', op: 'set' })
+      assert.equal(write.ok, false)
+      assert.equal(write.code, 'default-model-unavailable')
+      assert.match(write.message, /did not persist/)
+    })
+  })
+
+  it('preserves an existing reasoning effort when the default selection keeps the same model id', async () => {
+    let selection = { provider: 'commandcode-goat-autosync', model: 'vendor/a', reasoningEffort: 'high' }
+    const saved = []
+    const agentDefaultModel = {
+      currentSelection: () => selection,
+      saveSelection: async (next) => { selection = { ...next }; saved.push({ ...next }) },
+    }
+    const host = mount({ plan: 'goat', autoSync: false }, undefined, { agentDefaultModel, auxiliaryConfig: { model: 'automatic' } })
+    await upstream(async () => {
+      assert.equal((await host.call('/sync')).ok, true)
+      const write = await host.call('/manage', { action: 'default-model', op: 'set' })
+      assert.equal(write.ok, true, JSON.stringify(write))
+      assert.deepEqual(saved, [{ provider: 'commandcode-goat-autosync', model: 'vendor/a', reasoningEffort: 'high' }])
+      assert.equal(write.value.selected, true)
+    })
+  })
+})

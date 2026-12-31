@@ -1,5 +1,21 @@
 # 多账号凭据池设计（P1）：现状边界、已实现模块与接线方案
 
+> **0.17.0 更新（按套餐分组的账号选择器）**：
+> `lib/index.js` 按账号探测只读账户接口，缓存/持久化身份、套餐（Go / GOAT / Pro / Max）与各自 5 小时/每周/月度额度；
+> `account-pool add-account` 只填 API Key 即可校验并自动生成名称/ID/凭据引用，`import-current` 自动导入当前主账号。
+> 账号池按套餐分组：`multi-account-host getAccountSource(account)` 对非当前套餐组返回 `null`，当前组合路由只注册当前组
+> 账号，`commandcode-pool` 内的自动换号因此严格限定在同套餐组；`account-pool select` 切换组时更新插件 `plan`、重建当前组
+> 路由并按需同步模型源，若当前模型不在目标组则自动选择可用模型并返回 `modelSwitch` 提示。
+> 全局 `/usage` **不聚合**，只返回当前选中账号自己的报告；侧栏、底栏与总览显示单个账号独立额度。顶部原“刷新用量”按钮
+> 改为多账户入口，按套餐列出账号及其独立额度；设置页只做账号管理，新增账号只有一个 API Key 输入框。
+>
+> 多账户激活时，模型选择器只显示 `commandcode-pool` 分组，DSH「设置 → 模型」仍保留官方生成的 pi-ai 供应商行供核对路由；
+> 仅隐藏内部 `commandcode-pool-acct-*` 账号路由。
+> `getAccountSource` 的套餐分组过滤、`accountSupportsModel`、Go/标准适配器、`skipMissingCredentials`、失败回滚与
+> `unauthorized` 自动恢复均已接入。下方 0.15 原型状态块与 10.3 缺口保留为历史记录。
+> `lib/index.js` 现已改用 `getSourceProfiles`，把当前套餐已生成的 openai / anthropic / responses 三套源 profile
+> 全部交给多账户宿主；组合路由合并并去重模型目录，调用时按模型归属源转到对应协议的内部账号路由。
+
 > **Post-0.15 main 更新（宿主集成原型）**：在 [`lib/multi-account-router.js`](../../lib/multi-account-router.js)
 > 之上新增 [`lib/multi-account-host.js`](../../lib/multi-account-host.js)，并已以**默认关闭**方式接入
 > `lib/index.js`：通过 `manage` 的 `account-pool` action 显式启用/配置账户池后，为每个 enabled 账号用
@@ -20,8 +36,8 @@
 > （13 项 host 模块 + 1 项经 `apply`/`/manage` 的接线测试）通过；`tests/account-pool.test.mjs` 29 项不变。
 > 仍**没有账号池 UI、没有账号级模型选择/冷却展示、没有用两条真实 Command Code 凭据验收 429/quota/AUTH**；
 > 宿主的 `llm.listProviders()` 与 configurable-provider 目录仍会列出内部账号路由（宿主 0.4.0-rc.1 无隐藏/
-> 别名扩展点）；`getSourceProfiles` 与 `skipMissingCredentials` 在 host 模块内已实现并测试，但 `lib/index.js`
-> 尚未传入（运行时仍只接首选源 profile、跳过缺凭据未启用，接线建议见 10.3）。详见第 9、10 节；以下原始状态块
+> 别名扩展点）；`getSourceProfiles` 与 `skipMissingCredentials` 在 host 模块内已实现并测试；0.16.2 后 `lib/index.js`
+> 已接入 `skipMissingCredentials: true` 与按账号 `getAccountSource`（见顶部更新；该句保留为 0.15 原型时点记录）。详见第 9、10 节；以下原始状态块
 > 保留为 0.15.0 时点记录。
 
 > 状态：**纯逻辑模块与测试已落地，尚未接入运行时**。本次只编写/维护：
@@ -537,12 +553,12 @@ node --test --test-timeout=60000 tests/account-pool.test.mjs
 
 ### 10.3 仍存在的缺口/未验收
 
-- **无账号管理/状态 UI**：`src/client/*` 未改；`account-pool` manage action 已可用，但没有设置页增删改、没有账号/冷却展示、没有流内切换的可见状态条。
+- **账号管理与状态 UI**：Web/桌面设置页已接入账号增删改、启用/停用、状态、身份/套餐和每账号额度（见顶部更新）；Android `dsh-go` 原生面板仍不管理多账户，仍由 Web/桌面设置页负责。
 - **内部路由对外可见**：`piAiProviders.register` 注册的 `commandcode-pool-acct-<base64url(accountId)>` 路由及其模型会出现在宿主 `llm.listProviders()` 与模型目录中；宿主 0.4.0-rc.1 没有 hide/internal-route 扩展点，客户端模型选择器可能重复显示同一模型。需要宿主/客户端的可见性控制才能算完整产品接线。
-- **单一源 profile/协议**：组合路由只复制当前 plan 中 `ROUTE_ORDER` 第一条拥有非空模型的生成 profile（通常是 openai/chat 路由）；不覆盖 anthropic/responses 路由的不同模型能力集合，也未为每个协议派生独立组合路由。
+- **单协议源 profile（已修复）**：原原型每个账号只取 `ROUTE_ORDER` 第一条非空生成 profile；现已通过 `getSourceProfiles` / `getAccountSource` 返回当前套餐全部协议源，同一组合路由可列出并调用 OpenAI、Anthropic、Responses 模型，同时每账号每种协议仍各有独立内部路由。
 - **未做真实双账号 429/quota/AUTH 验收**：9 项测试均为假上游；没有两条真实 Command Code 凭据来确认实际网关的 429/insufficient_quota/401/403 响应映射，也没有实测是否会被上游按模型/账号额外限流或计费。
-- **没有真实用量聚合/探测**：`lib/usage.js`、`lib/diagnostics.js`、`lib/probe.js` 仍按单 `targetApiKeyEnv`/单 key；账号池的 cooldown/unauthorized 状态不参与现有用量与诊断面板。
-- **凭据更新恢复**：router 对选中账号缺凭据会直接失败且不切换下一账号（现有 `multi-account-router.test.mjs` 明确覆盖）；修复/写入对应 credentialRef 后需下一次请求重新 select，未做“自动跳过缺凭据账号”。
+- **按账号用量探测/选中账号显示**：已按 credentialRef 读取各账号独立额度，侧栏/底栏/总览只显示当前选中账号（不跨账号相加；见顶部更新）；`lib/diagnostics.js` 与 `lib/probe.js` 的单模型推理诊断仍只使用当前单账号 `targetApiKeyEnv`，不退化为多账号诊断。
+- **凭据缺失/更新恢复**：`createMultiAccountHost` 实参已启用 `skipMissingCredentials: true`；运行前排除缺凭据账号，不写 cooldown/unauthorized。账号状态为 `unauthorized` 时，刷新其只读用量成功后自动 reset；缺凭据的账号仍需重新填入 Key 或删除。
 - **组合 adapter 的 call config**：宿主经 `resolveModel` 对 reasoning effort 的校验依赖注入的源路由 metadata；若注入 `llm.resolveModelInfo` 不可用（非真实宿主/源路由未注册），回退 metadata 不声明 reasoning，显式 reasoning effort 会被宿主拒绝。
 - **settings 配置字段**：没有新增 `accountPool` 设置项；账户池及启用标志保存在 profile state（`accountPool` / `multiAccountEnabled`），只能通过 `account-pool` manage action 或状态文件管理。
 - **真实 Go 账户**：本轮只读实测当前用户凭据为 `individual-goat`（`classifyAccount(...).kind === 'non-go'`, `isGo: false`），因此无法用该账户验证或发现真实 Go 模型目录；Go provider 继续空目录 fail-closed（见 `go-provider.md`）。

@@ -952,4 +952,88 @@ describe('multi-account management host wiring', () => {
       await new Promise(setImmediate)
     }
   })
+
+  it('routes mixed-plan accounts through their own source profile and skips accounts that do not serve the model', async () => {
+    const t = setup({
+      host: {
+        getAccountSource: async (account) => account.id === 'primary'
+          ? {
+            key: 'commandcode-goat-openai',
+            profile: sourceProfile({ models: [{ id: 'vendor/a', name: 'Vendor A', input: ['text'] }] }),
+          }
+          : {
+            key: 'commandcode-go-openai',
+            profile: sourceProfile({ apiKeyEnv: 'CC_KEY_BACKUP', models: [{ id: 'vendor/b', name: 'Vendor B', input: ['text'] }] }),
+          },
+      },
+    })
+    const status = await t.host.sync()
+    assert.equal(status.registered, true)
+    const listed = await t.host.adapter.listModels(MULTI_ACCOUNT_ROUTE_ID)
+    assert.deepEqual(listed.map((model) => model.id).sort(), ['vendor/a', 'vendor/b'])
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    const backup = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'backup')
+    assert.equal(t.piAiProviders.routes.get(primary).profile.apiKeyEnv, 'CC_KEY_PRIMARY')
+    assert.equal(t.piAiProviders.routes.get(backup).profile.apiKeyEnv, 'CC_KEY_BACKUP')
+    assert.equal(t.piAiProviders.routes.get(primary).profile.models.some((model) => model.id === 'vendor/b'), false)
+    t.llm.scripts.set(backup, function* () {
+      for (const chunk of successChunks('served by the mixed-plan backup')) yield chunk
+    })
+    const chunks = await collect(t.host.adapter.stream({
+      provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/b', messages: [],
+    }))
+    assert.equal(chunks[1].text, 'served by the mixed-plan backup')
+    assert.deepEqual(t.llm.streamCalls.map((call) => call.provider), [backup])
+  })
+
+  it('omits disabled-by-tier accounts from the active composite group while keeping other accounts', async () => {
+    const t = setup({
+      host: {
+        getAccountSource: async (account) => account.id === 'primary'
+          ? { key: 'commandcode-goat-openai', profile: sourceProfile() }
+          : null,
+      },
+    })
+    const status = await t.host.sync()
+    assert.equal(status.registered, true)
+    assert.equal(status.accountCount, 1)
+    assert.equal(status.internalRoutes.length, 1)
+    assert.equal(status.internalRoutes[0].accountId, 'primary')
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    const backup = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'backup')
+    assert.ok(t.piAiProviders.routes.has(primary))
+    assert.equal(t.piAiProviders.routes.has(backup), false)
+  })
+
+  it('keeps the previous routing tables live while an async source refresh is pending', async () => {
+    let hold = null
+    let release = null
+    const t = setup({
+      host: {
+        getAccountSource: async (account) => {
+          if (hold !== null) await hold
+          return {
+            key: `commandcode-goat-${account.id}`,
+            profile: sourceProfile({ apiKeyEnv: account.id === 'primary' ? 'CC_KEY_PRIMARY' : 'CC_KEY_BACKUP' }),
+          }
+        },
+      },
+    })
+    await t.host.sync()
+    const primary = internalAccountProviderId(MULTI_ACCOUNT_ROUTE_ID, 'primary')
+    t.llm.scripts.set(primary, function* () {
+      yield* successChunks('served during refresh')
+    })
+    hold = new Promise((resolve) => { release = resolve })
+    const pending = t.host.sync()
+    await new Promise((resolve) => setImmediate(resolve))
+    const chunks = await collect(t.host.adapter.stream({
+      provider: MULTI_ACCOUNT_ROUTE_ID, model: 'vendor/a', messages: [],
+    }))
+    assert.equal(chunks[1].text, 'served during refresh',
+      'an in-flight route refresh must not empty the active account lookup tables')
+    hold = null
+    release()
+    assert.equal((await pending).registered, true)
+  })
 })

@@ -1,6 +1,6 @@
 # 实验特性说明 · Experimental features
 
-**当前状态（0.16.1 发布包）**：0.16.1 修复客户端 scoped 模块注册、适配 DSH 0.4.0-rc.2 / 0.4.1-alpha.1，并让概览/设置的 Go 档可选（仍为默认关闭的实验兼容，走 `commandcode-go` 适配器）。0.16.0 已纳入此前 post-0.15 main 的 Go provider、多账号、成本分析、价格快照、TUI、Vision 审计与无障碍验证成果。**ZDR 自 0.15.0 起是默认关闭的正式功能**。**Go 档位实验兼容**与**多账号**仍是默认关闭的 opt-in 原型：Go 已有 70 模型快照、runtime/adapter/UI 和 2 次真实 `/v1/generate` 最小验收，但完整验收矩阵仍缺；多账号设置页 UI 与 Go 适配器多账号已接入、未做双真实账号网关验收。剩余边界见下表与 [roadmap](roadmap.md)。正式功能见 [DETAIL](DETAIL.md)。
+**当前状态（0.17.0 发布包）**：0.17.0 统一方正设计语言、把「开始使用」改为概览内联清单、合并通知与提醒并把 ZDR 移到「设置 → 访问与隐私」，同时收口多账户按套餐分组、三协议组合路由与模型倍率显示。0.16.2 起账户套餐由 API Key 对应的用量接口自动识别并在已确认时自动切换档位。**ZDR 自 0.15.0 起是默认关闭的正式功能**。**Go 档位实验兼容**与**多账号**仍是默认关闭的 opt-in 原型：Go 已有 70 模型快照、runtime/adapter/UI 和 2 次真实 `/v1/generate` 最小验收，但完整验收矩阵仍缺；多账号设置页 UI、按套餐分组与 Go 适配器多账号已接入、未做双真实账号网关验收。剩余边界见下表与 [roadmap](roadmap.md)。正式功能见 [DETAIL](DETAIL.md)。
 
 | 特性 | 0.15.0 历史状态 | 默认 | 运行时可用 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -18,7 +18,7 @@
 - 这里说的是 Command Code 的 **Go 订阅档位**，与社区 Android 客户端 **dsh-go** 不是一回事。0.16.2 起账户套餐由 API Key 对应的用量接口自动识别（Go / GOAT / Pro / Max）并自动切换档位；仅在账户档位未确认时才显示手动后备选择。Go 档同步走实验 `commandcode-go` 适配器并返回 70 个已验证 Go 模型，不生成官方 Provider API 路由（Go 在官方 API 上会返回 `403 upgrade_required`）。Go 实时额度为 5 小时上限 3、每周上限 6、月度上限 10 credits；0.16.2 已将 Go variant 纳入 `PLAN_VARIANTS`，月度使用比例按实时 `monthlyCredits` 与 10 credits 计算。检测到 Go 订阅后，常驻侧栏的全局同意框会自动弹出（新手教程打开时延后），必须勾选知情同意才能启用；启用后宿主会把默认模型从旧 `commandcode-goat-*` 标准路由切到 `commandcode-go`，在档位切换/Go 同步时清理旧档位生成路由，并自动迁移已打开或恢复的旧会话模型选择（运行中的会话在本轮结束后迁移）。该档仍默认关闭，受 kill switch 控制；更新后需重启 DSH 以加载新宿主与新客户端。若极少数会话已被手动固定到其他 provider，在模型选择器中选择 `Command Code Go (Experimental)`。0.15.0 及更早版本不支持 Go 档，请使用受支持的 `GOAT`、`Pro`、`Max` 路径。
 - 已实现且可核对的是 `lib/go-compatibility.js` 与 20 项单测：基于官方 `command-code@1.100.3` 包静态核实，覆盖 `/v1/generate`、**NDJSON 而非 SSE**、`x-cli-surface` 等 CLI 头、`individual-go-v1` 等 Go 计划识别，以及默认关闭、未预勾选的显式同意、版本/请求头指纹变化需重确认、撤销和 kill switch。模块不联网、不保存密钥。
 - **Go 峰谷价格（0.16.2）**：Go 同步还会读取官方 Go 文档页价格表，把 `timeOfDay` 峰谷规则写入 `plans.go.economics`；概览的“峰谷价格”条与模型行显示当前高峰/低谷价、官方 UTC 时段和切换倒计时（不改变 70 个 Go 模型快照）。
-- **搜索选择清理（0.16.2）**：没有官方文档依据表明 Go 档不能使用 Command Code 搜索，因此不对 Go 做硬禁用。`webSearch` 实际关闭时，启动/释放会清除 profile 中残留的 `web.searchProvider: commandcode`，让 DSH 自动选择可用提供方；用户可在引导第 4 步或设置中替换为其他已注册且可用的搜索提供方（或自动选择）。`webSearch=true` 时本插件可接管为 Command Code 搜索，各档位一致；`DSH_WEB_SEARCH_PROVIDER=commandcode` 环境变量需要用户自行移除并重启。
+- **搜索选择清理（0.16.2）**：没有官方文档依据表明 Go 档不能使用 Command Code 搜索，因此不对 Go 做硬禁用。`webSearch` 实际关闭时，启动/释放会清除 profile 中残留的 `web.searchProvider: commandcode`，让 DSH 自动选择可用提供方；用户可在插件设置中替换为其他已注册且可用的搜索提供方（或自动选择）。`webSearch=true` 时本插件可接管为 Command Code 搜索，各档位一致；`DSH_WEB_SEARCH_PROVIDER=commandcode` 环境变量需要用户自行移除并重启。
 - **Go 设置适配（0.16.2）**：Go 走独立 `commandcode-go` 适配器，设置页会隐藏只作用于标准 `pi-ai`/生成路由的选项（新模型默认启用、网络瞬断重试、推理档位声明、默认思考强度、模型列表/聊天接口/额外模型 ID、目标供应商卡）以及模型编辑/调用诊断。共享的 `maxContextWindow` 会通过 `goProviderModelsWithCap()` 应用到 Go 目录视图；上下文保护/超限恢复覆盖 `commandcode-go`；ZDR 决策通过适配器 `zdr` 回调写入 `x-cmd-zdr: 1` 请求头。Go 自动同步提示改为按间隔刷新状态与价格；冻结的 70 模型快照本身不被修改。
 - **模型表与 Go 名称（0.16.2）**：模型页按官方 Plans & Pricing 的六列展示（模型/上下文/智能度/输入/输出/缓存读取），使用官方 `intelligenceIndex`；Go 快照的 `DeepSeek V4.1 Flash 1214 (latest)` 与 `DeepSeek V4.1 Flash Fast 1214 (latest)` 已与官方目录对齐，同步后运行时会用最近官方 economics 名称覆盖显示名。
 - **Post-0.15 main 状态**：`lib/go-provider.js` 适配器、`lib/go-runtime.js` 注册/注销生命周期、`lib/go-models.js` 与 `lib/index.js` 的 manage/kill switch/设置页同意 UI 已接线；官方匿名 `GET /provider/v1/models?view=client` 返回 144 个模型，按官方 CLI 1.100.3 Go 计划规则筛出 70 个 Go 模型并冻结，`models:()=>goProviderModels()` / `modelCatalogReady:true`；真实 Go 账户（`planId=individual-go-v1`）只读分类 `kind:'go', isGo:true`，经适配器 2 次最小 `/v1/generate`（reasoning/max-tokens 与 tool-call/ping）均 HTTP 200，验证真实 NDJSON 事件、usage、finish 与 StreamChunk。仍默认关闭/需要显式同意；未测纯文本 text-delta、取消/超时、401/403/429/quota 错误体、图片（显式 `UNSUPPORTED_CONTENT` fail-closed）、长输出/pause-turn、多轮 tool-result、真实宿主 retry-coordinator；70 模型快照绑定 `catalogVersion` 需人工随目录更新；旧 GOAT 账户判非 Go。形成的上游事实是：官方文档将 Go 限定在 Command Code 官方客户端，并说明 Go 不在 Provider API 内、第三方 harness 不在允许范围；该方向属于**非官方**实验，可能违反上游条款。
@@ -27,12 +27,12 @@
 ## 多账号（设置页账号池 UI 与 Go 适配器已接入；真实双账号网关验收仍缺）
 
 - `lib/account-pool.js` 与 29 项单测已实现有序凭据引用、按模型资格与优先级固定路由、429/quota 冷却、401/403 未授权状态、显式恢复、重复请求选择保护、切换原因记录与安全序列化（不含密钥）。
-- 设置页“多账户（实验）”提供启用/停用、账号增删、状态重置、模型范围与只写 API Key 保存（先写入凭据库，不回显）；Go 档为每个账号注册独立 `commandcode-go` adapter，标准档继续注册 `piAiProviders` 内部路由；**未开启时每个插件配置仍只有一个活动凭据引用（`targetApiKeyEnv`）**。仍仅支持首选协议 profile，未做双真实账号网关 429/quota/AUTH 换号端到端验收。原型限制与验收缺口见 [多账号设计说明](design/multi-account.md)。
+- 设置页“多账户（实验）”提供启用/停用、仅填 API Key 新增、状态重置与账号增删；账号按 Go / GOAT / Pro / Max 套餐分组，组合路由接入当前套餐的 OpenAI / Anthropic / Responses 三套协议目录，顶部按套餐列账号及各自额度；**未开启时每个插件配置仍只有一个活动凭据引用（`targetApiKeyEnv`）**。仍缺双真实账号网关 429/quota/AUTH 换号端到端验收。原型限制与验收缺口见 [多账号设计说明](design/multi-account.md)。
 - 后续目标：按账号隔离用量缓存/提醒状态/通知、多协议 profile 覆盖以及双真实账号 429/quota/AUTH 网关验收；不会仅靠现有 route 配置做透明切换。默认关闭时不启用该能力，运行时仍为单账号。
 
 ## ZDR（零数据保留，已接入 0.15.0）
 
-- **已不是规划项**：0.15.0 新增 `zdrEnabled`（默认 `false`）与 `zdrModelExceptions`；「用量与提醒」页提供状态、全局开关和按模型例外编辑（每行 `模型=on` 或 `provider/模型=off`）；模型选择器在 ZDR 实际启用时显示 `ZDR` 徽标（带“ZDR 可能更贵，真实单价以 Studio 为准”）。
+- **已不是规划项**：0.15.0 新增 `zdrEnabled`（默认 `false`）与 `zdrModelExceptions`；0.17.0 起「设置 → 访问与隐私」提供全局开关和按模型例外编辑（每行 `模型=on` 或 `provider/模型=off`），不再显示重复状态标签；模型选择器在 ZDR 实际启用时显示 `ZDR` 徽标（带“ZDR 可能更贵，真实单价以 Studio 为准”）。
 - 通过 DSH 0.4 的 `llm-pi-ai/request-headers` waterfall，仅对本插件生成 route 的每次推理请求加 `x-cmd-zdr: 1`，不发给无关 provider 或模型发现请求。模型能力没有明确目录声明时保持 `unknown`；**全局开关开启时按用户选择仍发送请求头**，界面只显示已开启，不声称模型支持 ZDR；显式 `off` 例外阻止发送。上游拒绝（包括 422）不会自动去掉请求头重试。DSH 0.3 未验证支持该扩展点。详见 [DETAIL](DETAIL.md)、[ZDR 设计说明](design/zdr.md) 与 [privacy](privacy.md)。
 
 ## 仍未实现（0.15.0 未交付；post-0.15 main 剩余）

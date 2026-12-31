@@ -18,9 +18,9 @@
   <a href="LICENSE"><img alt="MIT license" src="assets/badges/license.svg"></a>
 </p>
 
-Command Code for DSH is a third-party plugin that connects **GOAT / Pro / Max** subscriptions from Command Code to DeepSeek Harness. Synced models appear in DSH's model picker; requests are still sent to Command Code.
+Command Code for DSH is a third-party plugin that connects **Go (experimental compatibility), GOAT, Pro, and Max** subscriptions from Command Code to DeepSeek Harness. Synced models appear in DSH's model picker; requests are still sent to Command Code.
 
-The plugin generates provider routes through DSH's built-in `llm-pi-ai` integration rather than implementing another model adapter. API keys are stored in the DSH credential store, and the plugin configuration only keeps the reference name. Exported settings do not include the key.
+Official Provider API routes for GOAT / Pro / Max are generated through DSH's built-in `llm-pi-ai` integration; Go uses the separate experimental `commandcode-go` adapter, and multi-account uses the composite `commandcode-pool` route. API keys are stored in the DSH credential store, and the plugin configuration only keeps the reference name. Exported settings do not include the key.
 
 ## Features
 
@@ -34,21 +34,31 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 
 - Read the 5-hour, weekly, and monthly quota windows, purchased balance, and free balance. Subscription amounts are shown as credits; dollar figures are limited to actual cost fields or estimates from the official model price table with its capture date.
 - Three dashboard layouts are available: Terminal meter, Segmented board, and Cycle gauges. The sidebar quota card also has detailed rows, mini dials, and a compact column layout, with previews in Personalization.
-- The composer mini supports inline text, segmented meters, or tinted pills and can be hidden separately. Click it to open usage details for each window, including used percentage, credit amounts and limits, reset countdown, and report time.
-- Quota thresholds, balance, and model changes can raise notifications. Session token and estimated-cost summaries use counts reported upstream and do not keep prompt or tool text.
+- The composer mini supports inline text, segmented meters, or tinted pills and can be hidden separately. Click it to open usage details for each window, including used percentage, credit amounts and limits, reset countdown, report time, and the current model's quota multiplier plus estimated remaining turns (calculated from this account's remaining monthly credits and a typical turn; missing data shows unknown rather than 0). The estimate block shows only the multiplier, turn count, and full model name; the calculation basis is in the hover title, and unknown states show a short reason.
+- Quota alerts, model-change alerts, and recent notifications share one Notifications & alerts card: rules and thresholds on the left, notification history on the right, with icon buttons for refresh, mark all read, and clear. Session token and estimated-cost summaries use counts reported upstream and do not keep prompt or tool text.
+
+**Multi-account (experimental)**
+
+- The current primary key is imported automatically as the first account. Adding another account requires only an API key: the plugin verifies it against the read-only account endpoints, detects the identity and plan (Go / GOAT / Pro / Max), and generates the display name and credential reference. Invalid keys are rejected and never left in the pool.
+- Accounts are grouped by plan. **Go accounts fail over only within the Go group, and GOAT / Pro / Max each have their own group**; switching between different plans is manual and one plan never acts as another plan's fallback. Within a group, accounts run by priority and fail over before any visible output on 429 / exhausted quota / authentication errors.
+- The former **Refresh usage** button at the top-right of the Command Code workspace is now the multi-account entry. It shows the current account and opens a menu of plan groups, every account, and that account's own 5-hour, weekly, and monthly quotas. Clicking an account switches the plan group and preferred account; if the current model is unavailable for the destination plan, the plugin selects an available model there and reports the change.
+- The sidebar quota card, composer mini, and overview show **only the selected account's own quota**. They never sum accounts or percentages. Account add/remove/enable and quota refresh remain available in Settings.
+- When multi-account routing is registered, the model picker keeps only the single `Command Code Multi-Account (Experimental)` group. DSH Settings → Models still shows the official generated pi-ai provider rows (such as `Command | goat`, `· Claude`, and `· Responses`) so you can check which route is in use; only internal `commandcode-pool-acct-*` account rows are hidden. The composite route exposes all synced OpenAI / Anthropic / Responses protocol catalogs for the active plan, so GPT, Claude, and other models can be selected and called directly from the same group; each account still registers a protocol-specific internal route.
+- The model picker maps each model's quota burn multiplier (for example `1.38×`) beside its name, using the same `quotaRate` as the plugin's Models page; hover for the calculation basis. Free models keep their `FREE` badge and do not also show `0×`. Go uses the per-model Monthly credits published on the official Go page, with the official `$6` standard fallback for unlisted new or older models, so Go models display a multiplier too.
 
 **ZDR (zero data retention, off by default)**
 
-- **Usage & alerts** shows ZDR status, a global switch, and per-model overrides (one per line: `model=on` or `provider/model=off`). The model picker shows a `ZDR` badge when ZDR is actually enabled. By default no `x-cmd-zdr` header is sent.
+- **Settings → Access & privacy** provides the ZDR switch and a **Model exceptions** row (one per line: `model=on` or `provider/model=off`). The model picker shows a `ZDR` badge when ZDR is actually enabled. By default no `x-cmd-zdr` header is sent.
 - With the global switch on, models without an explicit capability declaration still carry `x-cmd-zdr: 1` by your choice, while the UI only says “on” and never claims model support. A per-model `off` override forces it off.
 - The header is added only to each inference request for generated Command Code routes, never to unrelated providers or model discovery. Upstream rejections (including 422) never automatically retry without the header. **ZDR may cost more; actual unit prices are shown in Studio.**
 
 **Credentials and web search**
 
 - An API key can come from an environment variable or the DSH credential store. Settings support verifying, replacing, and clearing it, as well as signing in through Command Code Studio in a browser.
-- Step 1 of the first-run Quick start accepts an API key directly or offers browser authorization; a successful save updates connection state and refreshes usage immediately without going to Settings. Reopen the walkthrough any time from Quick start in the header.
+- On first run, Overview shows an actionable **Get started** checklist: connect the account (paste an API key or use browser authorization), publish the current tier's models, and choose the recommended Command Code model in one click. Every step performs the real action instead of explaining where to click, and the checklist collapses to “Command Code is ready” when complete. **Later** hides it without marking it complete; **Get started** in the header reopens the full checklist at any time.
 - Browser sign-in obtains a new Command Code API key; it does not log you into DSH. If you already have a working key or environment variable, you do not need it. Choosing **Authorize in browser** creates a one-time callback bound to `127.0.0.1` with a random state value, tries to open your default browser, and keeps an **Open Command Code authorization** button in Settings as the manual fallback. The link stays valid for 15 minutes. Leaving Settings does not cancel it; returning resumes the attempt, and **Cancel sign-in** ends it explicitly.
-- The optional `web_search` and `commandcode_usage` tools share the same credential. `web_search` is off by default; once enabled it uses the current Command Code account on every tier, with actual availability determined by the call and DSH provider state. While `webSearch` is off, the plugin clears a stale `commandcode` search selection from the profile so DSH does not report an unavailable configured provider. Step 4 of Quick start and Settings let you replace it with another available DSH search provider (or Automatic) and adjust the dashboard style, quota visibility, and feature switches. **Settings switches apply immediately without a Save click.** Paid model calls are opt-in for diagnostics, and the confirmation text says when a test may consume quota.
+- The optional `web_search` and `commandcode_usage` tools share the same credential. `web_search` is off by default; once enabled it uses the current Command Code account on every tier, with actual availability determined by the call and DSH provider state. While `webSearch` is off, the plugin clears a stale `commandcode` search selection from the profile so DSH does not report an unavailable configured provider. Settings lets you replace it with another available DSH search provider (or Automatic); dashboard style, quota visibility, and feature switches live in their dedicated pages. Boolean settings use 44×24 square switches, and sync interval and default reasoning effort use a 2px-radius horizontal segmented bar. **Feature switches apply immediately without a Save click.** Paid model calls are opt-in for diagnostics; the cost warning lives in the button tooltip.
+- The Settings **Auxiliary model** card reads and writes DSH's official shared `auxiliary-model` setting (used by session titles, timeline reports, and similar tasks), not a private plugin copy. Choose Automatic (official order) or a model from this plugin's current route; only the model is changed, while any existing reasoning effort is preserved.
 - Go uses the independent `commandcode-go` adapter: Settings only shows shared options that affect Go, while standard `pi-ai`-route-only model enablement, retries, reasoning presets, and endpoint fields are hidden; `maxContextWindow`, context protection, and the ZDR policy are synced to the Go adapter.
 
 **Connection recovery**
@@ -75,42 +85,40 @@ The plugin generates provider routes through DSH's built-in `llm-pi-ai` integrat
 
 ## Screenshots
 
-Dark theme:
+0.17.0 rendered in the real DSH 0.4.1-alpha.1 isolation profile with headless Chrome (data comes from the loopback fixture server, not a real account):
 
-![Terminal meter overview](assets/workspace-0.12.0/dark/workspace-overview-terminal.png)
+![0.17.0 overview and multi-account entry](assets/workspace-0.17-main/light/overview-terminal.png)
 
-![Sidebar and composer personalization](assets/workspace-0.12.0/dark/workspace-appearance.png)
+![0.17.0 inline Get started checklist on Overview](assets/workspace-0.17-main/light/onboarding-inline-steps.png)
 
-![Usage details opened from the composer mini](assets/workspace-0.12.0/live-desktop-quota-details.png)
+![0.17.0 Usage & alerts: account usage and the merged notifications card](assets/workspace-0.17-main/light/workspace-account.png)
 
-![Checking for plugin updates](assets/workspace-0.12.0/live-desktop-update-check.png)
+![0.17.0 model management](assets/workspace-0.17-main/light/workspace-models.png)
 
-Light theme, Settings page:
+![0.17.0 Settings: API key, auxiliary model, search provider and switches](assets/workspace-0.17-main/light/workspace-settings.png)
 
-![Settings in the light theme](assets/workspace-0.12.0/light/workspace-settings.png)
-
-Screenshots of the segmented board, cycle gauges, first-run guide, and light Personalization page are in [`assets/workspace-0.12.0/`](assets/workspace-0.12.0). The plugin UI itself is localized in Chinese and English.
+The UI is available in Chinese and English, and controls follow DSH's light/dark themes. Reproduce with `npm run verify:host -- --keep`. Earlier historical screenshots are in [`assets/workspace-0.12.0/`](assets/workspace-0.12.0) and [`assets/workspace-0.15-main/`](assets/workspace-0.15-main).
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.16.2**, adapted and verified against **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.17.0**, retaining compatibility with **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
 
 Install from npm:
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.16.2
+dsh plugin --profile web add @plocr/dsh-commandcode@0.17.0
 ```
 
 Or install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.16.2
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.17.0
 ```
 
-Or download `plocr-dsh-commandcode-0.16.2.tgz` from the release and install it locally:
+Or download `plocr-dsh-commandcode-0.17.0.tgz` from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./plocr-dsh-commandcode-0.16.2.tgz
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.17.0.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -119,14 +127,14 @@ When migrating from the unscoped `dsh-commandcode` package (0.15.0 or earlier), 
 
 ## Getting started
 
-1. Open **Command Code**: the first-run guide can connect with an API key or browser authorization right inside step 1. Settings can replace, verify, or clear the key later; `COMMANDCODE_API_KEY` works as an environment fallback.
+1. Open **Command Code**: the **Get started** checklist on Overview walks through three real actions — connect the account (paste an API key or use browser authorization), publish the current tier's models, and choose a default model that is written to DSH. **Later** only hides the checklist; **Get started** in the header reopens it at any time. Settings can replace, verify, or clear the key later; `COMMANDCODE_API_KEY` works as an environment fallback.
 2. Saving and verifying an API key automatically detects the account plan (Go / GOAT / Pro / Max) and selects the matching tier; Overview shows “Detected automatically” and no manual switch is needed. Go uses experimental compatibility: the account must be confirmed as Go and you must read the risk notice and explicitly consent under Settings → Go tier experimental compatibility (unofficial). GOAT / Pro / Max keep using the official Provider API.
-3. Auto-sync is enabled by default. In Models, choose the models you want; after changing model selection or reasoning settings, click **Create / Update** to publish them to DSH.
+3. Auto-sync is enabled by default, and the checklist's **Publish models** action runs a real sync. In Models, choose the models you want; after changing model selection or reasoning settings, click **Create / Update** to publish them to DSH.
 4. Return to a conversation and pick a Command Code model from the picker. The composer mini and sidebar card use their own visibility settings.
 
 ## Compatibility
 
-This release is verified on **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1** in disposable profiles with the real Chrome UI. `engines.dsh` covers the 0.3 prerelease line from 0.3.0-rc.2 and the 0.4 prerelease line. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results for each tested host are in the [release notes](RELEASE_NOTES_0.16.2.md) and [changelog](CHANGELOG.md).
+This release completed real-host verification in the DSH 0.4.1-alpha.1 isolation profile (including headless Chrome UI: 74 `verify:host` checks and 21 with `--no-ui`). 0.16.2 was adapted and verified against DSH 0.4.0-rc.2 and 0.4.1-alpha.1, and this release keeps the same `engines.dsh` compatibility declaration. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results are in the [0.17.0 release notes](RELEASE_NOTES_0.17.0.md) and [changelog](CHANGELOG.md).
 
 The DSH 0.4.0-rc.2 and 0.4.1-alpha.1 packages declare Node `^24.22.3 || >=26.13.1`; this release's host verification ran on Node **24.22.3**. For production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -149,10 +157,12 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.16.2.md](RELEASE_NOTES_0.16.2.md): automatic Go / GOAT / Pro / Max detection from the API key and tier switching
+- [RELEASE_NOTES_0.17.0.md](RELEASE_NOTES_0.17.0.md): unified square design language, inline Get started checklist, notifications/privacy reorganization, official auxiliary model, and multi-account wrap-up
+- [RELEASE_NOTES_0.16.2.md](RELEASE_NOTES_0.16.2.md): 0.16.2 automatic Go / GOAT / Pro / Max detection from the API key and tier switching
 - [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md): DSH 0.4.0-rc.2 / 0.4.1-alpha.1 adaptation, Go tier entry, and client registration id fix
 - [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md): scoped npm distribution, Go provider, multi-account, analytics, accessibility, verification, and upgrade notes
 - [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
+- [docs/design/ui-standard.md](docs/design/ui-standard.md): square design language, information hierarchy, setup checklist, and accessibility review checklist
 - [docs/compatibility.md](docs/compatibility.md): DSH / dsh-go compatibility matrix and verification scope
 - [docs/privacy.md](docs/privacy.md): privacy and data flow
 - [docs/FAQ.md](docs/FAQ.md) / [docs/troubleshooting.md](docs/troubleshooting.md): FAQ and troubleshooting

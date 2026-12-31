@@ -1,25 +1,24 @@
-# Client bundle, lazy-loading and power audit — 0.16.0
+# Client bundle, lazy-loading and power audit — 0.17.0
 
-Status: **measured budgets and regression checks; included in 0.16.0.** These
+Status: **measured budgets and regression checks; included in 0.17.0.** These
 are local static/runtime fixture measurements, not real-device battery or
 real-browser field profiling.
 
-## Measurements (2026-12-28, current tree)
+## Measurements (2026-12-31, current tree)
 
 | Artifact | Raw | gzip |
 | --- | --- | --- |
-| `lib/client.js` browser bundle | 655,289 bytes | 148,855 bytes |
-| Generated client CSS (`meta().stylesheets['client.css']`) | 146,317 chars/bytes | 20,934 bytes |
+| `lib/client.js` browser bundle | 774,320 bytes | 172,296 bytes |
+| Generated client CSS (`meta().stylesheets['client.css']`) | 167,088 chars/bytes | 23,813 bytes |
 
-The CI release tarball `plocr-dsh-commandcode-0.16.0.tgz` is 2,245,929 bytes
-(local Windows `npm pack` produced 2,245,916 bytes); 1,620,910 bytes of that are the 26 archived visual
-verification PNG/JSON files under `assets/workspace-0.15-main/` (not browser
-runtime code). The runtime browser bundle remains 655,289 bytes.
+The historical 0.16.0 release tarball `plocr-dsh-commandcode-0.16.0.tgz` was
+2,245,929 bytes; much of that was archived visual verification PNG/JSON files
+(not browser runtime code). The 0.17.0 runtime browser bundle is 774,320 bytes.
 
 Regression budgets asserted in `tests/client.test.mjs`:
 
-- client bundle raw ≤ 665,000 bytes, gzip ≤ 152,000 bytes;
-- generated CSS ≤ 155,000 bytes, gzip ≤ 23,000 bytes;
+- client bundle raw ≤ 782,000 bytes, gzip ≤ 175,500 bytes;
+- generated CSS ≤ 168,000 bytes, gzip ≤ 24,000 bytes;
 - the browser artifact must not include server-only entry points/strings:
   terminal TUI heading, `createAccountPool`, `createMultiAccountRouter`,
   `diagnoseModel`, `fetchUsageReport`, `createGoRuntime`;

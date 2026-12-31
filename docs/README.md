@@ -2,21 +2,26 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [插件详情（English）](DETAIL.md) | 英文完整说明：功能、使用方式、0.15 的 dsh-go 精简用量面板与「模型与档位」、宿主插件管理更新（npm）、ZDR、CI/文档范围、隐私、限制、设置项。 |
-| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17、Windows/Ubuntu/Android 的声明与实测矩阵；**0.16.0 已发布到 npm `@plocr/dsh-commandcode@0.16.0`（latest，带 provenance）并同步 GitHub Release `v0.16.0`**；main CI 8/8、tag Release workflow 10/10；离线 900/127、`verify:client`、本地 packed 宿主 21 项、干净 npm 安装与 DSH profile 实地安装记录；仍待真实读屏、真实 Desktop 会话等验证。 |
+| [插件详情（English）](DETAIL.md) | 英文完整说明：功能、使用方式、内联「开始使用」清单、通知与隐私、多账户/Go 实验特性、ZDR、CI/验证范围、隐私、限制与设置项。 |
+| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17 的声明与实测矩阵；**0.17.0 当前版本**：987 tests / 133 suites、`verify:client` 774,320 bytes、本机 DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项通过；历史版本验证记录保留，GitHub Actions/tag 发布结果以实际运行为准。 |
 | [隐私与数据流](privacy.md) | 出站目的地、ZDR 请求头、宿主更新对 npm 的间接访问、凭据处理、本地存储、用户控制项；无遥测；post-0.15 main 已补会话用量聚合/CSV/价格快照 freshness 与账户 429 正文有界配额识别（正文不落报告/日志）；未实现项见 roadmap。 |
 | [FAQ](FAQ.md) | 官方身份、订阅档位、dsh-go 与 Go 档位的区别、Key 存储、浏览器授权、npm 实况、宿主更新、ZDR、数据口径。 |
 | [故障排查](troubleshooting.md) | 凭据/授权、dsh-go #4015、原生表单无密码框、远程主机、npm 安装、宿主更新、ZDR、模型同步、长上下文、用量、更新检查。 |
-| [实验特性](experimental.md) | ZDR 已接入（默认关闭）；0.16.0 已纳入 Go 档位实验原型（70 模型快照 + 真实 `/v1/generate` 最小验收，默认关闭/显式同意/kill switch，完整验收仍缺）与设置页账号池 UI 已接入（Go 每账号独立 commandcode-go adapter）、双真实账号网关未验收；成本/价格/TUI/Vision/P2 进展与剩余边界。 |
+| [实验特性](experimental.md) | ZDR 是默认关闭的正式功能；Go 档位实验兼容（70 模型快照、真实 `/v1/generate` 最小验收、显式同意/版本复审/kill switch）与多账户（按套餐分组、三协议组合路由、设置页账号池）仍是默认关闭的 opt-in 原型，未做双真实账号网关验收；记录其他未验证边界。 |
 | [版本与兼容策略](versioning.md) | SemVer、预发布、DSH/dsh-go 兼容、宿主更新与扩展点、导出格式与状态文件、弃用与支持范围。 |
-| [路线图](roadmap.md) | 0.15.0 历史范围、0.16.0 已落地范围与剩余计划；顶层 [ROADMAP](../ROADMAP.md) 为双语摘要。 |
+| [路线图](roadmap.md) | 0.17.0 当前范围、0.16.0/0.15.0 历史范围与剩余计划；顶层 [ROADMAP](../ROADMAP.md) 为双语摘要。 |
 | [可靠性矩阵](reliability.md) | 0.15 可靠性清单逐项状态、代码引用、本地测试与真实缺口。 |
 | [设计：宿主插件管理更新](design/host-updates.md) | `lib/host-updates.js` 适配层 API、DSH `pluginManager` 契约、接入现状与 npm 发布后的真实宿主更新验证边界。 |
-| [设计：多账号](design/multi-account.md) | `lib/account-pool.js`、`lib/multi-account-router.js` 与 `lib/multi-account-host.js`（默认关闭 opt-in 宿主接线原型）、`commandcode-pool` 组合 adapter 与 `/manage` 操作；设置页账号池 UI、`commandcode-pool` 组合 adapter 与自定义 Go 内部账号路由；双真实账号网关验收仍缺。 |
+| [设计：多账号](design/multi-account.md) | `lib/account-pool.js`、`lib/multi-account-router.js` 与 `lib/multi-account-host.js`（默认关闭 opt-in 宿主集成）、`commandcode-pool` 组合 adapter、`/manage` 操作、按套餐分组与 Go 内部账号路由；双真实账号网关验收仍缺。 |
 | [设计：Go 档位实验兼容](design/go-compat.md) | 官方 CLI 1.100.3 静态核实、守门/同意/kill switch、`/v1/generate` 与 NDJSON 纯函数、`commandcode-go` runtime/adapter 与设置页同意 UI；官方匿名目录端点筛出 70 个 Go 模型快照并接 `models`/`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均 HTTP 200；仍缺 text-delta/取消/错误体/图片/长输出/多轮等完整验收，非官方。 |
-| [设计：ZDR](design/zdr.md) | 0.15 已接入的 ZDR 配置/请求头/UI/桥接/导出、全局开启时未知能力也按用户选择发头、422 不去头重试与剩余边界。 |
+| [设计：ZDR](design/zdr.md) | 默认关闭的 ZDR 配置/请求头/UI/桥接/导出、全局开启时未知能力也按用户选择发头、422 不去头重试、客户端验证与剩余边界；0.17.0 起界面位于「设置 → 访问与隐私」。 |
 
-### 0.16.0 已纳入（以下原为 post-0.15 main 进展）
+### 0.17.0（当前版本）
+
+- 见 [RELEASE_NOTES_0.17.0.md](../RELEASE_NOTES_0.17.0.md)、[CHANGELOG](../CHANGELOG.md) 与 [docs/design/ui-standard.md](design/ui-standard.md)：方正控件统一、概览内联「开始使用」清单、通知与提醒单卡、ZDR 移至「设置 → 访问与隐私」、官方统一辅助模型、多账户按套餐分组与三协议组合路由、候选模型发布状态过滤与 Go 同意门禁清理。
+- 0.17.0 离线回归 **987 tests / 133 suites / 987 pass**，`verify:client` 774,320 bytes（gzip 172,296），CSS 167,088 bytes（gzip 23,813）；DSH **0.4.1-alpha.1** 隔离宿主 `verify:host -- --no-ui` **21 项**与完整真实 Chrome UI **74 项**通过。
+
+### 0.16.0（历史）已纳入（以下原为 post-0.15 main 进展）
 
 以下条目已随 0.16.0 的 npm 与 GitHub Release 发布进入发行包；原来的 0.15.0 发布包不包含它们。
 
@@ -33,4 +38,4 @@
 - [成本与会话用量分析](design/cost-analytics.md)：byDay/byTurn/byHour 聚合（byMinute 由 includeMinuteBuckets 显式开启）、完整 CSV/面板明细、outcome/error/retry/streamSpan、价格快照 evidence/14 天提示、自定义 UTC 范围（按范围 end 日锚定 periods、范围模型/分支/会话/轮次与 events/unreportedCalls，CSV 新增 events/unreportedCalls/hour/minute/windowFrom/windowTo 列）；范围日期/小时/分钟行与 host periods 计数已改为按窗口自身样本判定 costKind。仍缺：lib/index.js 未传 includeMinuteBuckets（分钟行需 opt-in 接线）、账户维度（事件无 serving-account）、真实请求延迟/TTFB（仅流记录跨度）、实际账单费用、过期快照后台自动重抓。
 - [模型显示与价格快照](design/model-display.md)：自定义显示名（含 Free 后缀保留与可清空）、结构化折扣/所需档位标签、峰谷时段倒计时、14 天价格快照过期提示/检测；仅在目录提供机器可读 `deal.expiresAt` 时显示到期并到期隐藏；新增 `dealStateAt`/`pricingRefreshDecision` 纯函数（14 天、in-flight、6h 冷却）；修复未知/节假日 schedule 被误判为 off-peak 的问题（保持 peakKnown:false/基础价）。仍缺：自动后台刷新未接线（仅决策纯函数）、当前目录无 deal expiresAt、节假日/特殊规则未支持。
 
-仓库级文件：[README](../README.md) · [English README](../README.en.md) · [CHANGELOG](../CHANGELOG.md) · [0.16.0 发行说明](../RELEASE_NOTES_0.16.0.md) · [0.15.0 历史发行说明](../RELEASE_NOTES_0.15.0.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [许可证](../LICENSE)
+仓库级文件：[README](../README.md) · [English README](../README.en.md) · [CHANGELOG](../CHANGELOG.md) · [0.17.0 发行说明](../RELEASE_NOTES_0.17.0.md) · [0.16.0 历史发行说明](../RELEASE_NOTES_0.16.0.md) · [0.15.0 历史发行说明](../RELEASE_NOTES_0.15.0.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [许可证](../LICENSE)

@@ -1,12 +1,12 @@
 # 宿主插件管理更新适配层设计
 
-状态：随 0.15.0 宿主更新卡片接入。本文记录当前 `lib/host-updates.js` 的公开 API，以及它与现有 `/manage` 路由、GitHub Release 只读检查和客户端更新卡片的接入边界；不修改现有集成文件。
+状态：随 0.15.0 宿主更新卡片接入；0.16.2 起移除了独立的 GitHub Release 只读检查与版本下拉，当前唯一更新入口是 DSH 官方 `pluginManager`。本文记录 `lib/host-updates.js` 的公开 API 以及它与 `/manage` 路由、客户端更新卡片的接入边界。
 
 ## 1. 结论与边界
 
 - `lib/host-updates.js` 是只依赖注入 `pluginManager` 的适配层。`state()` 只调用 `listBundles` / `listVersions`，不发起安装、卸载、替换或重启；替换只在显式调用 `apply(version, options?)` 时交给宿主的 `updateBundle` 完成。
 - 适配层不写 profile、package.json、锁文件或插件目录，不读取 API key，不持有模块级可变状态，也不创建定时器。
-- 目前只接受宿主报告 `installed === true && update === 'registry'` 且可写的情况。Git、本地路径、release tgz 等安装返回 `not-registry-install`，继续使用 GitHub Release 只读检查或人工下载，不做隐式自动更新。
+- 目前只接受宿主报告 `installed === true && update === 'registry'` 且可写的情况。Git、本地路径、release tgz 等安装返回 `not-registry-install`，界面明确提示到 DSH 插件管理或重新安装 npm 包，不使用已移除的 GitHub Release 只读检查，不做隐式自动更新。
 - 宿主真实执行替换时会按 HMR 能力卸载/重装插件；旧进程或进行中的请求可能消失。恢复旧版本由宿主负责，适配层只汇总宿主返回的 `restore` 信息。
 
 ## 2. 已核实的宿主服务契约
@@ -286,7 +286,7 @@ hostUpdateApply: async (version) => {
 1. 点击“检查 npm 更新”调用 `host-update-state`，结果放入 `hostUpdateCheck`；若 `result.available === true`，选中 `versions[0]?.version`。
 2. `result.available !== true` 时按 `result.reason` 显示提示：
    - `plugin-manager-unavailable`：宿主未提供插件管理；
-   - `not-registry-install` / `not-installed`：非 npm Registry 安装，提示走 GitHub Release / tgz；
+- `not-registry-install` / `not-installed`：非 npm Registry 安装，提示通过 DSH 插件管理或重新安装；
    - `read-only`：宿主插件管理只读；
    - `network` / `not-found` / `unknown` / `version-list-failed`：检查注册表失败；
    - 其他原因回退通用失败提示。
@@ -303,20 +303,11 @@ hostUpdateApply: async (version) => {
    - 请求本身失败（桥接连不上/页面收到非预期响应）时显示桥接失败。卡片提示插件可能暂时卸载或重载，页面若中断请重新打开 DSH 确认版本。
 6. 适配层新增字段（`updateMode`、`compatible`、`eligible`、`incompatibility`、`restored/restore` 等）是向后兼容的附加信息；现有客户端继续依赖 `available`、`reason`、`installedVersion`、`versions[].version/tags/prerelease/incompatible/deprecated`、`answer.ok/to/restartRequired/restored/reason`。
 
-### 4.4 `lib/update-check.js`：只读 GitHub Release fallback
+### 4.4 已移除：GitHub Release fallback（0.16.2）
 
-宿主更新与 GitHub 更新检查是两条独立路径：
-
-```js
-if (action === 'check-update') {
-  return await checkForPluginUpdate({ currentVersion: PLUGIN_VERSION })
-}
-```
-
-- `checkForPluginUpdate` 只 `GET` `Plocr/dsh-commandcode` 的 GitHub Releases latest API，带超时、无 GitHub 凭证；只读取版本和经过校验的 HTTPS release/asset 链接，不下载、不安装、不覆盖、不重启。
-- 它返回 `update-available` / `up-to-date` / `current-newer` / `no-release` 或稳定错误码（`network`、`rate-limited`、`http-error`、`invalid-response`、`invalid-release`、`invalid-current`）；不会触碰本地 profile 或 npm Registry。
-- 客户端更新卡片下方继续保留 GitHub 只读检查按钮和“查看发布说明 / 下载发行包”链接。宿主状态返回 `not-registry-install`、`not-installed`、`read-only`、`plugin-manager-unavailable` 或 Registry 检查失败时，用户仍可使用该只读 fallback；提示文案与卡片一致。
-- 对 release tarball / 本地链接 / Git 安装，宿主 `updateBundle` 路径不可用或被宿主拒绝，GitHub Release fallback 是实际可用的发现与人工升级路径。
+- 0.16.2 删除了旧的 `lib/update-check.js`、`check-update` 宿主动作和客户端版本下拉；客户端更新卡片只保留 DSH 官方 `pluginManager` 单一入口。
+- 非 npm Registry 安装（Git、tarball、本地包）会明确提示无法在插件内自动更新，请到 DSH 插件管理更新、重新安装 npm 包，或按 README 的 GitHub / tarball 安装步骤升级。
+- 本插件的更新流程不再请求 GitHub Releases API，也不再展示独立的更新检查按钮。历史 0.15 / 0.16.0 fallback 记录仅保留在旧发行说明与 `CHANGELOG` 中。
 
 ## 5. 测试覆盖与已运行验证
 

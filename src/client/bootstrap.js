@@ -96,15 +96,15 @@
      * `<select>` whose value matches no option silently displays the first one,
      * so a profile syncing every fifteen minutes would read as "1h" here.
      */
-    function intervalChoices(current) {
-      if (AUTO_SYNC_CHOICES.some((choice) => choice.value === current)) {
-        return AUTO_SYNC_CHOICES.map((choice) => h('option', { key: choice.value, value: String(choice.value) }, choice.title))
-      }
+    function intervalChoiceList(current) {
+      const presets = AUTO_SYNC_CHOICES.map((choice) => ({ ...choice }))
+      if (AUTO_SYNC_CHOICES.some((choice) => choice.value === current)) return presets
       const title = Number.isFinite(current) ? formatDuration(current / 1000) : String(current)
-      return [
-        ...AUTO_SYNC_CHOICES.map((choice) => h('option', { key: choice.value, value: String(choice.value) }, choice.title)),
-        h('option', { key: 'custom', value: String(current) }, title),
-      ]
+      return [...presets, { value: current, title }]
+    }
+    function intervalChoices(current) {
+      return intervalChoiceList(current).map((choice) =>
+        h('option', { key: choice.value, value: String(choice.value) }, choice.title))
     }
 
     /** The route tail each wire protocol is published under. */
