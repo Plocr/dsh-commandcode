@@ -1,15 +1,5 @@
 <p align="center"><strong>English</strong> | <a href="README.md">简体中文</a></p>
 
-# Command Code for DSH
-
-**Plan-isolated multi-account · OpenAI / Anthropic / Responses in one composite route · native dsh-go panels** — connect Command Code Go (experimental), GOAT, Pro, and Max to DeepSeek Harness. See [how it compares](docs/COMPARE.md).
-
-```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@latest
-```
-
-![Command Code for DSH overview and multi-account entry](assets/workspace-0.18-main/light/overview-terminal.png)
-
 <p align="center">
   <img src="assets/logo-native.png" width="72" height="72" alt="Command Code for DSH">
 </p>
@@ -23,6 +13,16 @@ dsh plugin --profile web add @plocr/dsh-commandcode@latest
   <a href="https://awesome-dsh-plugin.com/p/Plocr/dsh-commandcode/"><img alt="Listed in the dsh-market community catalog" src="assets/badges/market.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="assets/badges/license.svg"></a>
 </p>
+
+# Command Code for DSH
+
+**Plan-isolated multi-account · OpenAI / Anthropic / Responses in one composite route · native dsh-go panels** — connect Command Code Go (experimental), GOAT, Pro, and Max to DeepSeek Harness. See [how it compares](docs/COMPARE.md).
+
+```sh
+dsh plugin --profile web add @plocr/dsh-commandcode@latest
+```
+
+![Command Code for DSH overview and multi-account entry](assets/workspace-0.18-main/light/overview-terminal.png)
 
 Command Code for DSH is a third-party plugin that connects **Go (experimental compatibility), GOAT, Pro, and Max** subscriptions from Command Code to DeepSeek Harness. Synced models appear in DSH's model picker; requests are still sent to Command Code.
 
@@ -113,24 +113,24 @@ The UI is available in Chinese and English, and controls follow DSH's light/dark
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.18.0**, retaining compatibility with **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.18.1**, retaining compatibility with **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
 
 Install from npm:
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.18.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.18.1
 ```
 
 Or install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.18.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.18.1
 ```
 
-Or download `plocr-dsh-commandcode-0.18.0.tgz` from the release and install it locally:
+Or download `plocr-dsh-commandcode-0.18.1.tgz` from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./plocr-dsh-commandcode-0.18.0.tgz
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.18.1.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -146,7 +146,7 @@ When migrating from the unscoped `dsh-commandcode` package (0.15.0 or earlier), 
 
 ## Compatibility
 
-This release completed real-host verification in the DSH 0.4.1-alpha.1 isolation profile (including headless Chrome UI: 74 `verify:host` checks and 21 with `--no-ui`). 0.16.2 was adapted and verified against DSH 0.4.0-rc.2 and 0.4.1-alpha.1, and this release keeps the same `engines.dsh` compatibility declaration. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results are in the [0.18.0 release notes](RELEASE_NOTES_0.18.0.md) and [changelog](CHANGELOG.md).
+0.18.1 completed real-host verification in the DSH 0.4.1-alpha.1 isolation profile (including headless Chrome UI: 74 `verify:host` checks and 21 with `--no-ui`). The dsh-TUI 0.22.2 terminal acceptance record remains from 0.18.0 (0.18.1 changes neither the TUI registration code, the client bundle, nor the `engines.dsh` declaration). 0.16.2 was adapted and verified against DSH 0.4.0-rc.2 and 0.4.1-alpha.1. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results are in the [0.18.1 release notes](RELEASE_NOTES_0.18.1.md), [0.18.0 release notes](RELEASE_NOTES_0.18.0.md), and [changelog](CHANGELOG.md).
 
 The CI matrix runs `verify:host --no-ui` on Ubuntu / Windows against DSH `0.3.0-rc.2`, `0.4.0-rc.1`, `0.4.0-rc.2`, `0.4.1-alpha.1`, and `latest-0.4.x`. A daily [DSH prerelease canary](.github/workflows/dsh-canary.yml) resolves the newest published `>=0.4` version (including alpha / rc builds) and runs the build check, offline tests, dollar verification, and no-UI host smoke, so a new 0.5 prerelease raises an alert there first. Versions outside the matrix within `engines.dsh` are "declared compatible / not individually tested". For upstream or Go compatibility incidents, follow [upstream incident response](docs/upstream-emergency.md).
 
@@ -171,13 +171,14 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
+- [RELEASE_NOTES_0.18.1.md](RELEASE_NOTES_0.18.1.md): fixes the missing Go consent prompt and unregistered Go pool route when multi-account selects a Go account; restores the README header
 - [RELEASE_NOTES_0.18.0.md](RELEASE_NOTES_0.18.0.md): dsh-TUI integration, picker plan/peak annotations, composer/turn-tail ≈ cost estimates, and positioning cleanup
 - [RELEASE_NOTES_0.17.0.md](RELEASE_NOTES_0.17.0.md): 0.17.0 unified square design language, inline Get started checklist, notifications/privacy reorganization, official auxiliary model, and multi-account wrap-up
 - [RELEASE_NOTES_0.16.2.md](RELEASE_NOTES_0.16.2.md): 0.16.2 automatic Go / GOAT / Pro / Max detection from the API key and tier switching
 - [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md): DSH 0.4.0-rc.2 / 0.4.1-alpha.1 adaptation, Go tier entry, and client registration id fix
 - [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md): scoped npm distribution, Go provider, multi-account, analytics, accessibility, verification, and upgrade notes
 - [docs/COMPARE.md](docs/COMPARE.md): honest comparison of the three differentiators and the known gaps
-- [Community discussion on dsh-market](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/discussions/28700): the 0.18.0 overview, install commands, and the 0.17 walkthrough video
+- [Community discussion on dsh-market](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/discussions/28700): the 0.18.x overview, install commands, and the 0.17 walkthrough video
 - [docs/upstream-emergency.md](docs/upstream-emergency.md): incident response and fallback steps for upstream or Go compatibility failures
 - [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
 - [docs/design/ui-standard.md](docs/design/ui-standard.md): square design language, information hierarchy, setup checklist, and accessibility review checklist

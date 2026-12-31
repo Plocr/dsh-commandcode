@@ -2,6 +2,14 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.18.1 · 修复 Go 多账户同意门禁与 README 头部（2027-01-01）
+
+- **Go 多账户同意门禁修复**：多账户开启且当前档位为 Go 时，`goAccountInfo()` 优先使用当前选中的已启用 Go 池账号报告；新增 `selectedGoPoolAccount()` / `goCredentialRef()`，让 `commandcode-go` 的凭据解析与存在性检查也使用池账号引用。主凭据为非 Go（GOAT/Pro/Max）时不再隐藏状态判断与「检测到 Go 订阅」同意弹窗，也不会因 `GO_PROVIDER_UNAVAILABLE` 无法注册 Go 复合路由。
+- **刷新与激活**：池账号用量刷新后，Go 档调用 `notifyGoRuntime()` 重新检查 guard；`/manage` 的 `go-compat enable` 在同意后重新同步并激活多账户路由；dsh-go 原生 `nativeEnableGo()` 先等待池同步完成再激活，避免异步竞态。多账户关闭、非 Go 档或池中无 Go 账号时回退主账号逻辑；kill switch、同意版本复审与撤销同意仍由 `GoCompatibilityGuard` 控制。
+- **回归测试**：`tests/management-host.test.mjs` 新增「GOAT 主账号 + 选中的 Go 池账号」用例，覆盖 `go-compat status` 的 `visible` / `needsConsent`、`enable` 后的注册结果与 `commandcode-pool` 复合路由。
+- **README 头部恢复**：中英文 README 顶部恢复为语言切换 → logo → 7 枚徽章 → 标题 → 三卖点定位 → 安装命令 → 首屏截图，并恢复文件末尾换行；当前版本、安装命令与版本徽章更新为 0.18.1。
+- **验证**：离线 **1016 tests / 136 suites / 1016 pass**（定向 `management-host` 52 pass）；`verify:client` 通过（781,882 bytes，gzip 174,142 bytes；CSS 167,088 bytes，gzip 23,813 bytes，客户端未改）；本机 DSH 0.4.1-alpha.1 隔离 profile `verify:host -- --no-ui` **21 项**与完整真实 Chrome UI **74 项**通过；`verify:dollar -- --allow-drift` 通过。
+
 ## 0.18.0 · dsh-TUI 接入、成本估算与首屏卖点收口（2027-01-01）
 
 - **dsh-TUI 终端 profile 接入**：新增 `lib/tui-profile.js`，通过可选 `tuiSettingsSections` 在 `/settings` 声明 Command Code（非官方）页——仅一个 API 密钥 secret 字段，写入 DSH 凭据库的当前 `targetApiKeyEnv`（默认 `COMMANDCODE_API_KEY`），不写入配置、不回显；通过可选 `commands` 注册 `/commandcode`（及 `status`），展示当前账号用量面板（account / plan / requests / cost / tokens / credits），丢弃原始上游错误，失败返回固定文案。两个可选服务缺失时安全 no-op；Web/headless profile 不激活。

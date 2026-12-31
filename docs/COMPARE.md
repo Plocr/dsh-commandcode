@@ -8,15 +8,15 @@
 
 - **头部竞品**：[Mars-Sea/dsh-commandcode-provider](https://github.com/Mars-Sea/dsh-commandcode-provider)（npm [`@mars-sea/dsh-commandcode-provider`](https://www.npmjs.com/package/@mars-sea/dsh-commandcode-provider)）。README 声明：多版本 DSH（0.3/0.4 若干版本）兼容、Node ≥24.9、单次安装注册 `commandcode` provider、实时模型目录、设置页账号管理（Key、浏览器登录、额度、专用模型）、多账号轮换 / pin / 专用模型、ZDR、Web 搜索、成本估算，以及 dsh-TUI 终端 profile 的 `/settings` → Command Code 页面等。本地参考快照：`scratch/competitor-mars-readme.md`（不随发行包分发）。
 - **其他公开 Command Code 插件**：[xinhang725-code/dsh-commandcode](https://github.com/xinhang725-code/dsh-commandcode)（README 声明官方 Provider API 接入、`:free` 免费通道、多账号顺位切换、按模型自动匹配协议端点、7 标签控制台、本地用量账本、ZDR 等）。[dsh-plugin.org](https://dsh-plugin.org)（DSH 插件目录）上还存在多个同类插件，本文不逐一评估。
-- **本仓库**：`@plocr/dsh-commandcode` 0.18.0（本次发布，基于 2026-12-31 的 0.17.0）；能力状态与验证边界见 [兼容矩阵](compatibility.md)、[实验特性](experimental.md)、[路线图](roadmap.md)。
+- **本仓库**：`@plocr/dsh-commandcode` 0.18.1（补丁发布，基于 0.18.0 与 2026-12-31 的 0.17.0；修复 Go 池账号同意门禁）；能力状态与验证边界见 [兼容矩阵](compatibility.md)、[实验特性](experimental.md)、[路线图](roadmap.md)。
 
 ## 对比表（只看三项差异化能力）
 
-| 能力 | 本项目（0.18.0） | 头部竞品（Mars-Sea/dsh-commandcode-provider，据其 README） | 说明 |
+| 能力 | 本项目（0.18.1） | 头部竞品（Mars-Sea/dsh-commandcode-provider，据其 README） | 说明 |
 | --- | --- | --- | --- |
 | **按套餐隔离的多账户** | 账号按 API Key 只读识别为 Go / GOAT / Pro / Max 并分组；**Go 只和 Go 账号自动换号，GOAT / Pro / Max 各自成组**；跨套餐只允许主动切换，并提示当前模型是否仍可用。默认关闭的实验特性 | README 声明多账号轮换：额度耗尽时自动交给下一个账号；可 pin 首选账号、把模型指派给专用账号；**未声明按订阅套餐强制隔离**（以 README 为准） | 两者都解决多账号轮换；差别在「不同套餐能否自动互相兜底」。本项目仍缺双真实账号网关端到端验收 |
 | **OpenAI / Anthropic / Responses 三协议组合路由** | 启用多账户后，模型选择器只显示 `Command Code Multi-Account (Experimental)` 分组；组合路由接入当前套餐已同步的 OpenAI / Anthropic / Responses 三套协议目录，**同一分组可选 GPT、Claude 等模型**；每账号按协议注册内部路由，失败切换只在同套餐组内进行 | README 声明 CLI / OpenAI / Messages 等多协议传输与推理回放，也支持多账号与专用模型；但本地 README 快照**未描述把三套协议合并进同一个多账户分组、在同组内选 GPT / Claude**（以 README 为准） | 本项目组合路由限定当前套餐、当前分组；未开启多账户时仍是单账号 / 单协议 profile 路径。协议可用性取决于上游 `supported_endpoints` 与目录；仍属实验特性 |
-| **dsh-go 原生面板** | 通过 dsh-go `dshGo` v1 贡献：原生底栏状态条、精简用量面板（`cc-usage-panel`）、模型与档位（`cc-models`，含 GOAT/Pro/Max 与 Go 同意/撤销）、新手引导（`cc-guide`）。Android 真机证据见 0.15.0 记录；0.16.x–0.18.0 未重做真机导入 | README 声明 dsh-TUI 终端 profile 自带 `/settings` → Command Code 页面（含终端设置、模型目录等）；**未声明 dsh-go 原生面板**（以 README 为准） | 形态不同：本项目补 Android 原生界面，竞品补终端 profile；0.18.0 另补 dsh-TUI 的 `/settings` 与 `/commandcode`（见短板 1），但 dsh-go 原生面板仍是本项目独有方向 |
+| **dsh-go 原生面板** | 通过 dsh-go `dshGo` v1 贡献：原生底栏状态条、精简用量面板（`cc-usage-panel`）、模型与档位（`cc-models`，含 GOAT/Pro/Max 与 Go 同意/撤销）、新手引导（`cc-guide`）。Android 真机证据见 0.15.0 记录；0.16.x–0.18.1 未重做真机导入 | README 声明 dsh-TUI 终端 profile 自带 `/settings` → Command Code 页面（含终端设置、模型目录等）；**未声明 dsh-go 原生面板**（以 README 为准） | 形态不同：本项目补 Android 原生界面，竞品补终端 profile；0.18.0 另补 dsh-TUI 的 `/settings` 与 `/commandcode`（见短板 1），但 dsh-go 原生面板仍是本项目独有方向 |
 
 > 表中「未声明 / 未描述」只表示截至核对日期本地 README 快照没有对应描述，不代表对方没有该能力；功能以其 Release 与实际版本为准。本表没有列出的双方其他功能（ZDR、Web 搜索、成本估算、浏览器登录、模型目录等）不在本文比较范围。
 
@@ -36,7 +36,7 @@
    - [`package.json`](../package.json) 的 `dshGo`（v1）贡献：`composer.strip` 的 `cc-usage`（Command Code 用量），以及 `panels` 的 `cc-usage-panel`、`cc-guide`（新手引导）、`cc-models`（模型与档位），placement 含 `plugin`、`session.tab`、`features`。
    - [Android 真机复验（0.15.0 发布后补做）](design/android-verification.md)：vivo V2324A / Android 17 / dsh-go 2.3.3 导入与 Release SHA-256 一致的 0.15.0 tarball；重启后原生底栏、全部功能入口、精简用量面板、模型与档位面板、新手引导显示正常；空表单校验、Pro 档切换与同步 / 发布、恢复 GOAT、真实 GOAT Key 保存 / 刷新 / 重启持久化已实测；浏览器授权、真实账单、Go 订阅 / 撤销界面仍未真机验证。
    - [0.16.2 CHANGELOG](../CHANGELOG.md)：dsh-go 原生状态条 / 面板新增峰 / 谷前缀与本地时段摘要；原生「模型与档位」增加 Go 档位、明确同意并启用 / 撤销 Go 的操作与状态提示；原生引导更新为五步。
-   - 边界：这是 **dsh-go（社区维护的 Android 客户端）** 的原生界面，不是 Command Code 或 DeepSeek 官方产品；需要本机引擎；0.16.x–0.18.0 未重新做真机导入，不得把 0.15.0 记录写成 0.17.0/0.18.0 真机通过。
+   - 边界：这是 **dsh-go（社区维护的 Android 客户端）** 的原生界面，不是 Command Code 或 DeepSeek 官方产品；需要本机引擎；0.16.x–0.18.1 未重新做真机导入，不得把 0.15.0 记录写成 0.17.0/0.18.0/0.18.1 真机通过。
 
 ## 两条如实短板
 

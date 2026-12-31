@@ -1,15 +1,5 @@
 <p align="center"><a href="README.en.md">English</a> | <strong>简体中文</strong></p>
 
-# Command Code for DSH
-
-**按套餐隔离的多账户 · OpenAI / Anthropic / Responses 三协议同组调用 · dsh-go 原生面板** —— 把 Command Code 的 Go（实验兼容）/ GOAT / Pro / Max 接入 DeepSeek Harness。详见 [差异对照](docs/COMPARE.md)。
-
-```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@latest
-```
-
-![Command Code for DSH 概览与多账户入口](assets/workspace-0.18-main/light/overview-terminal.png)
-
 <p align="center">
   <img src="assets/logo-native.png" width="72" height="72" alt="Command Code for DSH">
 </p>
@@ -23,6 +13,16 @@ dsh plugin --profile web add @plocr/dsh-commandcode@latest
   <a href="https://awesome-dsh-plugin.com/p/Plocr/dsh-commandcode/"><img alt="收录于 dsh-market 社区目录" src="assets/badges/market.svg"></a>
   <a href="LICENSE"><img alt="MIT 许可" src="assets/badges/license.svg"></a>
 </p>
+
+# Command Code for DSH
+
+**按套餐隔离的多账户 · OpenAI / Anthropic / Responses 三协议同组调用 · dsh-go 原生面板** —— 把 Command Code 的 Go（实验兼容）/ GOAT / Pro / Max 接入 DeepSeek Harness。详见 [差异对照](docs/COMPARE.md)。
+
+```sh
+dsh plugin --profile web add @plocr/dsh-commandcode@latest
+```
+
+![Command Code for DSH 概览与多账户入口](assets/workspace-0.18-main/light/overview-terminal.png)
 
 Command Code for DSH 是一个第三方 DSH 插件，用来把 Command Code 的 **Go（实验兼容）/ GOAT / Pro / Max** 订阅接入 DeepSeek Harness。同步后的模型会出现在 DSH 的模型选择器里，模型请求仍由 Command Code 处理。
 
@@ -121,24 +121,24 @@ GOAT / Pro / Max 的官方 Provider API 路由通过 DSH 自带的 `llm-pi-ai` �
 
 ## 安装
 
-要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.18.0**，保持对 **DSH 0.4.0-rc.2** 与 **DSH 0.4.1-alpha.1** 的兼容。
+要求 DSH `^0.3.0-rc.2` 或 `>=0.4.0-alpha.1 <0.5.0-0`。当前版本为 **0.18.1**，保持对 **DSH 0.4.0-rc.2** 与 **DSH 0.4.1-alpha.1** 的兼容。
 
 从 npm 安装：
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.18.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.18.1
 ```
 
 或从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.18.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.18.1
 ```
 
-也可以下载 Release 里的 `plocr-dsh-commandcode-0.18.0.tgz`，再执行：
+也可以下载 Release 里的 `plocr-dsh-commandcode-0.18.1.tgz`，再执行：
 
 ```sh
-dsh plugin --profile web add ./plocr-dsh-commandcode-0.18.0.tgz
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.18.1.tgz
 ```
 
 在 DSH Desktop 的插件管理里安装本地包也可以。装好后从侧栏打开 **Command Code**。
@@ -154,7 +154,7 @@ dsh plugin --profile web add ./plocr-dsh-commandcode-0.18.0.tgz
 
 ## 兼容性
 
-本版在 **DSH 0.4.1-alpha.1** 的隔离 profile 中完成真实宿主验证（含无头 Chrome UI：`verify:host` 74 项，`--no-ui` 21 项）。0.16.2 已在 DSH 0.4.0-rc.2 与 0.4.1-alpha.1 完成适配验证，本版保持相同的 `engines.dsh` 兼容声明；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细结果见 [发行说明](RELEASE_NOTES_0.18.0.md) 和 [CHANGELOG](CHANGELOG.md)。
+0.18.1 在 **DSH 0.4.1-alpha.1** 的隔离 profile 中完成真实宿主验证（含无头 Chrome UI：`verify:host` **74 项**，`--no-ui` **21 项**）；dsh-TUI 0.22.2 的终端验收记录保留自 0.18.0（0.18.1 未改 TUI 注册代码与客户端 bundle，也未改 `engines.dsh` 声明）。0.16.2 已在 DSH 0.4.0-rc.2 与 0.4.1-alpha.1 完成适配验证；dsh-go 本机引擎按上方的原生插件协议做检查，不包含在 DSH Desktop 的宿主验证范围内。更细结果见 [0.18.1 发行说明](RELEASE_NOTES_0.18.1.md)、[0.18.0 发行说明](RELEASE_NOTES_0.18.0.md) 和 [CHANGELOG](CHANGELOG.md)。
 
 CI 矩阵在 Ubuntu / Windows 上对 DSH `0.3.0-rc.2`、`0.4.0-rc.1`、`0.4.0-rc.2`、`0.4.1-alpha.1` 与 `latest-0.4.x` 运行 `verify:host --no-ui`；每日 [DSH prerelease canary](.github/workflows/dsh-canary.yml) 自动选择 npm 上最新的 `>=0.4` 版本（含 alpha / rc）执行构建检查、离线测试、价格表校验和无界面宿主 smoke，因此新的 0.5 预发布出现时会先在该工作流报警。未列入矩阵的 `engines.dsh` 版本属于“声明兼容 / 未逐版实测”。上游端点或 Go 兼容异常时按 [上游变更应急](docs/upstream-emergency.md) 处理。
 
@@ -179,13 +179,14 @@ Host 代码在 `lib/`，客户端源码在 `src/client/`，`lib/client.js` 是�
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md)：全部版本和修复记录
+- [RELEASE_NOTES_0.18.1.md](RELEASE_NOTES_0.18.1.md)：修复多账户选中 Go 池账号时同意弹窗消失、Go 路由不可用；README 头部恢复
 - [RELEASE_NOTES_0.18.0.md](RELEASE_NOTES_0.18.0.md)：dsh-TUI 接入、模型选择器套餐/峰谷标注、composer/完成轮 ≈ 成本估算与卖点收口
 - [RELEASE_NOTES_0.17.0.md](RELEASE_NOTES_0.17.0.md)：0.17.0 统一方正设计语言、内联「开始使用」清单、通知与隐私重组、官方辅助模型与多账户收口
 - [RELEASE_NOTES_0.16.2.md](RELEASE_NOTES_0.16.2.md)：0.16.2 按 API Key 自动识别 Go / GOAT / Pro / Max 套餐并自动切换档位
 - [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md)：0.16.1 DSH 0.4.0-rc.2 / 0.4.1-alpha.1 适配、Go 档入口与客户端注册 id 修复
 - [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md)：0.16.0 scoped npm 分发、Go provider、多账号、分析与无障碍验证说明
 - [docs/COMPARE.md](docs/COMPARE.md)：三条差异化卖点与诚实短板的差异对照
-- [dsh-market 社区讨论](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/discussions/28700)：0.18.0 三卖点、安装命令与 0.17 走查视频
+- [dsh-market 社区讨论](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/discussions/28700)：0.18.x 三卖点、安装命令与 0.17 走查视频
 - [docs/upstream-emergency.md](docs/upstream-emergency.md)：上游端点/Go 兼容异常时的应急与回退步骤
 - [docs/DETAIL.md](docs/DETAIL.md)：英文插件详情（功能、数据流和限制）
 - [docs/video-production.md](docs/video-production.md)：产品视频制作手册（光标遥测、鼠标跟随运镜、产品介绍分镜与剪辑流程）

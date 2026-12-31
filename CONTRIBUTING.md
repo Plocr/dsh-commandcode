@@ -79,8 +79,8 @@ npm run verify:live           # 可选的真实网络/宿主验证；按需运�
 - `verify:live` 可能接触真实网络/账户端点，只在自己的环境按需运行，不要把输出（含账户名等）贴到 issue；不要用真实 Key 生成测试夹具。
 - 测试使用合成凭据、隔离 `DSH_HOME` 或 fixture 服务；默认 `npm test` 必须保持离线可重复。
 - CI 的 dollar 步骤使用 `npm run verify:dollar -- --allow-drift`：实时目录漂移只输出 warning、不阻断发布；快照超过 **14 天**仍失败。本地 strict `npm run verify:dollar` 通过；PR 中只跑 strict 命令即可，不要改成忽略过期。
-- 当前 0.18.0 离线套件为 **1015 tests / 136 suites / 1015 pass**（以实际 `npm test` 输出为准）；`verify:client` 781,882 bytes（gzip 174,142），CSS 167,088 bytes（gzip 23,813）。真实 DSH 0.4.1-alpha.1 隔离 profile：`verify:host -- --no-ui` 21 项、完整真实 Chrome UI 74 项通过；dsh-TUI 0.22.2 隔离验收通过（DSH 0.4.1-alpha.1 需上游 exact-version exemption）；`verify:dollar -- --allow-drift` 通过。
-- 发布前验证与历史 0.15–0.17 的 CI、宿主、TUI 和真机记录见 [RELEASE_NOTES_0.18.0.md](RELEASE_NOTES_0.18.0.md)、[docs/compatibility.md](docs/compatibility.md) 与 [docs/design/android-verification.md](docs/design/android-verification.md)。本地隔离宿主不等同于真实 Desktop、真机或真实账户；0.18.0 的 GitHub Actions / tag 发布由推送 `v0.18.0` 触发，结果以实际运行为准。
+- 当前 0.18.1 离线套件为 **1016 tests / 136 suites / 1016 pass**（以实际 `npm test` 输出为准）；定向 `management-host` 52 pass；`verify:client` 781,882 bytes（gzip 174,142），CSS 167,088 bytes（gzip 23,813，客户端未改）。DSH 0.4.1-alpha.1 隔离 profile：`verify:host` 74 项 + `--no-ui` 21 项通过；dsh-TUI 0.22.2 验收为 0.18.0 记录（0.18.1 未改 TUI/客户端 bundle）；`verify:dollar -- --allow-drift` 通过。
+- 发布前验证与历史 0.15–0.17 的 CI、宿主、TUI 和真机记录见 [RELEASE_NOTES_0.18.1.md](RELEASE_NOTES_0.18.1.md)、[RELEASE_NOTES_0.18.0.md](RELEASE_NOTES_0.18.0.md)、[docs/compatibility.md](docs/compatibility.md) 与 [docs/design/android-verification.md](docs/design/android-verification.md)。本地隔离宿主不等同于真实 Desktop、真机或真实账户；0.18.1 的 GitHub Actions / tag 发布由推送 `v0.18.1` 触发，结果以实际运行为准。
 
 ## 代码与文档约定
 

@@ -1,15 +1,23 @@
 # 路线图 · Roadmap
 
-> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.18.0 发行说明](../RELEASE_NOTES_0.18.0.md) 为准。
+> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.18.1 发行说明](../RELEASE_NOTES_0.18.1.md) 为准。
 
-## 0.18.0（当前版本）
+## 0.18.1（当前补丁）
+
+0.18.1 修复多账户在主账号非 Go（GOAT / Pro / Max）、池中选中 Go 账号时 Go 同意弹窗消失与 Go 复合路由注册失败的问题。Go 兼容门禁与 `commandcode-go` 凭据改用选中的 Go 池账号；池用量刷新后触发运行态刷新；同意启用后 Web 管理路径与 dsh-go 原生路径都先等待池同步完成，再激活多账户路由；README 恢复 logo / 徽章置顶与末尾换行。离线 **1016 tests / 136 suites / 1016 pass**（定向 `management-host` 52 pass），`verify:client` 781,882 bytes（gzip 174,142）；DSH 0.4.1-alpha.1 隔离 `verify:host` 74 项 + `--no-ui` 21 项通过；dsh-TUI 0.22.2 验收为 0.18.0 记录（客户端 bundle 未改）。
+
+- [x] **Go 池账号同意门禁** — 选中 Go 池账号驱动同意判断、路由注册、凭据解析与刷新；`go-compat enable` / `nativeEnableGo` 重新同步并激活。
+- [x] **README 与文档** — 顶部顺序恢复；0.18.1 版本、发行说明、徽章与当前版本文档同步。
+- [x] **验证** — 定向 52 pass、全量 1016/136、`verify:client`、`verify:host` 74 项 + `--no-ui` 21 项、`verify:dollar -- --allow-drift` 通过。
+
+## 0.18.0（历史版本）
 
 0.18.0 新增 dsh-TUI profile 可选集成（`/settings` 写 API Key、`/commandcode` 当前账号用量、`/model` 选择已发布路由）、模型选择器套餐/峰谷标注与 composer/完成轮 ≈ 成本估算；README 首屏收窄为三卖点、安装命令与截图，新增差异对照、上游应急、兼容证据表和每日 DSH prerelease canary。离线 **1015 tests / 136 suites / 1015 pass**，`verify:client` 781,882 bytes（gzip 174,142），DSH 0.4.1-alpha.1 隔离 `verify:host` 74 项 + `--no-ui` 21 项通过；dsh-TUI 0.22.2 实测 `/settings`、`/commandcode`、`/model` 通过（需 exact-version exemption）。
 
 - [x] **dsh-TUI** — `/settings` → Command Code secret key 页面、`/commandcode` 用量面板、`/model` 选发布路由；普通 profile no-op。
 - [x] **标注与成本** — picker 套餐/峰谷、composer/完成轮 ≈ 估算、宿主定价覆盖 Go/pool。
 - [x] **定位与预警** — README 首屏、COMPARE、上游应急、兼容矩阵、canary 工作流、ROADMAP 真实验收缺口（不具备条件项明确标注）与 good-first issues。
-- [ ] **发布后验证** — `v0.18.0` CI/Release/npm；真实 Android 设备、读屏、双真实账号网关换号仍不具备条件（需真实设备/账号）。
+- [x] **发布后验证** — `v0.18.0` tag Release workflow [run `53012383875`](https://github.com/Plocr/dsh-commandcode/actions/runs/53012383875) 14/14 job success，main CI [run `53012353706`](https://github.com/Plocr/dsh-commandcode/actions/runs/53012353706) 12/12 job success，npm 已发布 0.18.0；真实 Android 设备、读屏、双真实账号网关换号仍不具备条件（需真实设备/账号）。
 
 ## 0.17.0（历史版本）
 

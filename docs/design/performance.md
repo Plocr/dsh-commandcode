@@ -1,6 +1,6 @@
-# Client bundle, lazy-loading and power audit — 0.18.0
+# Client bundle, lazy-loading and power audit — 0.18.1
 
-Status: **measured budgets and regression checks; included in 0.18.0.** These
+Status: **measured budgets and regression checks; included in 0.18.0 and unchanged in 0.18.1.** These
 are local static/runtime fixture measurements, not real-device battery or
 real-browser field profiling.
 
@@ -13,7 +13,7 @@ real-browser field profiling.
 
 The historical 0.16.0 release tarball `plocr-dsh-commandcode-0.16.0.tgz` was
 2,245,929 bytes; much of that was archived visual verification PNG/JSON files
-(not browser runtime code). The 0.18.0 runtime browser bundle is 781,882 bytes.
+(not browser runtime code). The 0.18.1 runtime browser bundle is unchanged at 781,882 bytes.
 
 Regression budgets asserted in `tests/client.test.mjs`:
 

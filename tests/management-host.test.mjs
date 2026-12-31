@@ -1279,6 +1279,49 @@ describe('API key configuration through the host bridge', () => {
     }
   })
 
+  it('shows Go consent and registers the Go pool account when multi-account selects a Go account behind a non-Go primary', async () => {
+    const store = refCredentialStore({ CC_KEY_PRIMARY: 'sk-goat-main', CC_KEY_GO: 'sk-go-account' })
+    const services = multiAccountServices()
+    const host = mount({ plan: 'goat', targetApiKeyEnv: 'CC_KEY_PRIMARY', autoSync: false }, store, services)
+    const previous = globalThis.fetch
+    globalThis.fetch = usageFetchFor({
+      'sk-goat-main': { id: 'u-main', userName: 'main', planId: 'individual-goat', monthlyCredits: 100, fiveUsed: 1, weeklyUsed: 2, totalCount: 10, completedCount: 10 },
+      'sk-go-account': { id: 'u-go', userName: 'go-account', planId: 'individual-go-v1', monthlyCredits: 5, fiveUsed: 0, weeklyUsed: 0, totalCount: 3, completedCount: 3 },
+    })
+    try {
+      let response = await host.call('/manage', {
+        action: 'account-pool', op: 'add', enable: true,
+        account: { id: 'primary', label: 'Primary', credentialRef: 'CC_KEY_PRIMARY', enabled: true, modelRules: '*' },
+      })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      response = await host.call('/manage', {
+        action: 'account-pool', op: 'add-account',
+        account: { id: 'go-acct', label: 'Go', credentialRef: 'CC_KEY_GO', enabled: true, modelRules: '*' },
+        apiKey: 'sk-go-account',
+      })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      response = await host.call('/manage', { action: 'account-pool', op: 'select', id: 'go-acct' })
+      assert.equal(response.ok, true, JSON.stringify(response))
+      assert.equal(host.config.plan, 'go', 'selecting the Go pool account switches the active tier')
+
+      const status = await host.call('/manage', { action: 'go-compat', op: 'status' })
+      assert.equal(status.ok, true, JSON.stringify(status))
+      assert.equal(status.value.go.visible, true, 'the Go consent prompt judges the selected Go pool account, not the GOAT primary')
+      assert.equal(status.value.go.needsConsent, true)
+
+      const enabled = await host.call('/manage', { action: 'go-compat', op: 'enable', accepted: true })
+      assert.equal(enabled.ok, true, JSON.stringify(enabled))
+      assert.equal(enabled.value.go.allowed, true)
+      assert.equal(enabled.value.go.registered, true)
+
+      const pool = await host.call('/manage', { action: 'account-pool', op: 'status' })
+      assert.equal(pool.value.multiAccount.activePlan, 'go')
+      assert.ok(services.registrations.some((entry) => entry.providers.includes(MULTI_ACCOUNT_ROUTE_ID)), 'the composite Go route is registered for the selected Go account')
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
 })
 
 function refCredentialStore(initial = {}) {

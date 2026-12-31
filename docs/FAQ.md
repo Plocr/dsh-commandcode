@@ -52,10 +52,10 @@ dsh-go 的原生自定义视图只支持普通文本输入框，没有密码类�
 
 ### 12. 能从 npm 安装吗？包名是什么？
 
-可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.18.0**（保持对 DSH 0.4.0-rc.2 / 0.4.1-alpha.1 的兼容），安装方式：
+可以。0.16.0 起 npm 包名是 **`@plocr/dsh-commandcode`**，当前发布版本为 **0.18.1**（保持对 DSH 0.4.0-rc.2 / 0.4.1-alpha.1 的兼容），安装方式：
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.18.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.18.1
 ```
 
 旧的无 scope 名称 `dsh-commandcode` 仍属于另一位维护者 `code_tin` 的另一个项目（0.3.0），**不要**把它当作本插件。0.15.0 及更早版本只发布过 GitHub Release，没有发布到 npm；从旧 GitHub/tgz 安装迁移到 scoped 包时，先卸载旧的 `dsh-commandcode` bundle，再安装 `@plocr/dsh-commandcode`，不要在同一个 profile 同时启用两者。
