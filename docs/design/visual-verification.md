@@ -128,7 +128,7 @@ runs (existing screenshots/JSON were not regenerated or overwritten).
   overwritten by the accessibility work. A Web-host walkthrough video was
   recorded separately on 2026-12-29 (see the section below).
 
-## Web host walkthrough video (post-0.16 main, 2026-12-29)
+## Web host walkthrough video
 
 `scripts/record-web-video.mjs` records the real DSH **Web** management workspace
 (not Android/dsh-go, not DSH Desktop) in a disposable `DSH_HOME` with a linked
@@ -136,10 +136,35 @@ checkout, a loopback fixture upstream (no real key, account or browser profile),
 real headless Chrome over CDP and an ffmpeg H.264 encode:
 
 ```powershell
-node scripts/record-web-video.mjs   # optional: --theme light --out <dir> --fps 15 --keep
+node scripts/record-web-video.mjs   # optional: --theme light --out <dir> --fps 30 --dsf 2 --keep
 ```
 
-Result (dark theme, 2026-12-29):
+Result (0.17.0, dark theme, 2026-12-31, DSF 2):
+
+- `assets/workspace-0.17-web-video/web-host-management-walkthrough.mp4` —
+  3,940,104 bytes, 50.0 s, 2880×1800, H.264 High, 30/1 fps, 1500 sampled
+  frames, no audio stream; SHA-256
+  `5699759f9bd56c9631da6f1bd8931576f081c9fd738ed21e2823f8269844472a`.
+- `assets/workspace-0.17-web-video/observations.json` — environment (DSH
+  0.4.1-alpha.1, linked `@plocr/dsh-commandcode@0.17.0`, Chrome 159, ffmpeg
+  9.0.2, gitHead `2c990cc`), CSS viewport 1440×900 at deviceScaleFactor 2
+  (2880×1800 frames), fixture description, per-view walk timestamps with
+  `atMs`, pointer interactions, telemetry summary (2552 events: 2501 move,
+  15 click, 36 wheel), runtime exceptions 0, console errors 0.
+- `assets/workspace-0.17-web-video/telemetry.json` — ~60Hz pointer samples plus
+  click and wheel events in physical-frame pixels and normalized CSS-viewport
+  coordinates (`nx`/`ny`), for post-record cursor tracking and camera moves.
+- Views walked: setup@0.2s (inline 开始使用 checklist, collapsed with
+  稍后继续), overview(terminal)@4.9s, models@7.5s, account@11s,
+  account/notifications@15.7s, accounts (multi-account selector opened)@18.5s,
+  settings@22.8s, appearance@28.1s, overview(segmented)@33s,
+  overview(gauge)@40s, overview(terminal)@47s.
+- HiDPI capture note: Chrome must be launched with
+  `--force-device-scale-factor=2 --window-size=2880,1800`; with
+  `--force-device-scale-factor=1`, `Page.startScreencast` still returns
+  1440×900 frames even if the CDP viewport override sets DSF 2.
+
+Result (0.16.0, dark theme, 2026-12-29):
 
 - `assets/workspace-0.16-web-video/web-host-management-walkthrough.mp4` —
   2,007,201 bytes, 37.333 s, 1440×900, H.264 High, 15/1 fps, 560 sampled

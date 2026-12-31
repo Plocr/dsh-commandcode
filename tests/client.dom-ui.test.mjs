@@ -210,6 +210,27 @@ function usage(overrides = {}) {
   }
 }
 
+function sessionCostReport(overrides = {}) {
+  return {
+    targetId: 'root', generatedAt: Date.now(),
+    totals: {
+      inputTokens: 2000, outputTokens: 300, cacheReadTokens: 5000, cacheWriteTokens: 100,
+      reasoningTokens: 20, totalTokens: 7400, samples: 4, unpricedSamples: 0,
+      branches: 0, sessions: 1, estimatedCostUsd: 0.0123,
+    },
+    byTurn: [
+      { branchId: 'root', role: 'main', turn: 1, totalTokens: 1000, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.005 },
+      { branchId: 'root', role: 'main', turn: 2, totalTokens: 2000, samples: 2, unpricedSamples: 0, estimatedCostUsd: 0.045 },
+    ],
+    coverage: { complete: true }, gaps: [],
+    pricing: {
+      status: 'estimated', complete: true, approximate: true, currency: 'USD',
+      pricedSamples: 4, unpricedSamples: 0, evidenceAt: Date.UTC(2026, 11, 1, 12, 0, 0),
+    },
+    ...overrides,
+  }
+}
+
 const EMPTY_STATE = {
   plan: 'goat', preferences: {}, onlyFavorites: false,
   alertThresholds: { enabled: false, fiveHourPercent: 80, weeklyPercent: 80, balanceBelow: 5 },
@@ -218,7 +239,7 @@ const EMPTY_STATE = {
   models: [], notifications: [], persistence: { persistent: true },
 }
 
-async function mountDom({ locale = 'zh', scopeValue, acceptWrites = false, handler, seat = 'main', extra = {}, count = 1 } = {}) {
+async function mountDom({ locale = 'zh', scopeValue, acceptWrites = false, handler, seat = 'main', entryId, extra = {}, count = 1 } = {}) {
   const { exports } = await loadBundle()
   const context = browserContext({ locale, scopeValue, acceptWrites })
   const calls = installFetch(handler ?? ((path, body) => {
@@ -229,7 +250,9 @@ async function mountDom({ locale = 'zh', scopeValue, acceptWrites = false, handl
   }))
   exports.apply(context.ctx)
   await settle()
-  const reg = context.registrations.find((entry) => entry.slot === seat)
+  const reg = context.registrations.find((entry) => entry.slot === seat
+    && (entryId === undefined || entry.options.id === entryId))
+  assert.ok(reg, `registration ${seat}${entryId === undefined ? '' : `#${entryId}`} exists`)
   const props = { ...reg.face, ...seat === 'main' ? {} : { view: 'page' }, ...extra }
   function Host() { return React.createElement(reg.component, props) }
   const tree = count === 1
@@ -391,17 +414,23 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     await waitFor(() => assert.equal(calls.filter((call) => call.path === '/usage').length, before + 1))
   })
 
-  it('registers only the sidebar entry, its workspace, the picker label and the sidebar footer board', async () => {
+  it('registers only the sidebar entry, its workspace, picker label, composer quota/cost and turn cost', async () => {
     const { exports } = await loadBundle()
     const context = browserContext()
     exports.apply(context.ctx)
     await settle()
     assert.deepEqual(context.registrations.map((entry) => entry.slot).sort(), [
-      'conversation.composer.dock', 'conversation.input.model.label', 'main', 'sidebar.footer.action', 'sidebar.panellist',
+      'conversation.chat.turnTail', 'conversation.composer.dock', 'conversation.composer.dock',
+      'conversation.input.model.label', 'main', 'sidebar.footer.action', 'sidebar.panellist',
     ].sort())
     assert.deepEqual([...context.injectedSlots].sort(), [
-      'conversation.composer.dock', 'conversation.input.model.label', 'main', 'sidebar.footer.action', 'sidebar.panellist',
+      'conversation.chat.turnTail', 'conversation.composer.dock', 'conversation.composer.dock',
+      'conversation.input.model.label', 'main', 'sidebar.footer.action', 'sidebar.panellist',
     ].sort())
+    assert.ok(context.registrations.some((entry) => entry.slot === 'conversation.composer.dock'
+      && entry.options.id === 'commandcode-composer-cost'))
+    assert.ok(context.registrations.some((entry) => entry.slot === 'conversation.chat.turnTail'
+      && entry.options.id === 'commandcode-turn-cost'))
     assert.equal(context.registrations.some((entry) => entry.options.name === 'conversation.input.model.options'), false)
     assert.equal(context.registrations.some((entry) => entry.options.name === 'conversation.input.model.pane'), false)
     assert.equal(context.registrations.some((entry) => entry.options.name === 'settings.section'), false)
@@ -440,6 +469,12 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     const root = label.parentElement
     assert.equal(root.hasAttribute('data-ccg-picker-label'), true)
     assert.match(root.textContent, /FREE[\s\S]*视觉[\s\S]*推理[\s\S]*1M/)
+    const planBadge = root.querySelector('[data-ccg-picker-plan]')
+    assert.ok(planBadge, 'the generated route names its plan tier')
+    assert.equal(planBadge.textContent, 'GOAT')
+    assert.equal(planBadge.getAttribute('data-ccg-picker-plan'), 'goat')
+    assert.equal(planBadge.getAttribute('title'), '当前套餐档位：GOAT')
+    assert.equal(root.querySelector('[data-ccg-picker-peak]'), null, 'a model without peak state shows no peak badge')
     assert.equal(screen.queryByText(/▼/), null)
     first.view.unmount()
     cleanup()
@@ -499,6 +534,129 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     const pooledRoot = pooledLabel.closest('[data-ccg-picker-label]')
     await waitFor(() => assert.equal(pooledRoot.querySelector('[data-ccg-picker-rate]').textContent, '1.38×'))
     assert.equal(pooledRoot.getAttribute('data-ccg-picker-label'), 'commandcode-pool')
+    await waitFor(() => assert.equal(pooledRoot.querySelector('[data-ccg-picker-plan]').textContent, 'GOAT'))
+    assert.equal(pooledRoot.querySelector('[data-ccg-picker-plan]').getAttribute('title'), '当前套餐档位：GOAT')
+  })
+
+  it('resolves picker plan tiers from the route prefix, the pooled plan, and never from unknown values', async () => {
+    const handler = (path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, plan: 'max' }
+      return {}
+    }
+    await mountDom({
+      seat: 'conversation.input.model.label', handler,
+      extra: {
+        provider: { id: 'commandcode-pro-anthropic', name: 'Command | pro · Claude' },
+        model: { id: 'vendor/a', name: 'Vendor A' }, placement: 'option', selected: false,
+      },
+    })
+    let root = (await screen.findByText('Vendor A')).closest('[data-ccg-picker-label]')
+    let plan = root.querySelector('[data-ccg-picker-plan]')
+    assert.equal(plan.textContent, 'Pro', 'the provider route wins over a different configured mirror plan')
+    assert.equal(plan.getAttribute('data-ccg-picker-plan'), 'pro')
+    cleanup()
+
+    await mountDom({
+      seat: 'conversation.input.model.label', handler,
+      extra: {
+        provider: { id: 'commandcode-pool', name: 'Command Code Multi-Account (Experimental)' },
+        model: { id: 'vendor/a', name: 'Vendor A' }, placement: 'option', selected: false,
+      },
+    })
+    root = (await screen.findByText('Vendor A')).closest('[data-ccg-picker-label]')
+    plan = await waitFor(() => {
+      const node = root.querySelector('[data-ccg-picker-plan]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(plan.textContent, 'Max', 'the pooled route inherits the configured plan')
+    cleanup()
+
+    await mountDom({
+      seat: 'conversation.input.model.label',
+      handler: (path, body) => {
+        if (path === '/describe') return DESCRIBE
+        if (path === '/usage') return usage()
+        if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, plan: 'legacy-team' }
+        return {}
+      },
+      extra: {
+        provider: { id: 'commandcode-pool-acct-1', name: 'Command Code Multi-Account (Experimental)' },
+        model: { id: 'vendor/a', name: 'Vendor A' }, placement: 'option', selected: false,
+      },
+    })
+    root = (await screen.findByText('Vendor A')).closest('[data-ccg-picker-label]')
+    await settleAct()
+    assert.equal(root.querySelector('[data-ccg-picker-plan]'), null, 'unknown/retired plan values are not guessed')
+  })
+
+  it('shows a compact per-model peak badge only when the catalog publishes a resolved peak state', async () => {
+    const now = Date.now()
+    const peakModel = {
+      id: 'vendor/a', route: 'openai', name: 'Vendor A',
+      pricing: { peak: { windows: '01–04 & 06–10 UTC, Mon–Fri' } },
+      peak: { isPeak: true, peakSchedule: 'peak', nextPeakChangeAt: now + 45 * 60 * 1000 },
+      quotaRate: {
+        kind: 'paid', multiplier: 1.38, baseMultiplier: 1.2, monthlyValue: 70,
+        isPeak: true, peakKnown: true, nextPeakChangeAt: now + 45 * 60 * 1000,
+      },
+    }
+    const handlerFor = (model, plan = 'goat') => (path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return { ...EMPTY_STATE, plan, models: [model] }
+      return {}
+    }
+    const mountLabel = (handler, placement = 'menu') => mountDom({
+      seat: 'conversation.input.model.label', handler,
+      extra: {
+        provider: { id: 'commandcode-goat-autosync', name: 'Command | goat' },
+        model: { id: 'vendor/a', name: 'Vendor A' }, placement, selected: false,
+      },
+    })
+
+    await mountLabel(handlerFor(peakModel))
+    let root = (await screen.findByText('Vendor A')).closest('[data-ccg-picker-label]')
+    let badge = await waitFor(() => {
+      const node = root.querySelector('[data-ccg-picker-peak]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(badge.textContent, '高峰')
+    assert.equal(badge.getAttribute('data-ccg-picker-peak'), 'peak')
+    assert.equal(badge.getAttribute('data-tone'), 'peak')
+    assert.match(badge.getAttribute('title'), /峰谷价格 · 当前高峰价/)
+    assert.match(badge.getAttribute('title'), /距离恢复非高峰价约/)
+    cleanup()
+
+    const offModel = {
+      ...peakModel,
+      peak: { isPeak: false, peakSchedule: 'offPeak', nextPeakChangeAt: now + 45 * 60 * 1000 },
+      quotaRate: { ...peakModel.quotaRate, isPeak: false, nextPeakChangeAt: now + 45 * 60 * 1000 },
+    }
+    await mountLabel(handlerFor(offModel), 'trigger')
+    root = (await screen.findByText('Vendor A')).closest('[data-ccg-picker-label]')
+    badge = await waitFor(() => {
+      const node = root.querySelector('[data-ccg-picker-peak]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(badge.textContent, '谷')
+    assert.equal(badge.getAttribute('data-ccg-picker-peak'), 'off-peak')
+    assert.equal(badge.getAttribute('data-tone'), 'offpeak')
+    assert.match(badge.getAttribute('title'), /当前低谷价/)
+    cleanup()
+
+    const unknownModel = {
+      id: 'vendor/a', route: 'openai', name: 'Vendor A',
+      quotaRate: { kind: 'paid', multiplier: 1.38, baseMultiplier: 1.2, monthlyValue: 70, isPeak: false },
+    }
+    await mountLabel(handlerFor(unknownModel))
+    root = (await screen.findByText('Vendor A')).closest('[data-ccg-picker-label]')
+    await waitFor(() => assert.ok(root.querySelector('[data-ccg-picker-rate]')))
+    assert.equal(root.querySelector('[data-ccg-picker-peak]'), null, 'unknown peak state never becomes off-peak')
   })
 
   it('shows a ZDR picker badge only when the host policy enables it for that model', async () => {
@@ -947,6 +1105,133 @@ describe('real React DOM: public quota surfaces and picker labels', () => {
     await settleAct()
     assert.equal(Boolean(document.querySelector('[data-ccg-composer-quota]')), false, 'no mini reading without an API key')
     assert.equal(calls.some((call) => call.path === '/usage'), false)
+  })
+
+  it('shows a read-only estimated session cost beside the composer usage reading and never invents zero', async () => {
+    const baseHandler = (report) => (path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      if (path === '/session-usage') return report
+      return {}
+    }
+    const mountCost = (report) => mountDom({
+      seat: 'conversation.composer.dock', entryId: 'commandcode-composer-cost',
+      extra: { sessionId: 'root' }, handler: baseHandler(report),
+    })
+
+    let mounted = await mountCost(sessionCostReport())
+    let cost = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-cost]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(cost.getAttribute('data-ccg-composer-cost'), 'estimated')
+    assert.equal(cost.querySelector('.ccg-dockQuotaValue').textContent, '≈ $0.0123')
+    assert.match(cost.getAttribute('title'), /估算费用 ≈ \$0\.0123/)
+    assert.match(cost.getAttribute('title'), /不是账单实收/)
+    assert.match(cost.textContent, /估算费用 ≈ \$0\.0123/)
+    const call = mounted.calls.find((entry) => entry.path === '/session-usage')
+    assert.ok(call)
+    assert.deepEqual(call.body, { sessionId: 'root' })
+    cleanup()
+
+    const partial = sessionCostReport({
+      totals: { ...sessionCostReport().totals, samples: 5, unpricedSamples: 1, estimatedCostUsd: 0.006 },
+      coverage: { complete: false }, gaps: [{ code: 'session-read-failed' }],
+      pricing: {
+        status: 'partial', complete: false, approximate: true, currency: 'USD',
+        pricedSamples: 4, unpricedSamples: 1, evidenceAt: Date.UTC(2026, 11, 1, 12, 0, 0),
+      },
+    })
+    mounted = await mountCost(partial)
+    cost = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-composer-cost]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(cost.getAttribute('data-ccg-composer-cost'), 'partial')
+    assert.equal(cost.querySelector('.ccg-dockQuotaValue').textContent, '≈ $0.0060+')
+    assert.match(cost.getAttribute('title'), /只统计能按目录定价的调用/)
+    assert.match(cost.getAttribute('title'), /部分调用未定价/)
+    cleanup()
+
+    const unpriced = sessionCostReport({
+      totals: { ...sessionCostReport().totals, samples: 4, unpricedSamples: 4, estimatedCostUsd: 0 },
+      pricing: {
+        status: 'unavailable', complete: false, approximate: true, currency: 'USD',
+        pricedSamples: 0, unpricedSamples: 4, reason: 'some-usage-unpriced',
+      },
+    })
+    mounted = await mountCost(unpriced)
+    await waitFor(() => assert.ok(mounted.calls.some((entry) => entry.path === '/session-usage')))
+    await settleAct()
+    assert.equal(document.querySelector('[data-ccg-composer-cost]'), null, 'unpriced usage is absent, never $0')
+    assert.doesNotMatch(document.body.textContent, /≈ \$0\.0000/)
+    cleanup()
+
+    mounted = await mountCost(sessionCostReport({
+      totals: { ...sessionCostReport().totals, samples: 1, unpricedSamples: 0, estimatedCostUsd: 0 },
+      pricing: {
+        status: 'estimated', complete: true, approximate: true, currency: 'USD',
+        pricedSamples: 1, unpricedSamples: 0,
+      },
+    }))
+    await waitFor(() => assert.ok(mounted.calls.some((entry) => entry.path === '/session-usage')))
+    await settleAct()
+    assert.equal(document.querySelector('[data-ccg-composer-cost]'), null, 'zero subtotal is not rendered as a cost figure')
+  })
+
+  it('shows the estimated cost for the completed turn footer and only that turn', async () => {
+    const handler = (path, body) => {
+      if (path === '/describe') return DESCRIBE
+      if (path === '/usage') return usage()
+      if (path === '/manage' && body.action === 'state') return EMPTY_STATE
+      if (path === '/session-usage') return sessionCostReport()
+      return {}
+    }
+    const mountTurn = (turn, reportHandler = handler) => mountDom({
+      seat: 'conversation.chat.turnTail',
+      extra: { sessionId: 'root', turn: { turn }, seq: 20, openFile: () => {} },
+      handler: reportHandler,
+    })
+
+    let mounted = await mountTurn(2)
+    let cost = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-turn-cost]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(cost.getAttribute('data-ccg-turn-cost'), 'estimated')
+    assert.equal(cost.querySelector('.ccg-dockQuotaValue').textContent, '≈ $0.0450')
+    assert.match(cost.getAttribute('title'), /估算费用 ≈ \$0\.0450/)
+    assert.match(cost.getAttribute('title'), /不是账单实收/)
+    assert.ok(mounted.calls.some((entry) => entry.path === '/session-usage' && entry.body.sessionId === 'root'))
+    cleanup()
+
+    mounted = await mountTurn(7)
+    await waitFor(() => assert.ok(mounted.calls.some((entry) => entry.path === '/session-usage')))
+    await settleAct()
+    assert.equal(document.querySelector('[data-ccg-turn-cost]'), null, 'a turn without a cost row stays absent')
+    cleanup()
+
+    const partialHandler = (path, body) => {
+      if (path === '/session-usage') {
+        return sessionCostReport({
+          byTurn: [{ branchId: 'root', role: 'main', turn: 2, totalTokens: 2000, samples: 2, unpricedSamples: 1, estimatedCostUsd: 0.03 }],
+        })
+      }
+      return handler(path, body)
+    }
+    await mountTurn(2, partialHandler)
+    cost = await waitFor(() => {
+      const node = document.querySelector('[data-ccg-turn-cost]')
+      assert.ok(node)
+      return node
+    })
+    assert.equal(cost.getAttribute('data-ccg-turn-cost'), 'partial')
+    assert.equal(cost.querySelector('.ccg-dockQuotaValue').textContent, '≈ $0.0300+')
+    assert.match(cost.getAttribute('title'), /部分调用未定价/)
   })
 
   it('toggles only the composer mini usage from Personalization, persists the preference, and skips its requests when hidden', async () => {
@@ -3383,7 +3668,7 @@ describe('real React DOM: lazy, visible-only polling', () => {
     await waitFor(() => assert.match(section.textContent, /Kill Switch 已开启/))
     assert.deepEqual(calls.filter((call) => call.op === 'kill-switch').map((call) => call.enabled), [true])
     assert.equal(section.querySelector('[data-ccg-go-status]').textContent, '实验兼容已停用')
-    await user.click(within(section).getByRole('button', { name: '解除 Kill Switch（不会自动重新启用）' }))
+    await user.click(within(section).getByRole('button', { name: '解除 Kill Switch（不恢复同意）' }))
     await waitFor(() => assert.match(section.textContent, /尚未配置经验证的 Go 模型目录|同意并启用/))
     assert.deepEqual(calls.filter((call) => call.op === 'kill-switch').map((call) => call.enabled), [true, false])
     assert.equal(section.querySelector('[data-ccg-go-status]').textContent, '实验兼容已停用')

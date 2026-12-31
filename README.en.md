@@ -1,12 +1,18 @@
 <p align="center"><strong>English</strong> | <a href="README.md">简体中文</a></p>
 
+# Command Code for DSH
+
+**Plan-isolated multi-account · OpenAI / Anthropic / Responses in one composite route · native dsh-go panels** — connect Command Code Go (experimental), GOAT, Pro, and Max to DeepSeek Harness. See [how it compares](docs/COMPARE.md).
+
+```sh
+dsh plugin --profile web add @plocr/dsh-commandcode@latest
+```
+
+![Command Code for DSH overview and multi-account entry](assets/workspace-0.18-main/light/overview-terminal.png)
+
 <p align="center">
-  <img src="assets/logo-native.png" width="112" height="112" alt="Command Code for DSH">
+  <img src="assets/logo-native.png" width="72" height="72" alt="Command Code for DSH">
 </p>
-
-<h1 align="center">Command Code for DSH</h1>
-
-<p align="center">Use Command Code subscription models inside DeepSeek Harness</p>
 
 <p align="center">
   <a href="https://github.com/Plocr/dsh-commandcode/releases/latest"><img alt="Current release" src="assets/badges/release.svg"></a>
@@ -72,6 +78,12 @@ Official Provider API routes for GOAT / Pro / Max are generated through DSH's bu
 - There is no separate read-only GitHub Release check or version dropdown; GitHub/tarball and other non-npm installs are told to update from DSH plugin management or reinstall the npm package.
 - Starting with 0.16.0 the npm package is **`@plocr/dsh-commandcode`**, published under the `@plocr` scope owned by Plocr; npm installs can update directly from Settings.
 
+**dsh-TUI terminal profile**
+
+- Installing the same package into the `dsh-tui` profile adds a **Command Code (unofficial)** page under `/settings`: one **API key** secret field, written to the DSH credential store under the current `targetApiKeyEnv` (default `COMMANDCODE_API_KEY`), never echoed or written to profile config.
+- `/commandcode` (or `/commandcode status`) shows the current account usage panel (account / plan / requests / cost / tokens / credits); `/model` can select models published by this plugin (for example under `Command | goat`; actual route ids look like `commandcode-goat-autosync/...`). Both optional TUI services no-op when absent; Web/headless profiles do not register them.
+- Install with `dsh plugin --profile dsh-tui add @plocr/dsh-commandcode@latest` (the dsh-tui profile owns a separate plugin list). dsh-TUI 0.22.2's peer range stops at DSH 0.4.0-rc.2; on 0.4.1-alpha.1 accept the exact-version exemption or use an adapted TUI build. The standalone read-only `commandcode-tui` remains available.
+
 **Mobile (dsh-go)**
 
 - The same package contributes a native status strip, a **Command Code usage** panel, a **Models & tier** panel, and a **Quick start** panel to the local engine of the community [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) client. The strip and usage panel show peak/off-peak pricing with local windows; Models & tier provides the Go consent/enable flow, an official model-price summary (first 8 models), and a five-step guide.
@@ -85,40 +97,40 @@ Official Provider API routes for GOAT / Pro / Max are generated through DSH's bu
 
 ## Screenshots
 
-0.17.0 rendered in the real DSH 0.4.1-alpha.1 isolation profile with headless Chrome (data comes from the loopback fixture server, not a real account):
+0.18.0 rendered in the real DSH 0.4.1-alpha.1 isolation profile with headless Chrome (data comes from the loopback fixture server, not a real account):
 
-![0.17.0 overview and multi-account entry](assets/workspace-0.17-main/light/overview-terminal.png)
+![0.18.0 overview and multi-account entry](assets/workspace-0.18-main/light/overview-terminal.png)
 
-![0.17.0 inline Get started checklist on Overview](assets/workspace-0.17-main/light/onboarding-inline-steps.png)
+![0.18.0 inline Get started checklist on Overview](assets/workspace-0.18-main/light/onboarding-inline-steps.png)
 
-![0.17.0 Usage & alerts: account usage and the merged notifications card](assets/workspace-0.17-main/light/workspace-account.png)
+![0.18.0 Usage & alerts: account usage and the merged notifications card](assets/workspace-0.18-main/light/workspace-account.png)
 
-![0.17.0 model management](assets/workspace-0.17-main/light/workspace-models.png)
+![0.18.0 model management](assets/workspace-0.18-main/light/workspace-models.png)
 
-![0.17.0 Settings: API key, auxiliary model, search provider and switches](assets/workspace-0.17-main/light/workspace-settings.png)
+![0.18.0 Settings: API key, auxiliary model, search provider and switches](assets/workspace-0.18-main/light/workspace-settings.png)
 
 The UI is available in Chinese and English, and controls follow DSH's light/dark themes. Reproduce with `npm run verify:host -- --keep`. Earlier historical screenshots are in [`assets/workspace-0.12.0/`](assets/workspace-0.12.0) and [`assets/workspace-0.15-main/`](assets/workspace-0.15-main).
 
 ## Installation
 
-Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.17.0**, retaining compatibility with **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
+Requires DSH `^0.3.0-rc.2` or `>=0.4.0-alpha.1 <0.5.0-0`. The current release is **0.18.0**, retaining compatibility with **DSH 0.4.0-rc.2** and **DSH 0.4.1-alpha.1**.
 
 Install from npm:
 
 ```sh
-dsh plugin --profile web add @plocr/dsh-commandcode@0.17.0
+dsh plugin --profile web add @plocr/dsh-commandcode@0.18.0
 ```
 
 Or install from GitHub:
 
 ```sh
-dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.17.0
+dsh plugin --profile web add github:Plocr/dsh-commandcode#v0.18.0
 ```
 
-Or download `plocr-dsh-commandcode-0.17.0.tgz` from the release and install it locally:
+Or download `plocr-dsh-commandcode-0.18.0.tgz` from the release and install it locally:
 
 ```sh
-dsh plugin --profile web add ./plocr-dsh-commandcode-0.17.0.tgz
+dsh plugin --profile web add ./plocr-dsh-commandcode-0.18.0.tgz
 ```
 
 DSH Desktop's plugin manager can also install a local package. Open **Command Code** from the sidebar afterwards.
@@ -134,7 +146,9 @@ When migrating from the unscoped `dsh-commandcode` package (0.15.0 or earlier), 
 
 ## Compatibility
 
-This release completed real-host verification in the DSH 0.4.1-alpha.1 isolation profile (including headless Chrome UI: 74 `verify:host` checks and 21 with `--no-ui`). 0.16.2 was adapted and verified against DSH 0.4.0-rc.2 and 0.4.1-alpha.1, and this release keeps the same `engines.dsh` compatibility declaration. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results are in the [0.17.0 release notes](RELEASE_NOTES_0.17.0.md) and [changelog](CHANGELOG.md).
+This release completed real-host verification in the DSH 0.4.1-alpha.1 isolation profile (including headless Chrome UI: 74 `verify:host` checks and 21 with `--no-ui`). 0.16.2 was adapted and verified against DSH 0.4.0-rc.2 and 0.4.1-alpha.1, and this release keeps the same `engines.dsh` compatibility declaration. The dsh-go local engine is checked against the native plugin protocol described above rather than included in the DSH Desktop host verification suite. Detailed results are in the [0.18.0 release notes](RELEASE_NOTES_0.18.0.md) and [changelog](CHANGELOG.md).
+
+The CI matrix runs `verify:host --no-ui` on Ubuntu / Windows against DSH `0.3.0-rc.2`, `0.4.0-rc.1`, `0.4.0-rc.2`, `0.4.1-alpha.1`, and `latest-0.4.x`. A daily [DSH prerelease canary](.github/workflows/dsh-canary.yml) resolves the newest published `>=0.4` version (including alpha / rc builds) and runs the build check, offline tests, dollar verification, and no-UI host smoke, so a new 0.5 prerelease raises an alert there first. Versions outside the matrix within `engines.dsh` are "declared compatible / not individually tested". For upstream or Go compatibility incidents, follow [upstream incident response](docs/upstream-emergency.md).
 
 The DSH 0.4.0-rc.2 and 0.4.1-alpha.1 packages declare Node `^24.22.3 || >=26.13.1`; this release's host verification ran on Node **24.22.3**. For production, use a Node version supported by DSH. This repository does not bundle or modify DSH.
 
@@ -157,10 +171,14 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md): release history and fixes
-- [RELEASE_NOTES_0.17.0.md](RELEASE_NOTES_0.17.0.md): unified square design language, inline Get started checklist, notifications/privacy reorganization, official auxiliary model, and multi-account wrap-up
+- [RELEASE_NOTES_0.18.0.md](RELEASE_NOTES_0.18.0.md): dsh-TUI integration, picker plan/peak annotations, composer/turn-tail ≈ cost estimates, and positioning cleanup
+- [RELEASE_NOTES_0.17.0.md](RELEASE_NOTES_0.17.0.md): 0.17.0 unified square design language, inline Get started checklist, notifications/privacy reorganization, official auxiliary model, and multi-account wrap-up
 - [RELEASE_NOTES_0.16.2.md](RELEASE_NOTES_0.16.2.md): 0.16.2 automatic Go / GOAT / Pro / Max detection from the API key and tier switching
 - [RELEASE_NOTES_0.16.1.md](RELEASE_NOTES_0.16.1.md): DSH 0.4.0-rc.2 / 0.4.1-alpha.1 adaptation, Go tier entry, and client registration id fix
 - [RELEASE_NOTES_0.16.0.md](RELEASE_NOTES_0.16.0.md): scoped npm distribution, Go provider, multi-account, analytics, accessibility, verification, and upgrade notes
+- [docs/COMPARE.md](docs/COMPARE.md): honest comparison of the three differentiators and the known gaps
+- [Community discussion on dsh-market](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/discussions/28700): the 0.18.0 overview, install commands, and the 0.17 walkthrough video
+- [docs/upstream-emergency.md](docs/upstream-emergency.md): incident response and fallback steps for upstream or Go compatibility failures
 - [docs/DETAIL.md](docs/DETAIL.md): English plugin details (features, data flow, and limits)
 - [docs/design/ui-standard.md](docs/design/ui-standard.md): square design language, information hierarchy, setup checklist, and accessibility review checklist
 - [docs/compatibility.md](docs/compatibility.md): DSH / dsh-go compatibility matrix and verification scope
@@ -170,6 +188,10 @@ Host code lives in `lib/`, browser code in `src/client/`, and `lib/client.js` is
 - [docs/roadmap.md](docs/roadmap.md) / [ROADMAP.md](ROADMAP.md): roadmap and current status
 - [CONTRIBUTING.md](CONTRIBUTING.md) / [SECURITY.md](SECURITY.md): contributing and vulnerability reporting
 - [简体中文 README](README.md)
+
+## Listing authorization
+
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
 
 ## License
 

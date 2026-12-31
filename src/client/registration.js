@@ -72,6 +72,13 @@
         locale: NS,
         inject: face,
       }, (props) => h(ComposerQuotaPill, props)))
+
+      ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+        name: 'conversation.composer.dock', id: 'commandcode-composer-cost', order: 3, locale: NS, inject: face,
+      }, (props) => h(ComposerSessionCost, props)))
+      ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
+        name: 'conversation.chat.turnTail', id: 'commandcode-turn-cost', order: 10, locale: NS, inject: face,
+      }, (props) => h(TurnTailSessionCost, props)))
     }
 
     /** Pure helpers, exposed so the test suite can pin them without React. */

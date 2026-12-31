@@ -1010,7 +1010,7 @@ describe('host update bridge', () => {
   it('lists versions and applies one through the host plugin manager without raw logs', async () => {
     const packageName = '@plocr/dsh-commandcode'
     const installedVersion = '0.16.0'
-    const availableVersion = '0.18.0'
+    const availableVersion = '0.19.0'
     const calls = []
     const pluginManager = {
       async listBundles(request) {

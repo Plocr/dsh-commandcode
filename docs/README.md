@@ -3,20 +3,27 @@
 | 文档 | 内容 |
 | --- | --- |
 | [插件详情（English）](DETAIL.md) | 英文完整说明：功能、使用方式、内联「开始使用」清单、通知与隐私、多账户/Go 实验特性、ZDR、CI/验证范围、隐私、限制与设置项。 |
-| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17 的声明与实测矩阵；**0.17.0 当前版本**：987 tests / 133 suites、`verify:client` 774,320 bytes、本机 DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项通过；历史版本验证记录保留，GitHub Actions/tag 发布结果以实际运行为准。 |
+| [兼容性与验证范围](compatibility.md) | DSH 0.3/0.4、dsh-go 2.3.3/Android 17 的声明与实测矩阵；**0.18.0 当前版本**：1015 tests / 136 suites、`verify:client` 781,882 bytes、本机 DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项通过、dsh-TUI 0.22.2 隔离验收通过；历史版本验证记录保留，GitHub Actions/tag 发布结果以实际运行为准。 |
+| [差异对照](COMPARE.md) | 三条差异化卖点（按套餐隔离多账户、三协议组合路由、dsh-go 原生面板）与两条诚实短板；竞品事实以公开 README 为准。 |
+| [上游变更应急](upstream-emergency.md) | 上游 401/403/429、5xx、目录异常、Go 端点/条款变化时的止血、回退官方 Provider API 与 Go 快照核对流程。 |
 | [隐私与数据流](privacy.md) | 出站目的地、ZDR 请求头、宿主更新对 npm 的间接访问、凭据处理、本地存储、用户控制项；无遥测；post-0.15 main 已补会话用量聚合/CSV/价格快照 freshness 与账户 429 正文有界配额识别（正文不落报告/日志）；未实现项见 roadmap。 |
 | [FAQ](FAQ.md) | 官方身份、订阅档位、dsh-go 与 Go 档位的区别、Key 存储、浏览器授权、npm 实况、宿主更新、ZDR、数据口径。 |
 | [故障排查](troubleshooting.md) | 凭据/授权、dsh-go #4015、原生表单无密码框、远程主机、npm 安装、宿主更新、ZDR、模型同步、长上下文、用量、更新检查。 |
 | [实验特性](experimental.md) | ZDR 是默认关闭的正式功能；Go 档位实验兼容（70 模型快照、真实 `/v1/generate` 最小验收、显式同意/版本复审/kill switch）与多账户（按套餐分组、三协议组合路由、设置页账号池）仍是默认关闭的 opt-in 原型，未做双真实账号网关验收；记录其他未验证边界。 |
 | [版本与兼容策略](versioning.md) | SemVer、预发布、DSH/dsh-go 兼容、宿主更新与扩展点、导出格式与状态文件、弃用与支持范围。 |
-| [路线图](roadmap.md) | 0.17.0 当前范围、0.16.0/0.15.0 历史范围与剩余计划；顶层 [ROADMAP](../ROADMAP.md) 为双语摘要。 |
+| [路线图](roadmap.md) | 0.18.0 当前范围、0.17.0/0.16.0/0.15.0 历史范围与剩余计划；顶层 [ROADMAP](../ROADMAP.md) 为双语摘要。 |
 | [可靠性矩阵](reliability.md) | 0.15 可靠性清单逐项状态、代码引用、本地测试与真实缺口。 |
 | [设计：宿主插件管理更新](design/host-updates.md) | `lib/host-updates.js` 适配层 API、DSH `pluginManager` 契约、接入现状与 npm 发布后的真实宿主更新验证边界。 |
 | [设计：多账号](design/multi-account.md) | `lib/account-pool.js`、`lib/multi-account-router.js` 与 `lib/multi-account-host.js`（默认关闭 opt-in 宿主集成）、`commandcode-pool` 组合 adapter、`/manage` 操作、按套餐分组与 Go 内部账号路由；双真实账号网关验收仍缺。 |
 | [设计：Go 档位实验兼容](design/go-compat.md) | 官方 CLI 1.100.3 静态核实、守门/同意/kill switch、`/v1/generate` 与 NDJSON 纯函数、`commandcode-go` runtime/adapter 与设置页同意 UI；官方匿名目录端点筛出 70 个 Go 模型快照并接 `models`/`modelCatalogReady:true`；真实 Go 账户（`individual-go-v1`）2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call）均 HTTP 200；仍缺 text-delta/取消/错误体/图片/长输出/多轮等完整验收，非官方。 |
 | [设计：ZDR](design/zdr.md) | 默认关闭的 ZDR 配置/请求头/UI/桥接/导出、全局开启时未知能力也按用户选择发头、422 不去头重试、客户端验证与剩余边界；0.17.0 起界面位于「设置 → 访问与隐私」。 |
 
-### 0.17.0（当前版本）
+### 0.18.0（当前版本）
+
+- 见 [RELEASE_NOTES_0.18.0.md](../RELEASE_NOTES_0.18.0.md)、[CHANGELOG](../CHANGELOG.md)：dsh-TUI profile `/settings`、`/commandcode`、`/model`；模型选择器套餐/峰谷标注；composer/完成轮 ≈ 成本估算；README 首屏三卖点和 package description 收口；新增 COMPARE / 上游应急 / 兼容证据表 / DSH prerelease canary。
+- 离线 **1015 tests / 136 suites / 1015 pass**，`verify:client` 781,882 bytes（gzip 174,142），CSS 167,088 bytes（gzip 23,813）；DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项；dsh-TUI 0.22.2 隔离实测通过。
+
+### 0.17.0（历史）
 
 - 见 [RELEASE_NOTES_0.17.0.md](../RELEASE_NOTES_0.17.0.md)、[CHANGELOG](../CHANGELOG.md) 与 [docs/design/ui-standard.md](design/ui-standard.md)：方正控件统一、概览内联「开始使用」清单、通知与提醒单卡、ZDR 移至「设置 → 访问与隐私」、官方统一辅助模型、多账户按套餐分组与三协议组合路由、候选模型发布状态过滤与 Go 同意门禁清理。
 - 0.17.0 离线回归 **987 tests / 133 suites / 987 pass**，`verify:client` 774,320 bytes（gzip 172,296），CSS 167,088 bytes（gzip 23,813）；DSH **0.4.1-alpha.1** 隔离宿主 `verify:host -- --no-ui` **21 项**与完整真实 Chrome UI **74 项**通过。

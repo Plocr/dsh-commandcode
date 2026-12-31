@@ -206,7 +206,7 @@ async function mountController({ locale = 'zh', scopeValue, acceptWrites = false
 }
 
 describe('bundle shape and stylesheet', () => {
-  it('registers five public seats including the mini composer dock and no removed slots', async () => {
+  it('registers the public seats including composer cost and completed-turn cost, with no removed slots', async () => {
     installFetch((path) => path === '/describe' ? DESCRIBE : USAGE)
     const { entry, exports } = await loadBundle()
     const { name: packageName } = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'))
@@ -218,9 +218,10 @@ describe('bundle shape and stylesheet', () => {
     const context = browserContext()
     exports.apply(context.ctx)
     assert.deepEqual(context.injectedSlots, [
-      'sidebar.panellist', 'main', 'conversation.input.model.label', 'sidebar.footer.action', 'conversation.composer.dock',
+      'sidebar.panellist', 'main', 'conversation.input.model.label', 'sidebar.footer.action',
+      'conversation.composer.dock', 'conversation.composer.dock', 'conversation.chat.turnTail',
     ])
-    const [panel, main, picker, footer, dock] = context.registrations
+    const [panel, main, picker, footer, dock, costDock, turnTail] = context.registrations
     assert.equal(panel.options.id, 'commandcode-console')
     assert.equal(panel.options.label(), 'Command Code')
     assert.equal(main.options.key, 'commandcode-console')
@@ -230,6 +231,10 @@ describe('bundle shape and stylesheet', () => {
     assert.equal(dock.options.name, 'conversation.composer.dock')
     assert.equal(dock.options.id, 'commandcode-composer-quota')
     assert.equal(dock.options.order, 2)
+    assert.equal(costDock.options.id, 'commandcode-composer-cost')
+    assert.equal(costDock.options.order, 3)
+    assert.equal(turnTail.options.name, 'conversation.chat.turnTail')
+    assert.equal(turnTail.options.id, 'commandcode-turn-cost')
     for (const removed of ['settings.section', 'plugins.bundle.config', 'plugins.row.config', 'conversation.input.model.options', 'conversation.input.model.pane']) {
       assert.equal(context.registrations.some((entry) => entry.slot === removed), false, `${removed} is intentionally unregistered`)
     }

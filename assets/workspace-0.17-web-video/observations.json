@@ -1,0 +1,352 @@
+{
+  "capturedAt": "2026-12-31T04:24:26.671Z",
+  "scope": "Real DSH Web host (not Android/dsh-go and not DSH Desktop) in a disposable DSH_HOME; loopback fixture only; no real API key, account, or browser profile.",
+  "command": "node scripts/record-web-video.mjs --keep",
+  "environment": {
+    "os": "win32 node x64",
+    "node": "v24.15.0",
+    "dsh": "0.4.1-alpha.1",
+    "plugin": "@plocr/dsh-commandcode@0.17.0 (linked checkout)",
+    "gitHead": "2c990cc",
+    "browser": "Chrome/159.0.8154.113",
+    "ffmpeg": "ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "viewport": "1440x900",
+    "deviceScaleFactor": 2,
+    "frame": "2880x1800",
+    "themeRequested": "dark",
+    "hostDarkTheme": true,
+    "network": "127.0.0.1 loopback only"
+  },
+  "fixture": {
+    "server": "scripts/fixture-server.mjs",
+    "models": [
+      "Fixture Reasoner",
+      "Fixture Vision"
+    ],
+    "account": "offline-fixture / Fixture",
+    "quota": "synthetic fixture: 5h 90/100, monthly 66/70 (4 remaining)",
+    "credential": "COMMANDCODE_API_KEY=synthetic offline fixture string only; never displayed or persisted by the UI in this run"
+  },
+  "recording": {
+    "method": "CDP Page.startScreencast from a force-device-scale-factor=2 window (JPEG quality 92, 2880x1800 HiDPI) sampled at constant fps; ffmpeg libx264 MP4; ~60Hz pointer/click/wheel telemetry",
+    "sampleFps": 30,
+    "screencastFramesReceived": 464,
+    "sampledFrames": 1500,
+    "realElapsedSeconds": 49.98,
+    "telemetry": {
+      "file": "telemetry.json",
+      "events": 2552,
+      "eventCounts": {
+        "move": 2501,
+        "click": 15,
+        "wheel": 36
+      },
+      "pointerTimerSamples": 2235
+    },
+    "interactions": {
+      "sidebarEntryClicked": true,
+      "previewDismissed": true,
+      "onboarding": {
+        "present": true,
+        "skippedBeforeRecording": false
+      },
+      "tabClicks": [
+        "models",
+        "account",
+        "settings",
+        "appearance"
+      ],
+      "dashboardStylesObserved": [
+        "terminal",
+        "segmented",
+        "gauge",
+        "terminal"
+      ],
+      "settingsScroll": {
+        "method": "CDP Input.dispatchMouseEvent mouseWheel",
+        "before": 0,
+        "after": 480,
+        "returned": 0,
+        "clientHeight": 900,
+        "scrollHeight": 1856,
+        "overflowY": "auto"
+      },
+      "screenshotsTaken": 0,
+      "apiKey": "Synthetic environment fallback only; no key entered, revealed, or saved through the UI.",
+      "setupGuide": {
+        "state": {
+          "state": "steps",
+          "steps": [
+            {
+              "id": "account",
+              "className": "ccg-step ccg-step-done",
+              "text": "账户已连接 Fixture · GOAT · 环境变量 更换账户"
+            },
+            {
+              "id": "publish",
+              "className": "ccg-step ccg-step-done",
+              "text": "发布模型 已发布 2 个模型。"
+            },
+            {
+              "id": "model",
+              "className": "ccg-step ccg-step-active",
+              "text": "选择模型 使用 Fixture Reasoner，或再选其他模型。 选择模型"
+            }
+          ]
+        },
+        "dismissedBy": "稍后继续",
+        "collapsed": true
+      },
+      "accountScroll": {
+        "before": 0,
+        "after": 65
+      },
+      "accountSelector": {
+        "opened": true,
+        "menuText": "GOAT 当前套餐组 Fixture 当前 5小时 90% · 周 — · 月 94% 添加账号 刷新额度 管理账号"
+      }
+    },
+    "views": [
+      {
+        "view": "setup",
+        "approxStartSeconds": 0.2,
+        "atMs": 196,
+        "setup": {
+          "state": "steps",
+          "steps": [
+            {
+              "id": "account",
+              "className": "ccg-step ccg-step-done",
+              "text": "账户已连接 Fixture · GOAT · 环境变量 更换账户"
+            },
+            {
+              "id": "publish",
+              "className": "ccg-step ccg-step-done",
+              "text": "发布模型 已发布 2 个模型。"
+            },
+            {
+              "id": "model",
+              "className": "ccg-step ccg-step-active",
+              "text": "选择模型 使用 Fixture Reasoner，或再选其他模型。 选择模型"
+            }
+          ]
+        },
+        "evidence": [
+          "开始使用",
+          "发布",
+          "模型"
+        ]
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 4.9,
+        "atMs": 4855,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "terminal",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardTerminal",
+          "progressbars": 2,
+          "knownProgressbars": 2
+        },
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      },
+      {
+        "view": "models",
+        "approxStartSeconds": 7.5,
+        "atMs": 7516,
+        "evidence": [
+          "模型管理",
+          "Fixture Reasoner",
+          "Fixture Vision"
+        ]
+      },
+      {
+        "view": "account",
+        "approxStartSeconds": 11,
+        "atMs": 10971,
+        "evidence": [
+          "账户用量",
+          "Fixture",
+          "5 小时窗口",
+          "月度额度",
+          "本期请求"
+        ]
+      },
+      {
+        "view": "account",
+        "approxStartSeconds": 15.7,
+        "atMs": 15687,
+        "section": "notifications",
+        "scrollTop": 65,
+        "evidence": [
+          "通知",
+          "提醒"
+        ]
+      },
+      {
+        "view": "accounts",
+        "approxStartSeconds": 18.5,
+        "atMs": 18444,
+        "menuText": "GOAT 当前套餐组 Fixture 当前 5小时 90% · 周 — · 月 94% 添加账号 刷新额度 管理账号",
+        "evidence": [
+          "GOAT",
+          "账号",
+          "添加",
+          "管理",
+          "额度"
+        ]
+      },
+      {
+        "view": "settings",
+        "approxStartSeconds": 22.8,
+        "atMs": 22768,
+        "evidence": [
+          "API 密钥",
+          "辅助模型",
+          "插件更新",
+          "ZDR",
+          "联网搜索",
+          "访问与隐私"
+        ]
+      },
+      {
+        "view": "appearance",
+        "approxStartSeconds": 28.1,
+        "atMs": 28089,
+        "evidence": {
+          "options": [
+            "terminal",
+            "segmented",
+            "gauge"
+          ],
+          "activeOption": "terminal",
+          "labels": [
+            "终端仪表 正在使用 阈值行、等宽数字、三格概览",
+            "62% 34% 51% 分段看板 三栏周期卡、同尺度条、重置倒计时",
+            "62% 34% 51% 周期仪表 周期环、中心读数、周期明细"
+          ]
+        }
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 33,
+        "atMs": 32952,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "segmented",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardVariant ccg-dashboardSegmented",
+          "progressbars": 3,
+          "knownProgressbars": 2
+        },
+        "selectedFromAppearance": "segmented",
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 40,
+        "atMs": 39968,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "gauge",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardVariant ccg-dashboardGauge",
+          "progressbars": 3,
+          "knownProgressbars": 2
+        },
+        "selectedFromAppearance": "gauge",
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      },
+      {
+        "view": "overview",
+        "approxStartSeconds": 47,
+        "atMs": 46991,
+        "dashboard": {
+          "activeView": "overview",
+          "style": "terminal",
+          "variantPresent": true,
+          "variantClasses": "ccg-quotaGlance ccg-dashboardTerminal",
+          "progressbars": 2,
+          "knownProgressbars": 2
+        },
+        "selectedFromAppearance": "terminal",
+        "evidence": [
+          "额度概览",
+          "5 小时窗口",
+          "Fixture",
+          "月度额度"
+        ]
+      }
+    ]
+  },
+  "video": {
+    "file": "web-host-management-walkthrough.mp4",
+    "bytes": 3940104,
+    "sha256": "5699759f9bd56c9631da6f1bd8931576f081c9fd738ed21e2823f8269844472a",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "containerLongName": "QuickTime / MOV",
+    "durationSeconds": 50,
+    "width": 2880,
+    "height": 1800,
+    "codec": "h264",
+    "profile": "High",
+    "pixelFormat": "yuvj420p",
+    "rFrameRate": "30/1",
+    "avgFrameRate": "30/1",
+    "frameCount": 1500,
+    "bitRate": 630416,
+    "audioStreams": 0
+  },
+  "notCovered": [
+    "Android / dsh-go real-device shell and DSH Desktop native shell (covered by separate evidence)",
+    "Real account login, browser authorization callback, real API key entry/validation/clearing, real billing or quota",
+    "Model publish / sync mutations against a real provider (only fixture-backed management views and appearance presets are recorded)",
+    "Real quick-start actions: the 0.17 inline checklist is recorded, then collapsed with 稍后继续; no real account connection or model publishing happens",
+    "Real multi-account add/switch/remove flows (only the header account selector is opened; fixture account data only)",
+    "Light theme in this recording (theme is pinned; post-0.15 screenshots cover dark/light separately)",
+    "Viewport/zoom reflow variants and touch/mobile input",
+    "Audio narration or music (video is silent)",
+    "DSH host Settings dialog and non-Command Code pages"
+  ],
+  "runtime": {
+    "uncaughtRuntimeExceptions": 0,
+    "consoleErrors": 0,
+    "exceptionSamples": [],
+    "consoleErrorSamples": []
+  },
+  "cleanup": {
+    "fixture": {
+      "pid": 18420,
+      "stopped": true,
+      "exitCode": null
+    },
+    "host": {
+      "pid": 29452,
+      "stopped": true,
+      "exitCode": null
+    },
+    "chrome": {
+      "pid": 25280,
+      "stopped": true,
+      "exitCode": null
+    },
+    "temporaryDirectoryRemoved": false,
+    "keptScratch": true
+  }
+}

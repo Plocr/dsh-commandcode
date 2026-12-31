@@ -73,7 +73,7 @@
 
 ## 5. 测试、未做与边界
 
-- 已验证：`tests/zdr.test.mjs` **27 项通过**（默认关闭、显式能力三态、全局与例外优先级、provider 限定键、配置校验/序列化、422 识别与 `retryWithoutHeader: false`、五种中英文状态与价格提示）；插件与客户端测试中另覆盖 `zdrEnabled`/`zdrModelExceptions`/`x-cmd-zdr`/`request-headers`/徽标、客户端格式/重复/宿主拒绝与导出（`tests/plugin.test.mjs`、`tests/client.dom-ui.test.mjs`）。0.17.0 全量离线回归以根目录 `npm test` 为准（**987 tests / 133 suites / 987 pass**）。
+- 已验证：`tests/zdr.test.mjs` **27 项通过**（默认关闭、显式能力三态、全局与例外优先级、provider 限定键、配置校验/序列化、422 识别与 `retryWithoutHeader: false`、五种中英文状态与价格提示）；插件与客户端测试中另覆盖 `zdrEnabled`/`zdrModelExceptions`/`x-cmd-zdr`/`request-headers`/徽标、客户端格式/重复/宿主拒绝与导出（`tests/plugin.test.mjs`、`tests/client.dom-ui.test.mjs`）。0.18.0 全量离线回归以根目录 `npm test` 为准（**1015 tests / 136 suites / 1015 pass**）。
 - 仍未做/未验证：
   1. 目录尚无明确的 ZDR 能力声明来源，`supported`/`unsupported` 只能用显式输入或测试覆盖；
   2. 真实 Command Code 请求带 `x-cmd-zdr` 的线上验证与真实 422 拒绝重试验证未执行；

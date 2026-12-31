@@ -1,14 +1,36 @@
 # 路线图 · Roadmap
 
-> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.17.0 发行说明](../RELEASE_NOTES_0.17.0.md) 为准。
+> 这是方向性文档，不是交付承诺；除已列入当前版本的范围外，不提供日期或 ETA。状态以代码、[CHANGELOG](../CHANGELOG.md) 与 [0.18.0 发行说明](../RELEASE_NOTES_0.18.0.md) 为准。
 
-## 0.17.0（当前版本）
+## 0.18.0（当前版本）
 
-0.17.0 统一方正设计语言、把「开始使用」改为概览内联清单、合并通知与提醒并把 ZDR 移到「设置 → 访问与隐私」、接入 DSH 官方统一辅助模型，并收口多账户按套餐分组与三协议组合路由。发布前修复了候选模型只取已发布/实际可服务模型、Go 多账户真实同意门禁与撤销清理、旧宿主「开始使用」兼容，以及通知按钮、ZDR 校验和 StrictMode 细节。离线 **987 tests / 133 suites / 987 pass**，`verify:client` 774,320 bytes（gzip 172,296），本机 DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项通过。
+0.18.0 新增 dsh-TUI profile 可选集成（`/settings` 写 API Key、`/commandcode` 当前账号用量、`/model` 选择已发布路由）、模型选择器套餐/峰谷标注与 composer/完成轮 ≈ 成本估算；README 首屏收窄为三卖点、安装命令与截图，新增差异对照、上游应急、兼容证据表和每日 DSH prerelease canary。离线 **1015 tests / 136 suites / 1015 pass**，`verify:client` 781,882 bytes（gzip 174,142），DSH 0.4.1-alpha.1 隔离 `verify:host` 74 项 + `--no-ui` 21 项通过；dsh-TUI 0.22.2 实测 `/settings`、`/commandcode`、`/model` 通过（需 exact-version exemption）。
+
+- [x] **dsh-TUI** — `/settings` → Command Code secret key 页面、`/commandcode` 用量面板、`/model` 选发布路由；普通 profile no-op。
+- [x] **标注与成本** — picker 套餐/峰谷、composer/完成轮 ≈ 估算、宿主定价覆盖 Go/pool。
+- [x] **定位与预警** — README 首屏、COMPARE、上游应急、兼容矩阵、canary 工作流、ROADMAP 真实验收缺口（不具备条件项明确标注）与 good-first issues。
+- [ ] **发布后验证** — `v0.18.0` CI/Release/npm；真实 Android 设备、读屏、双真实账号网关换号仍不具备条件（需真实设备/账号）。
+
+## 0.17.0（历史版本）
+
+0.17.0 统一方正设计语言、把「开始使用」改为概览内联清单、合并通知与提醒并把 ZDR 移到「设置 → 访问与隐私」、接入 DSH 官方统一辅助模型，并收口多账户按套餐分组与三协议组合路由。发布前修复了候选模型只取已发布/实际可服务模型、Go 多账户真实同意门禁与撤销清理、旧宿主「开始使用」兼容，以及通知按钮、ZDR 校验和 StrictMode 细节。离线 **987 tests / 133 suites / 987 pass**，`verify:client` 774,320 bytes（gzip 172,296），本机 DSH 0.4.1-alpha.1 隔离宿主 21 项 + 真实 Chrome UI 74 项通过。**v0.17.0 已发布**（2026-12-31，GitHub Release 资产 `plocr-dsh-commandcode-0.17.0.tgz` 2,705,220 bytes；tag Release workflow [run `52887029705`](https://github.com/Plocr/dsh-commandcode/actions/runs/52887029705) 14/14 job success，10 个 verify 矩阵 job 在 ubuntu / windows × 五个 DSH 规格上运行 `verify:host --no-ui`）。
 
 - [x] **界面与接入** — 方正控件、图标与全局小字清理；概览内联清单连接/发布/选默认模型；通知与提醒单卡；ZDR 与模型例外移至设置页。
 - [x] **宿主与路由** — 官方 `auxiliary-model`、官方供应商行可见且内部账号路由隐藏、多账户按套餐分组/三协议组合路由、模型倍率/mini 估算、候选模型发布状态过滤、Go `guard.canUse` 撤销清理。
-- [ ] **发布与后续** — 等待推送 `v0.17.0` tag 触发的 CI/Release 结果；继续验证双真实账号网关换号、Go 完整错误/取消/多模态矩阵、真实读屏/人工 WCAG、真实账单与逐版本设备复验。
+- [x] **CI 与 Release** — `v0.17.0` tag Release workflow run `52887029705` 14/14 job success；GitHub Release `v0.17.0` 已发布（2026-12-31）。npm job 以实际运行 / npm 页面为准，本文不代写发布结论。
+- [ ] **真实验收缺口** — Android 真机 0.17.0、真实读屏（NVDA / VoiceOver / TalkBack）、双真实账号网关换号等仍**不具备条件（需真实设备 / 真实账号；未在本机验证）**，见下表；继续验证 Go 完整错误/取消/多模态矩阵、真实账单与逐版本设备复验。
+
+## 0.17.0 · 真实验收缺口（未做 / 不具备条件）
+
+> 原则：有历史证据的写历史证据；当前版本未做的明确写未做，不伪造完成。下列三项在 0.17.0 均**未在本机验证**；0.15.0 的 Android 真机记录不自动延续到 0.17.0。
+
+| 方向 | 0.17.0 现状 | 已有历史 / 自动证据 | 需要什么证据（补完条件） | 下一步 |
+| --- | --- | --- | --- | --- |
+| **Android 真机（dsh-go 原生）** | **不具备条件（需真实设备；未在本机验证）** | [Android 真机复验（0.15.0 发布后补做）](design/android-verification.md)：vivo V2324A / Android 17 / dsh-go 2.3.3，0.15.0 最终 tarball（SHA-256 与 Release 一致）导入、重启后底栏、原生入口、精简用量面板、模型与档位、新手引导；空表单校验、Pro 档切换与发布、恢复 GOAT；真实 GOAT Key 保存 / 刷新 / 重启持久化。另有 dsh-go 官方检查器 / 测试宿主通过（CI `plugin-kit-check`），**不是真机** | 0.17.0 tarball SHA-256 与 Release 一致；设备型号 / Android 版本 / dsh-go 版本；导入与重启后底栏、三块原生面板、真实 Key 保存 / 刷新 / 持久化的脱敏截图或录屏；Go 同意 / 撤销与档位切换的真机行为；卸载重装与已知上游问题的复验。浏览器授权、真实账单、Go 订阅 / Key 撤销界面仍未在真机验证 | 有设备时按 [Android 真机复验](design/android-verification.md) 的清单复验 0.17.0，结果写入同文档新版本小节；未完成前不得写「0.17.0 真机通过」 |
+| **读屏（NVDA / VoiceOver；Android 侧 TalkBack）** | **不具备条件（需真实读屏环境 / 设备；未在本机验证）** | 自动检查已有：[无障碍审计](design/accessibility.md)（accessible name 审计、键盘 / 焦点 / 对比度等）与 axe-core 4.14.1 五视图 dark/light 扫描（0 WCAG A/AA 违规，仍有 best-practice 建议与 `color-contrast` incomplete）；**自动扫描不等于真实读屏** | 读屏软件与版本（NVDA / VoiceOver / TalkBack）、OS / DSH / dsh-go 版本；逐视图手动走查路径（引导、设置、模型、多账户、通知、访问与隐私）的观察记录、发现的问题与修复记录（脱敏截图 / 录屏）；人工 WCAG 抽检结论 | 先准备可用的 NVDA（Windows）/ VoiceOver（macOS / iOS）/ TalkBack（Android）环境，按视图列问题清单再修复；不得用 axe 结果替代读屏验收 |
+| **双真实账号网关换号（多账户自动切换）** | **不具备条件（需两个真实账号；未在本机验证）** | 模拟 / 假上游测试：`tests/account-pool.test.mjs`（29 项）、`tests/multi-account-router.test.mjs`、`tests/multi-account-host.test.mjs`（含 `/manage` 接线）覆盖首包前 429/quota/AUTH 换号、已输出不重放、非账号失败不重试 / 不换号、凭据缺失零上游等；Go 撤销 / kill switch 时清理多账户 Go 内部与组合路由在 `tests/management-host.test.mjs` 有集成断言；按套餐分组的 `getAccountSource` 过滤只在当前组注册账号（[多账号设计](design/multi-account.md)）。**未用两条真实凭据验收** | 两个真实同套餐账号（如 GOAT/Pro/Max 同组；Go 组需两个真实 Go 账号）与一个不同套餐的对照账号；真实 429 / 额度 / AUTH 触发与换号记录（脱敏，不含 Key / 账户名）、换号仅发生在同套餐组且仅在输出前；输出后不重放；跨套餐只允许主动切换；组合路由 / 内部路由清理；真实用量与账单核对 | 具备账号后按 [多账号设计](design/multi-account.md) 的验收项执行并归档脱敏记录；在此之前多账户仍写「默认关闭实验特性，未做双真实账号网关验收」 |
+
+其他仍待验证边界（不属于上表三项）：Go 402/403 `upgrade_required` / 429 quota 错误体、真实宿主 retry-coordinator 与 pause-turn 续跑；真实账单与真实 Desktop 会话；逐版本 DSH 复验。详见 [compatibility](compatibility.md)、[experimental](experimental.md) 与 [路线图顶层](../ROADMAP.md)。
 
 ## 0.16.0（历史版本：已落地范围）
 
@@ -36,9 +58,11 @@
 - [x] **本地最终包验证（隔离宿主与官方检查）**：离线 **796 tests / 114 suites / 796 pass**；DSH 0.4.0-rc.1 `node scripts/verify-host.mjs --packed --keep` **58 项通过**；DSH 0.3.0-rc.2 与 0.4.0-rc.1 `--packed --no-ui` 各 **21 项通过**；dsh-go 官方检查器中英文各 **10 views / 0 fatal / 4 原生贡献**，试验宿主动作通过。本地隔离宿主验证不是真实 Desktop 会话或真机；Actions runner 结果另见上条。
 - [x] **公开信任与设计文档**：英文 `DETAIL`、兼容矩阵、隐私数据流、FAQ、故障排查、实验特性、版本策略、路线图、CONTRIBUTING、SECURITY、issue/PR 模板；新增 `docs/design/{host-updates,multi-account,go-compat,zdr}.md` 与 [reliability](reliability.md)。
 
-## 0.15.0 发布包未交付的实验/基础项（post-0.15 main 进度）
+## 0.15.0 发布包未交付的实验/基础项（post-0.15 main 阶段性记录）
 
-| 方向 | 当前状态 | 说明 |
+> 下表是 0.15→0.16 期间的阶段性快照（其中「无 UI」「仅首选协议」「usage/probe 仍单 key」等为当时状态）；0.17.0 现状以本页上方「0.17.0 · 真实验收缺口」与 [experimental](experimental.md) 为准。
+
+| 方向 | 当时状态 | 说明 |
 | --- | --- | --- |
 | 多账号 | **宿主集成原型完成，默认关闭；无 UI/双账号真实验收** | `lib/account-pool.js` 纯池 + `lib/multi-account-router.js` 隔离组合流 + 新增 `lib/multi-account-host.js` 默认关闭 opt-in 宿主接线（`piAiProviders` 内部账号路由、`commandcode-pool` 组合 adapter、首包前 429/quota/AUTH 换号、失败 usage 丢弃、输出后不重放、SERVER 不重试、凭据缺失零上游、对账清理、`/manage` account-pool actions 与持久化）；新增 9 项集成测试，相关 112 项通过。仍无账号池 UI、仅复制首选协议 profile、内部路由会出现在宿主目录、usage/probe 仍单 key、真实双账号网关 429/quota/AUTH 未验收。详见 [design/multi-account](design/multi-account.md)。 |
 | Go 档位实验兼容 | **70 模型真实目录 + runtime/adapter/UI 接线 + 2 次真实 `/v1/generate` 验收（完整矩阵仍缺）** | `lib/go-compatibility.js`（静态核实 `/v1/generate`、NDJSON 非 SSE、`x-cli-surface`、`individual-go-v1`）+ `lib/go-provider.js` adapter + `lib/go-runtime.js` 注册注销生命周期 + `lib/go-models.js`（官方匿名 `/provider/v1/models?view=client` 144 模型按 CLI 规则筛出 70 Go 模型冻结快照）+ `lib/index.js` `models`/`modelCatalogReady:true`/manage/kill switch/设置页同意 UI 已接。真实 Go 账户（`individual-go-v1`）只读分类与 2 次最小 `/v1/generate`（reasoning/max-tokens、tool-call/ping）HTTP 200，验证真实 NDJSON、usage、finish、StreamChunk 与 CLI headers。仍默认关闭/需显式同意；2026-12-29 已用真实 Go 账户补测纯文本 text-delta、长输出（104 个 delta / 396 out tokens）、多轮 tool-result 回传、调用方取消（ABORTED）、坏 key 401（AUTH）、图片 fail-closed（0 fetch）与 1ms 超时（TIMEOUT）；仍未实测 402/403 `upgrade_required`/429/quota 错误体、真实宿主 retry-coordinator 演练与 pause-turn 续跑；70 模型快照需人工随 `catalogVersion` 更新。旧 GOAT 账户判非 Go。非官方，可能违反上游条款。详见 [design/go-compat](design/go-compat.md)、[go-provider](design/go-provider.md) 与 [experimental](experimental.md)。 |

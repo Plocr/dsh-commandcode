@@ -1,0 +1,55 @@
+name: DSH prerelease canary
+
+on:
+  schedule:
+    # Daily: a new supported-line DSH prerelease (for example 0.5.0-alpha.1)
+    # is exercised against this checkout before it is adopted into ci.yml.
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dsh-prerelease-canary
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24.22.3'
+  PNPM_VERSION: '12.29.0'
+  FORCE_COLOR: '1'
+
+jobs:
+  canary:
+    name: canary / latest published DSH (incl. prereleases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm for the DSH plugin manager
+        run: npm install -g pnpm@${{ env.PNPM_VERSION }} --no-audit --no-fund
+
+      - name: Install plugin dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Resolve and install latest published DSH
+        run: node scripts/ci/install-dsh.mjs --spec latest-canary
+
+      - name: Check generated client bundle
+        run: npm run build:client -- --check
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Verify dollar tables against live vendor pages
+        run: npm run verify:dollar -- --allow-drift
+
+      - name: Host smoke on the canary runtime (browser UI disabled)
+        run: npm run verify:host -- --no-ui

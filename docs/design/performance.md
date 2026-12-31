@@ -1,19 +1,19 @@
-# Client bundle, lazy-loading and power audit — 0.17.0
+# Client bundle, lazy-loading and power audit — 0.18.0
 
-Status: **measured budgets and regression checks; included in 0.17.0.** These
+Status: **measured budgets and regression checks; included in 0.18.0.** These
 are local static/runtime fixture measurements, not real-device battery or
 real-browser field profiling.
 
-## Measurements (2026-12-31, current tree)
+## Measurements (2027-01-01, current tree)
 
 | Artifact | Raw | gzip |
 | --- | --- | --- |
-| `lib/client.js` browser bundle | 774,320 bytes | 172,296 bytes |
+| `lib/client.js` browser bundle | 781,882 bytes | 174,142 bytes |
 | Generated client CSS (`meta().stylesheets['client.css']`) | 167,088 chars/bytes | 23,813 bytes |
 
 The historical 0.16.0 release tarball `plocr-dsh-commandcode-0.16.0.tgz` was
 2,245,929 bytes; much of that was archived visual verification PNG/JSON files
-(not browser runtime code). The 0.17.0 runtime browser bundle is 774,320 bytes.
+(not browser runtime code). The 0.18.0 runtime browser bundle is 781,882 bytes.
 
 Regression budgets asserted in `tests/client.test.mjs`:
 

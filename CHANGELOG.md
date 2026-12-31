@@ -2,6 +2,18 @@
 
 所有面向用户的版本变化、修复和兼容说明在此归档；README 只保留当前效果、能力和上手方式。
 
+## 0.18.0 · dsh-TUI 接入、成本估算与首屏卖点收口（2027-01-01）
+
+- **dsh-TUI 终端 profile 接入**：新增 `lib/tui-profile.js`，通过可选 `tuiSettingsSections` 在 `/settings` 声明 Command Code（非官方）页——仅一个 API 密钥 secret 字段，写入 DSH 凭据库的当前 `targetApiKeyEnv`（默认 `COMMANDCODE_API_KEY`），不写入配置、不回显；通过可选 `commands` 注册 `/commandcode`（及 `status`），展示当前账号用量面板（account / plan / requests / cost / tokens / credits），丢弃原始上游错误，失败返回固定文案。两个可选服务缺失时安全 no-op；Web/headless profile 不激活。
+- **dsh-TUI 真实验收**：隔离 `DSH_HOME` 中安装 `@deepseek-harness-tui/dsh-tui@0.22.2`（DSH 0.4.1-alpha.1 需 exact-version exemption）与本插件 0.18.0 本地打包件，实际走通 `/settings` 保存合成 Key → 显示已配置、`/commandcode` 显示 Fixture 用量面板、`/model` 在 `Command | goat` 下选择 `Fixture Reasoner` 并提示切换成功。离线新增 `tests/tui-profile.test.mjs` 14 项。
+- **模型选择器标注补齐**：在原有倍率 / FREE / ZDR / 视觉 / 推理 / 上下文标注之外，新增套餐档位（Go / GOAT / Pro / Max；生成路由按前缀映射，pool 取 management plan，未知不显示）与峰谷徽标（已解析状态才显示，倒计时进入 title；trigger 使用短版峰/谷），并补 DOM 测试。
+- **composer 与完成轮 ≈ 成本估算**：注册公开 slot `conversation.composer.dock`（`commandcode-composer-cost`）与 `conversation.chat.turnTail`（`commandcode-turn-cost`），用现有 `/session-usage` 报告显示 `≈ $x`（partial 为 `≈ $x+`），未知/无定价/0 不显示；按 session 去重 cache，不参与流式刷新。宿主 `readSessionUsage` 的定价匹配扩展到 `commandcode-go`、`commandcode-pool` 与池内部路由。
+- **定位与对照收口**：README 中英文首屏改为「三卖点定位 → `dsh plugin --profile web add @plocr/dsh-commandcode@latest` → 概览截图」；`package.json` description 改为按套餐隔离多账户 / 三协议同组调用 / dsh-go 原生面板。新增 `docs/COMPARE.md`（三条差异 + 诚实短板、何时选/不选）与 `docs/upstream-emergency.md`（止血、回退官方 Provider API、Go 快照核对与 72h 观察）。
+- **兼容与预警**：`docs/compatibility.md` 增加 DSH 版本 → 插件版本 → 验证方式表（0.3.0-rc.2 / 0.4.0-rc.1 / 0.4.0-rc.2 / 0.4.1-alpha.1 / latest-0.4.x）；新增每日 `DSH prerelease canary` 工作流，`install-dsh.mjs --spec latest-canary` 解析 npm 上最新的 DSH ≥0.4（含 alpha/rc），新 0.5 预发布出现时先报警；未列入矩阵的 `engines` 版本标为声明兼容/未实测。
+- **验收边界与贡献入口**：ROADMAP 两处新增真实验收缺口表（Android 真机 / 读屏 / 双真实账号网关换号标为「不具备条件，需真实设备/真实账号」，不沿用 0.15 历史证据）；CONTRIBUTING 补 30 分钟上手路径与 good-first-issue 方向，仓库新增 #8（英文对照/应急文档翻译）、#9（TUI `/commandcode` 本地化）等入口。dsh-plugin.org 旧重复条目已报 dshplugin/dsh-plugin-hub#1395；dsh-market 条目更新 PR awesome-dsh-plugin/awesome-dsh-plugin#28688；旧 GitHub slug 重定向到主仓，无独立仓库可归档。
+- **修复**：Go「解除 Kill Switch」中文文案改为「解除 Kill Switch（不恢复同意）」，与英文和实际语义一致；修正 README 关于 Go 适配器/官方 API 路由的表述。
+- **验证**：离线 **1015 tests / 136 suites / 1015 pass**；`verify:client` 781,882 bytes（gzip 174,142 bytes），CSS 167,088 bytes（gzip 23,813 bytes）；DSH 0.4.1-alpha.1 隔离 profile `verify:host -- --no-ui` **21 项**、完整真实 Chrome UI **74 项**通过；dsh-TUI 真实验收见上；打包/发布记录随 0.18.0 发布补充。
+
 ## 0.17.0 · 方正设计统一、内联开始使用与全局小字精简（2026-12-31）
 
 - **只填 API Key 即可添加账号**：当前主账号 Key 自动导入为首个账号（`account-pool import-current`）；新增账号时只填写 API Key，插件调用只读账户接口校验、识别身份与套餐，并自动生成账号名称、ID 与凭据引用。无效 Key 回滚，不留在账号池中。`add-account` 继续兼容显式账号字段，供旧宿主/测试使用。

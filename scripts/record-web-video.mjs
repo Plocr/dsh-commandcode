@@ -1,6 +1,8 @@
 /**
  * Records the real DSH Web management workspace (not Android / dsh-go) in an
  * isolated disposable DSH_HOME and encodes the CDP screencast to an MP4.
+ * Pointer/click/wheel telemetry (~60Hz) is recorded alongside the frames for
+ * post-record camera moves (scripts/video-camera.mjs, docs/video-production.md).
  *
  * Every network peer and every piece of account/model/quota data is a local
  * loopback fixture. No real API key, account, or browser profile is used.
@@ -8,12 +10,13 @@
  * Run:
  *   node scripts/record-web-video.mjs
  *   node scripts/record-web-video.mjs --theme light
- *   node scripts/record-web-video.mjs --out assets/workspace-0.16-web-video
+ *   node scripts/record-web-video.mjs --dsf 2 --fps 30 --out assets/workspace-0.17-web-video
  *
  * Requires `dsh` (or DSH_BIN), Chrome (or CHROME_BIN), ffmpeg and ffprobe.
- * Default output:
- *   assets/workspace-0.16-web-video/web-host-management-walkthrough.mp4
- *   assets/workspace-0.16-web-video/observations.json
+ * Default output (physical frames are CSS viewport × --dsf):
+ *   assets/workspace-0.17-web-video/web-host-management-walkthrough.mp4
+ *   assets/workspace-0.17-web-video/observations.json
+ *   assets/workspace-0.17-web-video/telemetry.json
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -37,13 +40,16 @@ const argValue = (name, fallback) => {
 }
 const keep = args.includes('--keep')
 const theme = argValue('--theme', 'dark')
-const outArg = argValue('--out', 'assets/workspace-0.16-web-video')
+const outArg = argValue('--out', 'assets/workspace-0.17-web-video')
 const outDir = isAbsolute(outArg) ? outArg : resolve(root, outArg)
 const videoName = 'web-host-management-walkthrough.mp4'
 const finalVideo = join(outDir, videoName)
 const finalObservations = join(outDir, 'observations.json')
-const sampleFps = Number(argValue('--fps', 15))
-const viewport = { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }
+const sampleFps = Number(argValue('--fps', 30))
+const dsf = Number(argValue('--dsf', 2))
+const viewport = { width: 1440, height: 900, deviceScaleFactor: dsf, mobile: false }
+const frameWidth = Math.round(viewport.width * dsf)
+const frameHeight = Math.round(viewport.height * dsf)
 const dshBin = process.env.DSH_BIN || (isWindows ? 'dsh.cmd' : 'dsh')
 const ffmpegBin = process.env.FFMPEG_BIN || 'ffmpeg'
 const ffprobeBin = process.env.FFPROBE_BIN || 'ffprobe'
@@ -52,6 +58,7 @@ const pluginVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'
 
 if (!['dark', 'light'].includes(theme)) throw new Error(`--theme must be dark or light, got ${theme}`)
 if (!Number.isInteger(sampleFps) || sampleFps < 5 || sampleFps > 30) throw new Error('--fps must be an integer between 5 and 30')
+if (!Number.isFinite(dsf) || dsf < 1 || dsf > 3) throw new Error(`--dsf must be a number between 1 and 3, got ${dsf}`)
 
 const sleep = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms))
 const sha256File = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -149,6 +156,8 @@ let host = null
 let chrome = null
 let socket = null
 let sampleTimer = null
+let telemetryTimer = null
+let pointerSampler = null
 let runtimeExceptions = []
 let consoleErrors = []
 let cleanupResult = null
@@ -162,6 +171,21 @@ const rec = {
   endedAt: 0,
   samplingStartedPerf: 0,
   sampleFps,
+  events: [],
+  telemetrySamples: 0,
+}
+
+function recordEvent(type, x, y, extra = {}) {
+  if (!rec.samplingStartedPerf) return
+  rec.events.push({
+    t: Number(((performance.now() - rec.samplingStartedPerf) / 1000).toFixed(3)),
+    type,
+    x: Number((x * dsf).toFixed(2)),
+    y: Number((y * dsf).toFixed(2)),
+    nx: Number((x / viewport.width).toFixed(5)),
+    ny: Number((y / viewport.height).toFixed(5)),
+    ...extra,
+  })
 }
 
 function startSampling() {
@@ -169,6 +193,12 @@ function startSampling() {
   mkdirSync(framesDir, { recursive: true })
   rec.startedAt = Date.now()
   rec.samplingStartedPerf = performance.now()
+  if (pointerSampler) {
+    telemetryTimer = setInterval(() => {
+      pointerSampler()
+      rec.telemetrySamples += 1
+    }, 1000 / 60)
+  }
   let next = performance.now()
   const frameInterval = 1000 / sampleFps
   sampleTimer = setInterval(() => {
@@ -184,6 +214,7 @@ function startSampling() {
 }
 function stopSampling() {
   if (sampleTimer) { clearInterval(sampleTimer); sampleTimer = null }
+  if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null }
   rec.endedAt = Date.now()
 }
 
@@ -309,7 +340,7 @@ async function main() {
     '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--no-proxy-server',
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
     '--metrics-recording-only', '--mute-audio', '--hide-crash-restore-bubble',
-    `--window-size=${viewport.width},${viewport.height}`, '--force-device-scale-factor=1', 'about:blank',
+    `--window-size=${frameWidth},${frameHeight}`, `--force-device-scale-factor=${dsf}`, 'about:blank',
   ], { stdio: 'ignore', windowsHide: true })
   let page
   await waitFor('headless Chrome DevTools endpoint', async () => {
@@ -397,14 +428,16 @@ async function main() {
   await sleep(350)
 
   let pointer = { x: Math.round(viewport.width / 2), y: Math.round(viewport.height / 2) }
+  pointerSampler = () => recordEvent('move', pointer.x, pointer.y)
   const moveMouseTo = async (x, y, steps = 9) => {
     const from = { ...pointer }
     for (let step = 1; step <= steps; step += 1) {
       const t = step / steps
       const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
-      await send('Input.dispatchMouseEvent', {
-        type: 'mouseMoved', x: from.x + (x - from.x) * eased, y: from.y + (y - from.y) * eased,
-      })
+      const px = from.x + (x - from.x) * eased
+      const py = from.y + (y - from.y) * eased
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py })
+      recordEvent('move', px, py)
       await sleep(18)
     }
     pointer = { x, y }
@@ -424,6 +457,7 @@ async function main() {
     await sleep(80)
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 })
+    recordEvent('click', box.x, box.y, { button: 'left' })
     await sleep(240)
     return box
   }
@@ -431,6 +465,7 @@ async function main() {
     const each = deltaY / steps
     for (let i = 0; i < steps; i += 1) {
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pointer.x, y: pointer.y, deltaX: 0, deltaY: each })
+      recordEvent('wheel', pointer.x, pointer.y, { deltaY: Number(each.toFixed(2)) })
       await sleep(45)
     }
   }
@@ -509,18 +544,10 @@ async function main() {
   if (!sidebarClicked) throw new Error('could not click Command Code sidebar entry')
   await waitFor('plugin workspace mounted', () => evaluate(`!!document.querySelector('[data-ccg-workspace-root], ${workspaceSelector}')`), 12_000, 200)
 
-  let onboardingSeen = false
-  let onboardingSkipped = false
-  try {
-    const skipButton = await waitFor('quick start skip action', () => clickExpression(
-      `document.querySelector('[data-ccg-onboarding] .ccg-onboardingSkip')`,
-    ), 6_000, 200)
-    onboardingSeen = !!skipButton
-    if (skipButton) {
-      await waitFor('quick start dismissed', () => evaluate(`!document.querySelector('[data-ccg-onboarding]')`), 8_000, 150)
-      onboardingSkipped = true
-    }
-  } catch { /* a profile with onboardingCompleted already set needs no skip */ }
+  // 0.17 renders the quick-start checklist inline on Overview. It is recorded
+  // before being collapsed, so nothing is skipped before recording starts.
+  const onboardingSeen = await evaluate(`!!document.querySelector('[data-ccg-onboarding]')`)
+  const onboardingSkipped = false
   await waitFor('settled overview dashboard', () => evaluate(`(() => {
     const node = document.querySelector(${JSON.stringify(workspaceSelector)})
     return node?.getAttribute('data-ccg-active-view') === 'overview'
@@ -532,13 +559,16 @@ async function main() {
     throw new Error(`unexpected viewport ${themeProbe.width}x${themeProbe.height}`)
   }
 
+  // Screencast honors the physical surface only when Chrome itself starts at
+  // --force-device-scale-factor=<dsf> and --window-size=<frameWidth>,<frameHeight>.
+  // With that flag combination the stream is HiDPI (2880x1800 at dsf=2).
   on('Page.screencastFrame', (params) => {
     rec.latestFrame = Buffer.from(params.data, 'base64')
     rec.screencastFramesReceived += 1
     send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
   })
   await send('Page.startScreencast', {
-    format: 'jpeg', quality: 85, maxWidth: viewport.width, maxHeight: viewport.height, everyNthFrame: 1,
+    format: 'jpeg', quality: 92, maxWidth: frameWidth, maxHeight: frameHeight, everyNthFrame: 1,
   })
   await waitFor('first screencast frame', () => rec.latestFrame !== null, 8_000, 50)
   startSampling()
@@ -549,6 +579,7 @@ async function main() {
     views.push({
       view,
       approxStartSeconds: Number((rec.framesWritten / sampleFps).toFixed(1)),
+      atMs: rec.samplingStartedPerf ? Math.round(performance.now() - rec.samplingStartedPerf) : null,
       ...extra,
       evidence,
     })
@@ -565,6 +596,40 @@ async function main() {
   }
 
   let firstDashboard = await readDashboard()
+  // 0.17 renders the quick-start checklist inline at the top of Overview.
+  // Record it first, then collapse it with 稍后继续 before touring the tabs.
+  let setupGuide = null
+  if (await evaluate(`!!document.querySelector('[data-ccg-onboarding]')`)) {
+    const setupState = await evaluate(`(() => {
+      const node = document.querySelector('[data-ccg-onboarding]')
+      return {
+        state: node?.getAttribute('data-ccg-setup') || null,
+        steps: [...document.querySelectorAll('[data-ccg-setup-step]')].map((step) => ({
+          id: step.getAttribute('data-ccg-setup-step'),
+          className: step.className,
+          text: (step.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
+        })),
+      }
+    })()`)
+    const setupText = (await readWorkspaceText()).replace(/\s+/g, ' ')
+    markView('setup', markersPresent(setupText, ['开始使用', '连接账户', '发布', '模型']), { setup: setupState })
+    await sleep(1000)
+    await moveMouseTo(860, 400, 12)
+    await sleep(1100)
+    await moveMouseTo(980, 540, 10)
+    await sleep(700)
+    const laterButton = await clickExpression(`[...document.querySelectorAll('.ccg-setupFoot button')].find(b => (b.innerText || '').trim() === '稍后继续')`)
+    let collapsed = false
+    if (laterButton) {
+      collapsed = await waitFor('inline quick-start guide collapsed', () => evaluate(`!document.querySelector('[data-ccg-onboarding]')`), 6_000, 120)
+        .then(() => true).catch(() => false)
+    }
+    setupGuide = { state: setupState, dismissedBy: laterButton ? '稍后继续' : null, collapsed }
+    await evaluate(`(() => { const n = document.querySelector(${JSON.stringify(workspaceSelector)}); if (n) n.scrollTop = 0; return true })()`)
+    await sleep(400)
+  }
+  interactions.setupGuide = setupGuide
+
   if (!firstDashboard || firstDashboard.style !== 'terminal' || !firstDashboard.variantPresent) {
     throw new Error(`unexpected initial dashboard: ${JSON.stringify(firstDashboard)}`)
   }
@@ -598,16 +663,64 @@ async function main() {
 
   await activateTab('account')
   interactions.tabClicks.push('account')
-  const accountText = await waitForContent('account content', /账户用量[\s\S]*Fixture[\s\S]*5 小时窗口[\s\S]*月度额度[\s\S]*本期请求/, 8_000)
+  const accountText = await waitForContent('account content', /账户用量[\s\S]*Fixture[\s\S]*5 小时窗口[\s\S]*月度额度/, 8_000)
   markView('account', markersPresent(accountText, ['账户用量', 'Fixture', '5 小时窗口', '月度额度', '本期请求']))
   await sleep(2000)
   await moveMouseTo(920, 500)
   await sleep(500)
 
+  interactions.accountScroll = null
+  const accountBefore = await scrollState()
+  if (accountBefore && accountBefore.scrollHeight > accountBefore.clientHeight + 20) {
+    await moveMouseTo(900, 520)
+    await sleep(250)
+    await wheel(400, 8)
+    await sleep(900)
+    const accountAfter = await scrollState()
+    markView('account', markersPresent((await readWorkspaceText()).replace(/\s+/g, ' '), ['通知', '提醒', '历史']), {
+      section: 'notifications', scrollTop: accountAfter?.scrollTop ?? null,
+    })
+    await sleep(900)
+    await wheel(-400, 8)
+    await sleep(500)
+    await evaluate(`(() => { const n = document.querySelector(${JSON.stringify(workspaceSelector)}); if (n) n.scrollTop = 0; return true })()`)
+    await sleep(150)
+    interactions.accountScroll = { before: accountBefore.scrollTop, after: accountAfter?.scrollTop ?? null }
+  }
+
+  // 0.17 multi-account entry in the console header: open, dwell, close.
+  let accountSelector = null
+  try {
+    const entry = await clickExpression(`document.querySelector('[data-ccg-account-entry]')`)
+    if (entry) {
+      const opened = await waitFor('multi-account selector open', () => evaluate(`(() => {
+        const details = document.querySelector('details[data-ccg-account-selector]')
+        return details ? details.open === true : false
+      })()`), 4_000, 120).then(() => true).catch(() => false)
+      if (opened) {
+        const accountMenuText = (await evaluate(`document.querySelector('.ccg-accountSwitchMenu')?.innerText || ''`)).replace(/\s+/g, ' ').slice(0, 500)
+        markView('accounts', markersPresent(accountMenuText, ['GOAT', 'Pro', 'Max', 'Go', '账号', '账户', '多账户', '添加', '管理', '额度']), { menuText: accountMenuText })
+        await sleep(1200)
+        await moveMouseTo(1120, 360, 10)
+        await sleep(1000)
+        await clickExpression(`document.querySelector('[data-ccg-account-entry]')`)
+        await waitFor('multi-account selector closed', () => evaluate(`(() => {
+          const details = document.querySelector('details[data-ccg-account-selector]')
+          return details ? details.open === false : true
+        })()`), 4_000, 120).catch(() => {})
+        accountSelector = { opened, menuText: accountMenuText }
+      } else {
+        accountSelector = { opened: false }
+      }
+    }
+  } catch (error) { accountSelector = { error: String(error).slice(0, 200) } }
+  interactions.accountSelector = accountSelector
+  await sleep(300)
+
   await activateTab('settings')
   interactions.tabClicks.push('settings')
-  const settingsText = await waitForContent('settings content', /API 密钥[\s\S]*更换密钥[\s\S]*验证密钥[\s\S]*选项[\s\S]*自动创建与同步/, 8_000)
-  markView('settings', markersPresent(settingsText, ['API 密钥', '更换密钥', '验证密钥', '选项', '自动创建与同步', '插件更新']))
+  const settingsText = await waitForContent('settings content', /API 密钥[\s\S]*(更换密钥|辅助模型|插件更新)/, 8_000)
+  markView('settings', markersPresent(settingsText, ['API 密钥', '辅助模型', '插件更新', 'ZDR', '联网搜索', '访问与隐私']))
   await sleep(800)
   await moveMouseTo(900, 520)
   await sleep(300)
@@ -727,17 +840,34 @@ async function main() {
   const realElapsedSeconds = Number(((rec.endedAt - rec.startedAt) / 1000).toFixed(2))
   console.log(`recording finished: ${rec.framesWritten} sampled frames at ${sampleFps} fps; real elapsed ${realElapsedSeconds}s`)
 
+  const telemetryCounts = rec.events.reduce((counts, event) => {
+    counts[event.type] = (counts[event.type] ?? 0) + 1
+    return counts
+  }, {})
+  const telemetryPath = join(outDir, 'telemetry.json')
+  writeFileSync(telemetryPath, JSON.stringify({
+    capturedAt: new Date().toISOString(),
+    viewport: { cssWidth: viewport.width, cssHeight: viewport.height, deviceScaleFactor: dsf, width: frameWidth, height: frameHeight },
+    sampleFps,
+    pointerHz: 60,
+    durationSeconds: realElapsedSeconds,
+    coordinateSpace: 'x/y are physical pixels in the recorded frame; nx/ny are normalized to the CSS viewport',
+    eventCounts: telemetryCounts,
+    events: rec.events,
+  }, null, 2) + '\n')
+  console.log(`telemetry: ${telemetryPath} (${rec.events.length} events: ${JSON.stringify(telemetryCounts)})`)
+
   const ffmpeg = spawnSync(ffmpegBin, [
     '-hide_banner', '-loglevel', 'error', '-y',
     '-framerate', String(sampleFps), '-start_number', '1',
     '-i', join(framesDir, 'frame-%05d.jpg'),
-    '-an', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
+    '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '20',
     '-pix_fmt', 'yuv420p', '-vf', 'format=yuv420p', '-r', String(sampleFps),
     '-movflags', '+faststart',
     '-metadata', `title=Command Code for DSH ${pluginVersion} — Web host management walkthrough`,
-    '-metadata', 'comment=Isolated DSH_HOME; loopback fixture only; synthetic data; silent CDP screencast',
+    '-metadata', 'comment=Isolated DSH_HOME; loopback fixture only; synthetic data; silent CDP screencast with pointer telemetry',
     tempVideo,
-  ], { cwd: root, encoding: 'utf8', timeout: 300_000, windowsHide: true })
+  ], { cwd: root, encoding: 'utf8', timeout: 600_000, windowsHide: true })
   if (ffmpeg.error) throw ffmpeg.error
   if (ffmpeg.status !== 0) throw new Error(`ffmpeg encode failed (${ffmpeg.status}): ${ffmpeg.stderr || ffmpeg.stdout}`)
   if (!existsSync(tempVideo) || statSync(tempVideo).size === 0) throw new Error('ffmpeg did not produce a usable video file')
@@ -749,7 +879,7 @@ async function main() {
   const frameCount = Number(videoStream.nb_read_frames ?? videoStream.nb_frames)
   const durationSeconds = Number(probe.format.duration)
   if (videoStream.codec_name !== 'h264') throw new Error(`unexpected codec ${videoStream.codec_name}`)
-  if (Number(videoStream.width) !== viewport.width || Number(videoStream.height) !== viewport.height) {
+  if (Number(videoStream.width) !== frameWidth || Number(videoStream.height) !== frameHeight) {
     throw new Error(`unexpected encoded dimensions ${videoStream.width}x${videoStream.height}`)
   }
   if (!(durationSeconds > 10) || !(frameCount > 0)) throw new Error(`implausible video: duration=${durationSeconds}, frames=${frameCount}`)
@@ -783,7 +913,8 @@ async function main() {
       browser: browserVersion.Browser ?? null,
       ffmpeg: ffmpegVersion,
       viewport: `${viewport.width}x${viewport.height}`,
-      deviceScaleFactor: 1,
+      deviceScaleFactor: dsf,
+      frame: `${frameWidth}x${frameHeight}`,
       themeRequested: theme,
       hostDarkTheme: themeProbe.dark,
       network: '127.0.0.1 loopback only',
@@ -796,11 +927,17 @@ async function main() {
       credential: 'COMMANDCODE_API_KEY=synthetic offline fixture string only; never displayed or persisted by the UI in this run',
     },
     recording: {
-      method: 'CDP Page.startScreencast (JPEG quality 85, max 1440x900) sampled at constant fps; ffmpeg libx264 MP4',
+      method: `CDP Page.startScreencast from a force-device-scale-factor=${dsf} window (JPEG quality 92, ${frameWidth}x${frameHeight} HiDPI) sampled at constant fps; ffmpeg libx264 MP4; ~60Hz pointer/click/wheel telemetry`,
       sampleFps,
       screencastFramesReceived: rec.screencastFramesReceived,
       sampledFrames: rec.framesWritten,
       realElapsedSeconds,
+      telemetry: {
+        file: 'telemetry.json',
+        events: rec.events.length,
+        eventCounts: telemetryCounts,
+        pointerTimerSamples: rec.telemetrySamples,
+      },
       interactions,
       views,
     },
@@ -826,7 +963,8 @@ async function main() {
       'Android / dsh-go real-device shell and DSH Desktop native shell (covered by separate evidence)',
       'Real account login, browser authorization callback, real API key entry/validation/clearing, real billing or quota',
       'Model publish / sync mutations against a real provider (only fixture-backed management views and appearance presets are recorded)',
-      'Command Code quick-start onboarding slides (present on the fresh profile, skipped with the real skip button before recording)',
+      'Real quick-start actions: the 0.17 inline checklist is recorded, then collapsed with 稍后继续; no real account connection or model publishing happens',
+      'Real multi-account add/switch/remove flows (only the header account selector is opened; fixture account data only)',
       'Light theme in this recording (theme is pinned; post-0.15 screenshots cover dark/light separately)',
       'Viewport/zoom reflow variants and touch/mobile input',
       'Audio narration or music (video is silent)',

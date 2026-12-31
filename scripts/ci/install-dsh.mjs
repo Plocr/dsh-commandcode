@@ -6,12 +6,16 @@
  * Usage:
  *   node scripts/ci/install-dsh.mjs --spec 0.4.0-rc.1 [--dir scratch/ci/dsh]
  *   node scripts/ci/install-dsh.mjs --spec latest-0.4.x
+ *   node scripts/ci/install-dsh.mjs --spec latest-canary
  *   node scripts/ci/install-dsh.mjs --spec 0.4.0-rc.1 --allow-unsupported-node
  *
  * `latest-0.4.x` is resolved from the registry's full version list (the
  * `latest` dist-tag can move to another minor), picking the highest version
  * satisfying >=0.4.0-0 <0.5.0-0. The chosen version, binary path and engine
  * check are printed and, under Actions, exported as DSH_VERSION / DSH_BIN.
+ * `latest-canary` picks the highest published version on any supported line
+ * (currently >=0.4 including prereleases), so the scheduled canary workflow
+ * turns red as soon as a new DSH prerelease such as 0.5.0-alpha.1 lands.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -40,12 +44,17 @@ const versions = Array.isArray(rawVersions) ? rawVersions : [rawVersions]
 let version
 if (spec === 'latest-0.4.x') {
   version = maxSatisfying(versions, '>=0.4.0-0 <0.5.0-0')
+} else if (spec === 'latest-canary') {
+  version = maxSatisfying(versions, '>=0.4.0-0') ?? maxSatisfying(versions, '>=0.3.0-0')
 } else {
   parse(spec)
   version = versions.includes(spec) ? spec : undefined
 }
 if (version === undefined) {
-  throw new Error(`No published ${PACKAGE} version satisfies "${spec}" (available 0.4.x: ${versions.filter((v) => v.startsWith('0.4.')).join(', ')})`)
+  const available = spec === 'latest-canary'
+    ? versions.slice(-12).join(', ')
+    : versions.filter((v) => v.startsWith('0.4.')).join(', ')
+  throw new Error(`No published ${PACKAGE} version satisfies "${spec}" (available: ${available})`)
 }
 
 const engines = view(`${PACKAGE}@${version}`, 'engines')

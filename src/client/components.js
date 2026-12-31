@@ -3051,6 +3051,82 @@
         : h(ComposerModelEstimateView, props)
     }
 
+    const COST_TTL = 15000
+    const costCache = new Map()
+    function costEntry(id) {
+      let entry = costCache.get(id)
+      if (!entry) costCache.set(id, entry = { report: null, inflight: null, last: 0, listeners: new Set() })
+      return entry
+    }
+    function loadCost(id, min = 0) {
+      const entry = costEntry(id)
+      if (entry.inflight !== null) return entry.inflight
+      if (min > 0 && entry.last !== 0 && Date.now() - entry.last < min) return Promise.resolve(entry.report)
+      entry.inflight = callBridge('/session-usage', { sessionId: id }).then((report) => {
+        entry.report = report && typeof report === 'object' ? report : null
+      }, () => {}).then(() => {
+        entry.inflight = null
+        entry.last = Date.now()
+        for (const listener of entry.listeners) listener()
+      })
+      return entry.inflight
+    }
+    function useCostReport(id, min) {
+      const [, tick] = React.useState(0)
+      React.useEffect(() => {
+        if (id === '') return undefined
+        const entry = costEntry(id)
+        const listener = () => tick((value) => value + 1)
+        entry.listeners.add(listener)
+        void loadCost(id, min)
+        return () => { entry.listeners.delete(listener) }
+      }, [id, min])
+      return id === '' ? null : costEntry(id).report
+    }
+    function costFigure(amount, partial, t) {
+      if (!Number.isFinite(amount) || amount <= 0) return undefined
+      const value = `≈ ${amount < 0.0001 ? '<$0.0001' : formatMoney(amount)}${partial ? '+' : ''}`
+      const note = partial ? `${t.taskPricingPartial} · ${t.taskCostPartial}` : t.taskPricingEstimated
+      return { value, partial, title: `${t.taskCost} ${value} · ${note}` }
+    }
+    function composerCost(report, t) {
+      const totals = report?.totals, pricing = report?.pricing
+      if (!totals || !pricing || (pricing.status !== 'estimated' && pricing.status !== 'partial')) return undefined
+      const priced = Number.isFinite(pricing.pricedSamples) ? pricing.pricedSamples
+        : Number.isFinite(totals.samples) && Number.isFinite(totals.unpricedSamples) ? totals.samples - totals.unpricedSamples : 1
+      if (priced <= 0) return undefined
+      const partial = pricing.status === 'partial' || totals.unpricedSamples > 0 || report.coverage?.complete === false
+      return costFigure(totals.estimatedCostUsd, partial, t)
+    }
+    function turnCost(report, sid, turn, t) {
+      const row = Number.isFinite(turn) && Array.isArray(report?.byTurn)
+        ? report.byTurn.find((entry) => entry?.branchId === sid && entry.turn === turn) : undefined
+      if (row === undefined) return undefined
+      const samples = Number.isFinite(row.samples) ? row.samples : 1
+      const unpriced = Number.isFinite(row.unpricedSamples) ? row.unpricedSamples : 0
+      return samples <= 0 || unpriced >= samples ? undefined : costFigure(row.estimatedCostUsd, unpriced > 0, t)
+    }
+    function CostFigure(props) {
+      const { readout } = props
+      return h('span', {
+        className: `ccg-dockQuota ${props.className}`, [props.attr]: readout.partial ? 'partial' : 'estimated', title: readout.title,
+      }, h('span', { className: 'ccg-dockQuotaValue', 'aria-hidden': 'true' }, readout.value),
+      h('span', { className: 'ccg-srOnly' }, readout.title))
+    }
+    function ComposerSessionCost(props) {
+      const sid = typeof props.sessionId === 'string' ? props.sessionId : ''
+      const report = useCostReport(sid, COST_TTL)
+      const readout = sid === '' ? undefined : composerCost(report, props.t)
+      return readout === undefined ? null : h(CostFigure, { className: 'ccg-dockCost', attr: 'data-ccg-composer-cost', readout })
+    }
+    function TurnTailSessionCost(props) {
+      const sid = typeof props.sessionId === 'string' ? props.sessionId : ''
+      const turn = typeof props.turn === 'number' ? props.turn : Number.isFinite(props.turn?.turn) ? props.turn.turn : undefined
+      const report = useCostReport(turn === undefined ? '' : sid, 0)
+      const readout = sid === '' || turn === undefined ? undefined : turnCost(report, sid, turn, props.t)
+      return readout === undefined ? null : h(CostFigure, { className: 'ccg-turnCost', attr: 'data-ccg-turn-cost', readout })
+    }
+
     function ComposerQuotaPill(props) {
       const t = props.t
       const state = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
@@ -3726,6 +3802,32 @@
       )
     }
 
+    const PICKER_PLANS = { go: 'Go', goat: 'GOAT', pro: 'Pro', max: 'Max' }
+    function pickerPlan(providerId, management) {
+      const id = String(providerId ?? ''), routed = /^commandcode-(go|goat|pro|max)(?:-|$)/.exec(id)
+      if (routed !== null) return routed[1]
+      if (!/^commandcode-pool(?:-acct-.+)?$/.test(id)) return undefined
+      const plan = typeof management?.data?.plan === 'string' ? management.data.plan.toLowerCase() : ''
+      return Object.hasOwn(PICKER_PLANS, plan) ? plan : undefined
+    }
+    function pickerPeak(model) {
+      const peak = model?.peak && typeof model.peak === 'object' ? model.peak : undefined
+      const quota = model?.quotaRate && typeof model.quotaRate === 'object' ? model.quotaRate : undefined
+      if (quota?.peakKnown === false || (peak?.peakSchedule === undefined && quota?.peakKnown !== true)) return undefined
+      const next = Number.isFinite(quota?.nextPeakChangeAt) ? quota.nextPeakChangeAt
+        : Number.isFinite(peak?.nextPeakChangeAt) ? peak.nextPeakChangeAt : undefined
+      let isPeak = typeof quota?.isPeak === 'boolean' ? quota.isPeak : peak?.isPeak === true
+      if (next !== undefined && Date.now() >= next) isPeak = !isPeak
+      return { isPeak, nextPeakChangeAt: next }
+    }
+    function pickerPeakTitle(peak, t) {
+      const left = Number.isFinite(peak.nextPeakChangeAt) && Date.now() < peak.nextPeakChangeAt ? secondsUntil(peak.nextPeakChangeAt) : undefined
+      return [
+        `${t.modelPeakTitle} · ${peak.isPeak ? t.modelPeakActive : t.modelPeakOffPeak}`,
+        left === undefined ? undefined : t.modelPeakCountdown(formatDuration(left), peak.isPeak, false),
+      ].filter(Boolean).join(' · ')
+    }
+
     /**
      * Non-interactive label contributed through DSH's public model-label slot.
      * Only our generated providers are decorated; foreign providers keep their
@@ -3768,13 +3870,27 @@
         Number.isFinite(quota.monthlyValue) ? formatMoney(quota.monthlyValue) : '—',
         quota.isPeak === true,
         quota.peakMultiplier === undefined ? undefined : formatQuotaMultiplier(quota.peakMultiplier))
+      const plan = pickerPlan(providerId, managementState)
+      const peak = pickerPeak(findQuotaModel(managementState?.data?.models, providerId, model.id))
+      const peakText = peak === undefined ? undefined : props.placement === 'trigger'
+        ? (peak.isPeak ? props.t?.peakShort : props.t?.offPeakShort)
+        : (peak.isPeak ? props.t?.peakBadge : props.t?.offPeakBadge)
       return h('span', { className: 'ccg-pickerLabel', 'data-ccg-picker-label': providerId },
         h('span', { className: 'ccg-pickerName' }, baseName),
+        plan === undefined ? null : h('span', {
+          key: 'plan', className: 'ccg-pickBadge', 'data-tone': 'plan',
+          'data-ccg-picker-plan': plan, 'aria-hidden': 'true', title: props.t?.pickerPlanTitle?.(PICKER_PLANS[plan]),
+        }, PICKER_PLANS[plan]),
         free ? badge('free', 'FREE', 'free') : null,
         quotaText === null ? null : h('span', {
           key: 'rate', className: 'ccg-pickBadge', 'data-tone': 'rate',
           'data-ccg-picker-rate': true, title: quotaTitle,
         }, quotaText),
+        peak === undefined ? null : h('span', {
+          key: 'peak', className: `ccg-pickBadge ccg-widgetPeak ccg-pickPeak${peak.isPeak ? ' is-peak' : ' is-off'}`,
+          'data-tone': peak.isPeak ? 'peak' : 'offpeak',
+          'data-ccg-picker-peak': peak.isPeak ? 'peak' : 'off-peak', 'aria-hidden': 'true', title: pickerPeakTitle(peak, props.t),
+        }, peakText),
         vision ? badge('vision', lang === 'en' ? 'Vision' : '视觉', 'quiet') : null,
         zdrOn ? badge('zdr', 'ZDR', 'quiet', props.t?.zdrPriceNotice) : null,
         reasoning && props.placement !== 'trigger' ? badge('reasoning', lang === 'en' ? 'Reasoning' : '推理', 'quiet') : null,
