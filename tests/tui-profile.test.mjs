@@ -5,11 +5,13 @@ import { Config, apply } from '../lib/index.js'
 import { DEFAULT_API_KEY_ENV } from '../lib/catalog.js'
 import {
   TUI_COMMAND_ERROR_TEXT,
+  TUI_COMMAND_ERROR_TEXTS,
   buildTuiSettingsSection,
   buildUsageCommand,
   registerTuiSettingsSection,
   registerUsageCommand,
   renderUsagePanel,
+  resolveTuiLocale,
   usagePanelView,
 } from '../lib/tui-profile.js'
 import { enableTimeouts } from './timers.mjs'
@@ -232,9 +234,97 @@ describe('TUI /commandcode panel', () => {
 
   it('states every category as unavailable when the report has no data', () => {
     for (const report of [{}, null, undefined, [], 'not-a-report']) {
-      const text = renderUsagePanel(report)
-      for (const label of ['account', 'plan', 'requests', 'cost', 'tokens', 'credits']) {
-        assert.match(text, new RegExp(`(?:^|\\n)${label}: unavailable`), `${label} for ${JSON.stringify(report)}`)
+      for (const [locale, word] of [['en', 'unavailable'], ['zh', '暂不可用']]) {
+        const text = renderUsagePanel(report, undefined, locale)
+        for (const label of ['account', 'plan', 'requests', 'cost', 'tokens', 'credits']) {
+          assert.match(text, new RegExp(`(?:^|\\n)${label}: ${word}`), `${label} (${locale}) for ${JSON.stringify(report)}`)
+        }
+      }
+    }
+  })
+
+  it('picks the CLI locale from LC_ALL, then LANG, with Chinese as the default', () => {
+    assert.equal(resolveTuiLocale({ LC_ALL: 'zh_CN.UTF-8', LANG: 'en_US.UTF-8' }), 'zh')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'en_US.UTF-8', LANG: 'zh_CN.UTF-8' }), 'en')
+    assert.equal(resolveTuiLocale({ LC_ALL: '', LANG: 'en_GB.UTF-8' }), 'en')
+    assert.equal(resolveTuiLocale({ LC_ALL: '   ', LANG: 'en_US.UTF-8' }), 'en')
+    assert.equal(resolveTuiLocale({ LANG: 'en_US.UTF-8' }), 'en')
+    assert.equal(resolveTuiLocale({ LANG: 'zh_TW.Big5' }), 'zh')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'EN_US.UTF-8' }), 'en')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'en-US' }), 'en')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'en' }), 'en')
+    // Mixed, unknown, C/POSIX and empty values fall back to Chinese.
+    assert.equal(resolveTuiLocale({ LC_ALL: 'zh_CN.UTF-8:en_US.UTF-8' }), 'zh')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'en_US.UTF-8:zh_CN.UTF-8' }), 'en')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'C.UTF-8', LANG: 'en_US.UTF-8' }), 'zh')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'C' }), 'zh')
+    assert.equal(resolveTuiLocale({ LC_ALL: 'POSIX' }), 'zh')
+    assert.equal(resolveTuiLocale({ LANG: 'fr_FR.UTF-8' }), 'zh')
+    assert.equal(resolveTuiLocale({}), 'zh')
+    assert.equal(resolveTuiLocale(null), 'zh')
+  })
+
+  it('renders the panel title and missing labels in the chosen locale and keeps the usage facts', () => {
+    for (const [locale, title, empty, word] of [
+      ['zh', 'Command Code 当前账号用量', '账号没有返回数据', '暂不可用'],
+      ['en', 'Command Code account usage', 'the account reported nothing', 'unavailable'],
+    ]) {
+      const text = renderUsagePanel(REPORT, 'goat', locale)
+      assert.match(text, new RegExp(`^${title}$`, 'm'))
+      assert.match(text, /^account: ada$/m)
+      assert.match(text, /^plan: GOAT \(active\)$/m)
+      assert.match(text, /^requests: 40 in this period, 38 completed, 2 failed, success rate 95%$/m)
+
+      const emptyText = renderUsagePanel('not-a-report', undefined, locale)
+      assert.match(emptyText, new RegExp(`^${title}$`, 'm'))
+      assert.match(emptyText, new RegExp(`^${empty}$`, 'm'))
+      assert.match(emptyText, new RegExp(`^account: ${word}$`, 'm'))
+    }
+  })
+
+  it('localizes the command description and failure text via env without leaking errors', async () => {
+    const cases = [
+      ['zh', { LC_ALL: 'zh_CN.UTF-8', LANG: 'en_US.UTF-8' }, /当前账号用量面板/],
+      ['en', { LC_ALL: '', LANG: 'en_US.UTF-8' }, /account usage panel/],
+    ]
+    for (const [locale, env, description] of cases) {
+      const failing = buildUsageCommand({
+        readUsage: async () => {
+          throw new Error('upstream failed Authorization: Bearer sk-secret-1234567890 at https://api.commandcode.test/alpha/whoami')
+        },
+        getConfig: () => ({ plan: 'goat' }),
+        env,
+      })
+      assert.match(failing.description, description)
+      const failed = await failing.handler({ rawInput: 'status' })
+      assert.deepEqual(failed, { kind: 'error', text: TUI_COMMAND_ERROR_TEXTS[locale] })
+      assert.doesNotMatch(failed.text, /upstream|Bearer|sk-secret|api\.commandcode\.test/i)
+    }
+
+    const legacyEn = buildUsageCommand({
+      readUsage: async () => { throw new Error('boom') },
+      env: { LANG: 'en_US.UTF-8' },
+    })
+    const enResult = await legacyEn.handler({ rawInput: '' })
+    assert.equal(enResult.kind, 'error')
+    assert.notEqual(enResult.text, TUI_COMMAND_ERROR_TEXT)
+    assert.match(enResult.text, /^Command Code usage is unavailable/)
+
+    for (const [locale, env, title] of [
+      ['zh', { LC_ALL: 'zh_CN.UTF-8', LANG: 'en_US.UTF-8' }, 'Command Code 当前账号用量'],
+      ['en', { LC_ALL: 'en_US.UTF-8', LANG: 'zh_CN.UTF-8' }, 'Command Code account usage'],
+    ]) {
+      const command = buildUsageCommand({
+        readUsage: async () => REPORT,
+        getConfig: () => ({ plan: 'goat' }),
+        env,
+      })
+      for (const rawInput of ['', ' status']) {
+        const result = await command.handler({ rawInput })
+        assert.equal(result.kind, 'success', `${locale} ${rawInput}`)
+        assert.match(result.text, new RegExp(`^${title}$`, 'm'))
+        assert.match(result.text, /^account: ada$/m)
+        assert.doesNotMatch(result.text, /sk-secret|secret-token/)
       }
     }
   })
